@@ -1,0 +1,30 @@
+# Auto-detect text files and normalize line endings
+* text=auto
+
+# Source & configuration files
+*.cs     text diff=csharp
+*.csproj text
+*.props  text
+*.targets text
+*.slnx   text
+*.sln    text
+*.nuspec text
+*.xml    text
+*.json   text
+*.md     text
+
+# Binary assets
+*.png    binary
+*.jpg    binary
+*.jpeg   binary
+*.gif    binary
+*.ico    binary
+*.webp   binary
+*.ttf    binary
+*.otf    binary
+*.woff   binary
+*.woff2  binary
+*.dll    binary
+*.pdb    binary
+*.nupkg  binary
+*.snupkg binary

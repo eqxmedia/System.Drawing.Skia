@@ -1,0 +1,680 @@
+using System.Collections.Concurrent;
+using System.ComponentModel;
+using System.Drawing.Interop;
+using System.Drawing.Internals;
+using System.Runtime.CompilerServices;
+using System.Runtime.Serialization;
+using SkiaSharp;
+
+namespace System.Drawing;
+
+/// <summary>
+/// Defines a particular format for text, including font face, size, and style attributes.
+/// </summary>
+[Serializable]
+[TypeConverter(typeof(FontConverter))]
+public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISerializable
+{
+    private const byte DefaultGdiCharSet = 1;
+    private const float FallbackLineHeightRatio = 1.2f;
+    private const float SyntheticItalicSkewX = -0.25f;
+    private static readonly ConcurrentDictionary<(string Name, FontStyle Style), float> s_namedLineHeightRatioCache = new();
+    private static readonly ConditionalWeakTable<SKTypeface, StrongBox<float>> s_lineHeightRatioCache = new();
+
+    private readonly string? _originalFontName;
+    private readonly string _systemFontName = string.Empty;
+    private SKTypeface? _typeface;
+    private SkiaFontCache.FontSizeEntry? _defaultSharedEntry;
+    private float _scaledSharedDpi;
+    private SkiaFontCache.FontSizeEntry? _scaledSharedEntry;
+    private SKFont? _skFont;
+    private SKFont? _gridFitSkFont;
+    private SKFont? _gdiMetricsSkFont;
+    private SKFont? _clearTypeMetricsSkFont;
+    private SKFont? _linearMetricsSkFont;
+    private SKFontMetrics _skFontMetrics;
+    private float _cachedSpacing;
+    private bool _hasCachedMetrics;
+    private float _scaledDpi;
+    private SKFont? _scaledSkFont;
+    private SKFont? _scaledGridFitSkFont;
+    private SKFont? _scaledGdiMetricsSkFont;
+    private SKFont? _scaledClearTypeMetricsSkFont;
+    private SKFont? _scaledLinearMetricsSkFont;
+    private SKFontMetrics _scaledFontMetrics;
+    private bool _hasScaledMetrics;
+    private bool _disposed;
+
+    /// <summary>
+    /// Initializes a new <see cref="Font"/> with the specified attributes.
+    /// </summary>
+    public Font(string familyName, float emSize, FontStyle style, GraphicsUnit unit, byte gdiCharSet, bool gdiVerticalFont)
+        : this(new FontFamily(familyName), emSize, style, unit, gdiCharSet, gdiVerticalFont)
+    {
+        _originalFontName = familyName;
+    }
+
+    /// <summary>
+    /// Initializes a new <see cref="Font"/> with the specified attributes.
+    /// </summary>
+    public Font(string familyName, float emSize, FontStyle style, GraphicsUnit unit, byte gdiCharSet)
+        : this(familyName, emSize, style, unit, gdiCharSet, false)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new <see cref="Font"/> with the specified attributes.
+    /// </summary>
+    public Font(string familyName, float emSize, FontStyle style, GraphicsUnit unit)
+        : this(familyName, emSize, style, unit, DefaultGdiCharSet, false)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new <see cref="Font"/> with the specified family name, size, and unit.
+    /// </summary>
+    public Font(string familyName, float emSize, GraphicsUnit unit)
+        : this(familyName, emSize, FontStyle.Regular, unit, DefaultGdiCharSet, false)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new <see cref="Font"/> with the specified family name, size, and style.
+    /// </summary>
+    public Font(string familyName, float emSize, FontStyle style)
+        : this(familyName, emSize, style, GraphicsUnit.Point, DefaultGdiCharSet, false)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new <see cref="Font"/> with the specified family name and size.
+    /// </summary>
+    public Font(string familyName, float emSize)
+        : this(familyName, emSize, FontStyle.Regular, GraphicsUnit.Point, DefaultGdiCharSet, false)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new <see cref="Font"/> with the specified <see cref="FontFamily"/>, size, style, unit, and GDI parameters.
+    /// </summary>
+    public Font(FontFamily family, float emSize, FontStyle style, GraphicsUnit unit, byte gdiCharSet, bool gdiVerticalFont)
+    {
+        ArgumentNullException.ThrowIfNull(family);
+        if (emSize <= 0f || float.IsNaN(emSize) || float.IsInfinity(emSize))
+        {
+            throw new ArgumentException("Font size must be a positive finite number.", nameof(emSize));
+        }
+
+        FontFamily = family;
+        Size = emSize;
+        Style = style;
+        Unit = unit;
+        GdiCharSet = gdiCharSet;
+        GdiVerticalFont = gdiVerticalFont;
+    }
+
+    /// <summary>
+    /// Initializes a new <see cref="Font"/> with the specified <see cref="FontFamily"/>, size, style, unit, and GDI character set.
+    /// </summary>
+    public Font(FontFamily family, float emSize, FontStyle style, GraphicsUnit unit, byte gdiCharSet)
+        : this(family, emSize, style, unit, gdiCharSet, false)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new <see cref="Font"/> with the specified <see cref="FontFamily"/>, size, style, and unit.
+    /// </summary>
+    public Font(FontFamily family, float emSize, FontStyle style, GraphicsUnit unit)
+        : this(family, emSize, style, unit, DefaultGdiCharSet, false)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new <see cref="Font"/> with the specified <see cref="FontFamily"/>, size, and unit.
+    /// </summary>
+    public Font(FontFamily family, float emSize, GraphicsUnit unit)
+        : this(family, emSize, FontStyle.Regular, unit, DefaultGdiCharSet, false)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new <see cref="Font"/> with the specified <see cref="FontFamily"/>, size, and style.
+    /// </summary>
+    public Font(FontFamily family, float emSize, FontStyle style)
+        : this(family, emSize, style, GraphicsUnit.Point, DefaultGdiCharSet, false)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new <see cref="Font"/> with the specified <see cref="FontFamily"/> and size.
+    /// </summary>
+    public Font(FontFamily family, float emSize)
+        : this(family, emSize, FontStyle.Regular, GraphicsUnit.Point, DefaultGdiCharSet, false)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new <see cref="Font"/> based on an existing <see cref="Font"/> with a new <see cref="FontStyle"/>.
+    /// </summary>
+    public Font(Font prototype, FontStyle newStyle)
+        : this((prototype ?? throw new ArgumentNullException(nameof(prototype))).FontFamily,
+               prototype.Size, newStyle, prototype.Unit, prototype.GdiCharSet, prototype.GdiVerticalFont)
+    {
+    }
+
+    /// <summary>Gets the <see cref="FontFamily"/> associated with this <see cref="Font"/>.</summary>
+    public FontFamily FontFamily { get; }
+
+    /// <summary>Gets the em-size of this <see cref="Font"/> measured in the units specified by <see cref="Unit"/>.</summary>
+    public float Size { get; }
+
+    /// <summary>Gets the em-size, in points, of this <see cref="Font"/>.</summary>
+    public float SizeInPoints
+    {
+        get
+        {
+            if (Unit == GraphicsUnit.Point)
+            {
+                return Size;
+            }
+
+            float dpi = SystemDisplayDpi.DpiY;
+            return SkiaExtensions.ToPixels(Size, Unit, dpi) * SkiaExtensions.PointsPerInch / dpi;
+        }
+    }
+
+    /// <summary>Gets style information for this <see cref="Font"/>.</summary>
+    public FontStyle Style { get; }
+
+    /// <summary>Gets the unit of measure for this <see cref="Font"/>.</summary>
+    public GraphicsUnit Unit { get; }
+
+    /// <summary>Gets a byte value that specifies the GDI character set that this <see cref="Font"/> uses.</summary>
+    public byte GdiCharSet { get; }
+
+    /// <summary>Gets a value indicating whether this <see cref="Font"/> is derived from a GDI vertical font.</summary>
+    public bool GdiVerticalFont { get; }
+
+    /// <summary>Gets the face name of this <see cref="Font"/>.</summary>
+    public string Name => FontFamily.Name;
+
+    /// <summary>Gets the name of the font originally specified.</summary>
+    public string? OriginalFontName => _originalFontName;
+
+    /// <summary>Gets the name of the system font if <see cref="IsSystemFont"/> returns <c>true</c>.</summary>
+    public string SystemFontName => _systemFontName;
+
+    /// <summary>Gets a value indicating whether this <see cref="Font"/> is a member of <see cref="SystemFonts"/>.</summary>
+    public bool IsSystemFont => !string.IsNullOrEmpty(_systemFontName);
+
+    /// <summary>Gets a value indicating whether this <see cref="Font"/> is bold.</summary>
+    public bool Bold => Style.HasFlag(FontStyle.Bold);
+
+    /// <summary>Gets a value indicating whether this <see cref="Font"/> has italic style applied.</summary>
+    public bool Italic => Style.HasFlag(FontStyle.Italic);
+
+    /// <summary>Gets a value indicating whether this <see cref="Font"/> is underlined.</summary>
+    public bool Underline => Style.HasFlag(FontStyle.Underline);
+
+    /// <summary>Gets a value indicating whether this <see cref="Font"/> has a horizontal line through the font.</summary>
+    public bool Strikeout => Style.HasFlag(FontStyle.Strikeout);
+
+    /// <summary>Gets the line spacing of this font.</summary>
+    public int Height => (int)Math.Ceiling(GetHeight());
+
+    /// <summary>Returns the line spacing, in pixels, of this font.</summary>
+    public float GetHeight() => GetHeight(SystemDisplayDpi.DpiY);
+
+    /// <summary>Returns the line spacing, in pixels, of this font at the specified DPI.</summary>
+    public float GetHeight(float dpi)
+    {
+        var pixelSize = SkiaExtensions.ToPixels(Size, Unit, dpi);
+        var styleKey = Style & (FontStyle.Bold | FontStyle.Italic);
+        if (!FontFamily.IsPrivateCollection)
+        {
+            var key = (FontFamily.Name, styleKey);
+            if (!s_namedLineHeightRatioCache.TryGetValue(key, out float cachedRatio))
+            {
+                var typeface = GetSKFont().Typeface;
+                if (typeface is not null)
+                {
+                    var dm = TrueTypeMetricsCache.GetMetrics(typeface);
+                    cachedRatio = dm.EmHeight > 0 && dm.LineSpacing > 0
+                        ? (float)dm.LineSpacing / dm.EmHeight
+                        : 0f;
+                }
+                s_namedLineHeightRatioCache.TryAdd(key, cachedRatio);
+            }
+
+            if (cachedRatio > 0f)
+            {
+                return pixelSize * cachedRatio;
+            }
+        }
+        else
+        {
+            var typeface = GetSKFont().Typeface;
+            if (typeface is not null)
+            {
+                var ratioBox = s_lineHeightRatioCache.GetValue(typeface, static tf =>
+                {
+                    var dm = TrueTypeMetricsCache.GetMetrics(tf);
+                    float r = dm.EmHeight > 0 && dm.LineSpacing > 0
+                        ? (float)dm.LineSpacing / dm.EmHeight
+                        : 0f;
+                    return new StrongBox<float>(r);
+                });
+
+                if (ratioBox.Value > 0f)
+                {
+                    return pixelSize * ratioBox.Value;
+                }
+            }
+        }
+
+        EnsureSKFontMetrics();
+        if (_cachedSpacing > 0f)
+        {
+            return !IsDpiDependentUnit(Unit) || MathF.Abs(dpi - SkiaExtensions.DefaultDpi) < 0.01f
+                ? _cachedSpacing
+                : _cachedSpacing * (dpi / SkiaExtensions.DefaultDpi);
+        }
+
+        return pixelSize * FallbackLineHeightRatio;
+    }
+
+    /// <summary>Returns the line spacing, in pixels, of this font in the context of the specified <see cref="Graphics"/>.</summary>
+    public float GetHeight(Graphics graphics)
+    {
+        ArgumentNullException.ThrowIfNull(graphics);
+        return GetHeight(graphics.DpiY);
+    }
+
+    internal SKFont GetSKFont() => GetSKFont(SkiaExtensions.DefaultDpi);
+
+    internal SKFont GetSKFont(float dpi)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (TryGetSharedEntry(dpi, out var shared))
+        {
+            return shared.ExactFont;
+        }
+
+        if (!IsDpiDependentUnit(Unit) || MathF.Abs(dpi - SkiaExtensions.DefaultDpi) < 0.01f)
+        {
+            if (_skFont is null)
+            {
+                _typeface ??= FontFamily.CreateTypeface(Style);
+                var pixelSize = SkiaExtensions.ToPixels(Size, Unit);
+                _skFont = ApplySyntheticStyle(new SKFont(_typeface, pixelSize), _typeface);
+            }
+            return _skFont;
+        }
+
+        EnsureScaledDpiCache(dpi);
+        return _scaledSkFont!;
+    }
+
+    internal SKFont GetGridFitSKFont() => GetGridFitSKFont(SkiaExtensions.DefaultDpi);
+
+    internal SKFont GetGridFitSKFont(float dpi)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (TryGetSharedEntry(dpi, out var shared))
+        {
+            return shared.GridFitFont;
+        }
+
+        var exact = GetSKFont(dpi);
+        // GDI+ grid-fit quantizes half-pixel sizes downward (e.g. 17.5px -> 17px, 22.5px -> 22px).
+        float snapped = MathF.Max(1f, MathF.Ceiling(exact.Size - 0.5f));
+        if (!IsDpiDependentUnit(Unit) || MathF.Abs(dpi - SkiaExtensions.DefaultDpi) < 0.01f)
+        {
+            _gridFitSkFont ??= ApplySyntheticStyle(new SKFont(_typeface!, snapped)
+            {
+                Hinting = SKFontHinting.Full,
+                Subpixel = false,
+            }, _typeface!);
+            return _gridFitSkFont;
+        }
+
+        _scaledGridFitSkFont ??= ApplySyntheticStyle(new SKFont(_typeface!, snapped)
+        {
+            Hinting = SKFontHinting.Full,
+            Subpixel = false,
+        }, _typeface!);
+        return _scaledGridFitSkFont;
+    }
+
+    internal SKFont GetGdiMetricsSKFont() => GetGdiMetricsSKFont(SkiaExtensions.DefaultDpi);
+
+    internal SKFont GetGdiMetricsSKFont(float dpi)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (TryGetSharedEntry(dpi, out var shared))
+        {
+            return shared.GdiMetricsFont;
+        }
+
+        var gridFit = GetGridFitSKFont(dpi);
+        if (!IsDpiDependentUnit(Unit) || MathF.Abs(dpi - SkiaExtensions.DefaultDpi) < 0.01f)
+        {
+            _gdiMetricsSkFont ??= CreateGdiMetricsFont(_typeface!, gridFit.Size);
+            return _gdiMetricsSkFont;
+        }
+
+        _scaledGdiMetricsSkFont ??= CreateGdiMetricsFont(_typeface!, gridFit.Size);
+        return _scaledGdiMetricsSkFont;
+    }
+
+    internal SKFont GetClearTypeMetricsSKFont(float dpi)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (TryGetSharedEntry(dpi, out var shared))
+        {
+            return shared.ClearTypeMetricsFont;
+        }
+
+        var gridFit = GetGridFitSKFont(dpi);
+        if (!IsDpiDependentUnit(Unit) || MathF.Abs(dpi - SkiaExtensions.DefaultDpi) < 0.01f)
+        {
+            _clearTypeMetricsSkFont ??= CreateClearTypeMetricsFont(_typeface!, gridFit.Size);
+            return _clearTypeMetricsSkFont;
+        }
+
+        _scaledClearTypeMetricsSkFont ??= CreateClearTypeMetricsFont(_typeface!, gridFit.Size);
+        return _scaledClearTypeMetricsSkFont;
+    }
+
+    internal SKFont GetLinearMetricsSKFont(float dpi)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (TryGetSharedEntry(dpi, out var shared))
+        {
+            return shared.LinearMetricsFont;
+        }
+
+        var exact = GetSKFont(dpi);
+        if (!IsDpiDependentUnit(Unit) || MathF.Abs(dpi - SkiaExtensions.DefaultDpi) < 0.01f)
+        {
+            _linearMetricsSkFont ??= CreateLinearMetricsFont(_typeface!, exact.Size);
+            return _linearMetricsSkFont;
+        }
+
+        _scaledLinearMetricsSkFont ??= CreateLinearMetricsFont(_typeface!, exact.Size);
+        return _scaledLinearMetricsSkFont;
+    }
+
+    internal SKFont? TryGetImmutableRenderSKFont(
+        float dpi,
+        bool useSnappedGridFit,
+        bool isRotatedOrSheared,
+        SKFontEdging edging,
+        bool subpixel,
+        bool unhintedSnapped = false)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return TryGetSharedEntry(dpi, out var shared)
+            ? shared.GetImmutableRenderFont(useSnappedGridFit, isRotatedOrSheared, edging, subpixel, unhintedSnapped)
+            : null;
+    }
+
+    internal SKFontMetrics GetSKFontMetrics() => GetSKFontMetrics(SkiaExtensions.DefaultDpi);
+
+    internal SKFontMetrics GetSKFontMetrics(float dpi)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (TryGetSharedEntry(dpi, out var shared))
+        {
+            return shared.GetMetrics(out _);
+        }
+
+        if (!IsDpiDependentUnit(Unit) || MathF.Abs(dpi - SkiaExtensions.DefaultDpi) < 0.01f)
+        {
+            EnsureSKFontMetrics();
+            return _skFontMetrics;
+        }
+
+        var font = GetSKFont(dpi);
+        if (!_hasScaledMetrics)
+        {
+            _scaledFontMetrics = font.Metrics;
+            _hasScaledMetrics = true;
+        }
+        return _scaledFontMetrics;
+    }
+
+    private bool TryGetSharedEntry(float dpi, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out SkiaFontCache.FontSizeEntry? entry)
+    {
+        if (FontFamily.IsPrivateCollection)
+        {
+            entry = null;
+            return false;
+        }
+
+        bool isDefaultDpi = !IsDpiDependentUnit(Unit) || MathF.Abs(dpi - SkiaExtensions.DefaultDpi) < 0.01f;
+        if (isDefaultDpi && _defaultSharedEntry is not null)
+        {
+            entry = _defaultSharedEntry;
+            return true;
+        }
+
+        if (!isDefaultDpi && _scaledSharedEntry is not null && MathF.Abs(_scaledSharedDpi - dpi) < 0.01f)
+        {
+            entry = _scaledSharedEntry;
+            return true;
+        }
+
+        _typeface ??= FontFamily.CreateTypeface(Style);
+        if (!SkiaFontFallbackRegistry.IsSharedTypeface(_typeface))
+        {
+            entry = null;
+            return false;
+        }
+
+        float effectiveDpi = isDefaultDpi ? SkiaExtensions.DefaultDpi : dpi;
+        float pixelSize = SkiaExtensions.ToPixels(Size, Unit, effectiveDpi);
+        bool syntheticBold = Bold && !_typeface.IsBold;
+        bool syntheticItalic = Italic && !_typeface.IsItalic;
+        entry = SkiaFontCache.GetOrCreate(_typeface, pixelSize, syntheticBold, syntheticItalic);
+        if (isDefaultDpi)
+        {
+            _defaultSharedEntry = entry;
+        }
+        else
+        {
+            _scaledSharedDpi = dpi;
+            _scaledSharedEntry = entry;
+        }
+
+        return true;
+    }
+
+    private SKFont ApplySyntheticStyle(SKFont font, SKTypeface typeface)
+    {
+        if (Bold && !typeface.IsBold)
+        {
+            font.Embolden = true;
+        }
+        if (Italic && !typeface.IsItalic)
+        {
+            font.SkewX = SyntheticItalicSkewX;
+        }
+        return font;
+    }
+
+    private static bool IsDpiDependentUnit(GraphicsUnit unit)
+        => unit is not (GraphicsUnit.Pixel or GraphicsUnit.World);
+
+    private SKFont CreateGdiMetricsFont(SKTypeface typeface, float size)
+        => ApplySyntheticStyle(new(typeface, size)
+        {
+            Edging = SKFontEdging.Alias,
+            Hinting = SKFontHinting.Full,
+            Subpixel = false,
+        }, typeface);
+
+    private SKFont CreateClearTypeMetricsFont(SKTypeface typeface, float size)
+        => ApplySyntheticStyle(new(typeface, size)
+        {
+            Edging = SKFontEdging.SubpixelAntialias,
+            Hinting = SKFontHinting.Full,
+            Subpixel = false,
+        }, typeface);
+
+    private SKFont CreateLinearMetricsFont(SKTypeface typeface, float size)
+        => ApplySyntheticStyle(new(typeface, size)
+        {
+            Edging = SKFontEdging.Antialias,
+            Hinting = SKFontHinting.None,
+            Subpixel = true,
+            LinearMetrics = true,
+        }, typeface);
+
+    private void EnsureScaledDpiCache(float dpi)
+    {
+        if (_scaledSkFont is not null && MathF.Abs(_scaledDpi - dpi) < 0.01f)
+        {
+            return;
+        }
+
+        _defaultSharedEntry = null;
+        _scaledSharedEntry = null;
+        _scaledSharedDpi = 0f;
+        DisposeScaledDpiCache();
+        _typeface ??= FontFamily.CreateTypeface(Style);
+        _scaledDpi = dpi;
+        _scaledSkFont = ApplySyntheticStyle(new SKFont(_typeface, SkiaExtensions.ToPixels(Size, Unit, dpi)), _typeface);
+    }
+
+    private void DisposeScaledDpiCache()
+    {
+        _scaledLinearMetricsSkFont?.Dispose();
+        _scaledLinearMetricsSkFont = null;
+        _scaledClearTypeMetricsSkFont?.Dispose();
+        _scaledClearTypeMetricsSkFont = null;
+        _scaledGdiMetricsSkFont?.Dispose();
+        _scaledGdiMetricsSkFont = null;
+        _scaledGridFitSkFont?.Dispose();
+        _scaledGridFitSkFont = null;
+        _scaledSkFont?.Dispose();
+        _scaledSkFont = null;
+        _hasScaledMetrics = false;
+        _scaledDpi = 0f;
+    }
+
+    private void EnsureSKFontMetrics()
+    {
+        var font = GetSKFont();
+        if (!_hasCachedMetrics)
+        {
+            _skFontMetrics = font.Metrics;
+            _cachedSpacing = font.Spacing;
+            _hasCachedMetrics = true;
+        }
+    }
+
+    /// <summary>Creates an exact copy of this <see cref="Font"/>.</summary>
+    public object Clone()
+        => new Font(FontFamily, Size, Style, Unit, GdiCharSet, GdiVerticalFont);
+
+    /// <inheritdoc/>
+    public override bool Equals(object? obj)
+        => obj is Font other
+           && FontFamily.Equals(other.FontFamily)
+           && Size.Equals(other.Size)
+           && Style == other.Style
+           && Unit == other.Unit;
+
+    /// <inheritdoc/>
+    public override int GetHashCode()
+        => HashCode.Combine(FontFamily, Size, Style, Unit);
+
+    /// <inheritdoc/>
+    public override string ToString()
+        => $"[Font: Name={Name}, Size={Size}, Units={(int)Unit}, GdiCharSet={GdiCharSet}, GdiVerticalFont={GdiVerticalFont}]";
+
+    /// <inheritdoc/>
+    void ISerializable.GetObjectData(SerializationInfo info, StreamingContext context)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        info.AddValue("Name", Name);
+        info.AddValue("Size", Size);
+        info.AddValue("Style", Style);
+        info.AddValue("Unit", Unit);
+    }
+
+    /// <summary>Creates a GDI <see cref="LOGFONT"/> structure from this <see cref="Font"/>.</summary>
+    public void ToLogFont(out LOGFONT logFont) => ToLogFont(out logFont, null);
+
+    /// <summary>Creates a GDI <see cref="LOGFONT"/> structure from this <see cref="Font"/>.</summary>
+    public void ToLogFont(out LOGFONT logFont, Graphics? graphics)
+    {
+        logFont = default;
+        float dpi = graphics?.DpiY ?? SystemDisplayDpi.DpiY;
+        logFont.lfHeight = -(int)MathF.Round(SkiaExtensions.ToPixels(Size, Unit, dpi));
+        logFont.lfWeight = Bold ? 700 : 400;
+        logFont.lfItalic = Italic ? (byte)1 : (byte)0;
+        logFont.lfUnderline = Underline ? (byte)1 : (byte)0;
+        logFont.lfStrikeOut = Strikeout ? (byte)1 : (byte)0;
+        logFont.lfCharSet = GdiCharSet;
+        var span = logFont.lfFaceName;
+        int len = Math.Min(Name.Length, span.Length - 1);
+        Name.AsSpan(0, len).CopyTo(span);
+        span[len] = '\0';
+    }
+
+    /// <summary>Creates a <see cref="Font"/> from the specified GDI <see cref="LOGFONT"/> structure.</summary>
+    public static Font FromLogFont(in LOGFONT logFont) => FromLogFont(in logFont, IntPtr.Zero);
+
+    /// <summary>Creates a <see cref="Font"/> from the specified GDI <see cref="LOGFONT"/> structure.</summary>
+    public static Font FromLogFont(in LOGFONT logFont, IntPtr hdc)
+    {
+        var copy = logFont;
+        var span = copy.lfFaceName;
+        int zero = span.IndexOf('\0');
+        string name = (zero >= 0 ? span[..zero] : span).ToString();
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            name = "DejaVu Sans";
+        }
+
+        float size = MathF.Max(1f, MathF.Abs(logFont.lfHeight));
+        var style = FontStyle.Regular;
+        if (logFont.lfWeight >= 700) style |= FontStyle.Bold;
+        if (logFont.lfItalic != 0) style |= FontStyle.Italic;
+        if (logFont.lfUnderline != 0) style |= FontStyle.Underline;
+        if (logFont.lfStrikeOut != 0) style |= FontStyle.Strikeout;
+        return new Font(name, size, style, GraphicsUnit.Pixel, logFont.lfCharSet);
+    }
+
+    /// <summary>Releases all resources used by this <see cref="Font"/>.</summary>
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+        _disposed = true;
+        _defaultSharedEntry = null;
+        _scaledSharedEntry = null;
+        _scaledSharedDpi = 0f;
+        DisposeScaledDpiCache();
+        _linearMetricsSkFont?.Dispose();
+        _linearMetricsSkFont = null;
+        _clearTypeMetricsSkFont?.Dispose();
+        _clearTypeMetricsSkFont = null;
+        _gdiMetricsSkFont?.Dispose();
+        _gdiMetricsSkFont = null;
+        _gridFitSkFont?.Dispose();
+        _gridFitSkFont = null;
+        _skFont?.Dispose();
+        _skFont = null;
+        if (_typeface is not null && !SkiaFontFallbackRegistry.IsSharedTypeface(_typeface))
+        {
+            _typeface.Dispose();
+        }
+        _typeface = null;
+        GC.SuppressFinalize(this);
+    }
+}

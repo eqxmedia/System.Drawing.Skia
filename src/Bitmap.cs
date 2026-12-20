@@ -1,0 +1,282 @@
+using System.Drawing.Imaging;
+using System.Drawing.Imaging.Effects;
+using System.Drawing.Internals;
+using System.Runtime.InteropServices;
+using SkiaSharp;
+
+namespace System.Drawing;
+
+/// <summary>
+/// Encapsulates a GDI+ bitmap, which consists of the pixel data for a graphics image and its attributes.
+/// </summary>
+[Serializable]
+public sealed class Bitmap : Image
+{
+    /// <summary>Initializes a new instance of the <see cref="Bitmap"/> class with the specified size.</summary>
+    public Bitmap(int width, int height)
+        : this(width, height, PixelFormat.Format32bppArgb)
+    {
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="Bitmap"/> class with the specified size and resolution of the specified <see cref="Graphics"/> object.</summary>
+    public Bitmap(int width, int height, Graphics g)
+        : this(width, height, PixelFormat.Format32bppArgb)
+    {
+        ArgumentNullException.ThrowIfNull(g);
+        DpiXValue = g.DpiX;
+        DpiYValue = g.DpiY;
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="Bitmap"/> class with the specified size and format.</summary>
+    public Bitmap(int width, int height, PixelFormat format)
+    {
+        if (width <= 0 || height <= 0)
+        {
+            throw new ArgumentOutOfRangeException(width <= 0 ? nameof(width) : nameof(height));
+        }
+
+        NativeBitmap = NativeBitmapBufferPool.CreateBitmap(width, height);
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="Bitmap"/> class with the specified size, pixel format, and pixel data.</summary>
+    public Bitmap(int width, int height, int stride, PixelFormat format, IntPtr scan0)
+    {
+        if (width <= 0 || height <= 0)
+        {
+            throw new ArgumentOutOfRangeException(width <= 0 ? nameof(width) : nameof(height));
+        }
+
+        // Match System.Drawing.Common semantics: Format32bppPArgb with a valid positive stride
+        // shares the caller-pinned premultiplied BGRA8888 buffer directly with zero copy.
+        if (scan0 != IntPtr.Zero && format == PixelFormat.Format32bppPArgb && stride >= width * 4)
+        {
+            var info = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
+            var wrapped = new SKBitmap();
+            if (wrapped.InstallPixels(info, scan0, stride))
+            {
+                NativeBitmap = wrapped;
+                return;
+            }
+
+            wrapped.Dispose();
+        }
+
+        NativeBitmap = NativeBitmapBufferPool.CreateBitmap(width, height);
+        if (scan0 != IntPtr.Zero && NativeBitmap is not null)
+        {
+            int copyStride = Math.Min(Math.Abs(stride), NativeBitmap.RowBytes);
+            IntPtr dst = NativeBitmap.GetPixels();
+            var rowBuffer = new byte[copyStride];
+            for (int y = 0; y < height; y++)
+            {
+                Marshal.Copy(scan0 + y * stride, rowBuffer, 0, copyStride);
+                Marshal.Copy(rowBuffer, 0, dst + y * NativeBitmap.RowBytes, copyStride);
+            }
+        }
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="Bitmap"/> class from the specified file.</summary>
+    public Bitmap(string filename)
+        : this(filename, useIcm: false)
+    {
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="Bitmap"/> class from the specified file.</summary>
+    public Bitmap(string filename, bool useIcm)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(filename);
+        NativeBitmap = SKBitmap.Decode(filename) ?? throw new FileNotFoundException("Unable to decode image file.", filename);
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="Bitmap"/> class from the specified data stream.</summary>
+    public Bitmap(Stream stream)
+        : this(stream, useIcm: false)
+    {
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="Bitmap"/> class from the specified data stream.</summary>
+    public Bitmap(Stream stream, bool useIcm)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        NativeBitmap = SKBitmap.Decode(stream) ?? throw new ArgumentException("Unable to decode image stream.", nameof(stream));
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="Bitmap"/> class from a specified resource.</summary>
+    public Bitmap(Type type, string resource)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(resource);
+        string fullName = string.IsNullOrEmpty(type.Namespace) ? resource : $"{type.Namespace}.{resource}";
+        using var stream = type.Assembly.GetManifestResourceStream(fullName)
+            ?? type.Assembly.GetManifestResourceStream(resource)
+            ?? throw new ArgumentException($"Resource '{resource}' cannot be found in class '{type}'.", nameof(resource));
+        NativeBitmap = SKBitmap.Decode(stream) ?? throw new ArgumentException("Unable to decode resource stream.", nameof(resource));
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="Bitmap"/> class from the specified existing image.</summary>
+    public Bitmap(Image original)
+        : this(original, original?.Width ?? 0, original?.Height ?? 0)
+    {
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="Bitmap"/> class from the specified existing image, scaled to the specified size.</summary>
+    public Bitmap(Image original, Size newSize)
+        : this(original, newSize.Width, newSize.Height)
+    {
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="Bitmap"/> class from the specified existing image, scaled to the specified size.</summary>
+    public Bitmap(Image original, int width, int height)
+    {
+        ArgumentNullException.ThrowIfNull(original);
+        if (width <= 0 || height <= 0)
+        {
+            throw new ArgumentOutOfRangeException(width <= 0 ? nameof(width) : nameof(height));
+        }
+
+        if (original.NativeBitmap is { } src)
+        {
+            var info = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
+            NativeBitmap = src.Resize(info, SKSamplingOptions.Default) ?? new SKBitmap(info);
+        }
+        else
+        {
+            NativeBitmap = NativeBitmapBufferPool.CreateBitmap(width, height);
+        }
+    }
+
+    internal Bitmap(SKBitmap skBitmap)
+    {
+        NativeBitmap = skBitmap;
+    }
+
+    /// <summary>Gets the color of the specified pixel in this <see cref="Bitmap"/>.</summary>
+    public Color GetPixel(int x, int y)
+    {
+        if (NativeBitmap is null)
+        {
+            throw new ObjectDisposedException(nameof(Bitmap));
+        }
+
+        return NativeBitmap.GetPixel(x, y).ToDrawingColor();
+    }
+
+    /// <summary>Sets the color of the specified pixel in this <see cref="Bitmap"/>.</summary>
+    public void SetPixel(int x, int y, Color color)
+    {
+        if (NativeBitmap is null)
+        {
+            throw new ObjectDisposedException(nameof(Bitmap));
+        }
+
+        InvalidateCachedImage();
+        NativeBitmap.SetPixel(x, y, color.ToSKColor());
+    }
+
+    /// <summary>Sets the resolution for this <see cref="Bitmap"/>.</summary>
+    public void SetResolution(float xDpi, float yDpi)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(xDpi);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(yDpi);
+        DpiXValue = xDpi;
+        DpiYValue = yDpi;
+    }
+
+    /// <summary>Makes the default transparent color transparent for this <see cref="Bitmap"/>.</summary>
+    public void MakeTransparent()
+    {
+        if (NativeBitmap is null)
+        {
+            throw new ObjectDisposedException(nameof(Bitmap));
+        }
+
+        Color key = NativeBitmap.Width > 0 && NativeBitmap.Height > 0
+            ? GetPixel(0, NativeBitmap.Height - 1)
+            : Color.LightGray;
+        MakeTransparent(key);
+    }
+
+    /// <summary>Makes the specified color transparent for this <see cref="Bitmap"/>.</summary>
+    public void MakeTransparent(Color transparentColor)
+    {
+        if (NativeBitmap is null)
+        {
+            throw new ObjectDisposedException(nameof(Bitmap));
+        }
+
+        InvalidateCachedImage();
+        var target = transparentColor.ToSKColor();
+        for (int y = 0; y < NativeBitmap.Height; y++)
+        {
+            for (int x = 0; x < NativeBitmap.Width; x++)
+            {
+                var px = NativeBitmap.GetPixel(x, y);
+                if (px.Red == target.Red && px.Green == target.Green && px.Blue == target.Blue)
+                {
+                    NativeBitmap.SetPixel(x, y, SKColors.Transparent);
+                }
+            }
+        }
+    }
+
+    /// <summary>Locks a <see cref="Bitmap"/> into system memory.</summary>
+    public BitmapData LockBits(Rectangle rect, ImageLockMode flags, PixelFormat format)
+        => LockBits(rect, flags, format, new BitmapData());
+
+    /// <summary>Locks a <see cref="Bitmap"/> into system memory.</summary>
+    public BitmapData LockBits(Rectangle rect, ImageLockMode flags, PixelFormat format, BitmapData bitmapData)
+    {
+        var bmp = NativeBitmap ?? throw new ObjectDisposedException(nameof(Bitmap));
+        ArgumentNullException.ThrowIfNull(bitmapData);
+        bitmapData.Width = rect.Width;
+        bitmapData.Height = rect.Height;
+        bitmapData.PixelFormat = format;
+        bitmapData.Stride = bmp.RowBytes;
+        bitmapData.Scan0 = bmp.GetPixels() + rect.Y * bmp.RowBytes + rect.X * bmp.BytesPerPixel;
+        return bitmapData;
+    }
+
+    /// <summary>Unlocks this <see cref="Bitmap"/> from system memory.</summary>
+    public void UnlockBits(BitmapData bitmapdata)
+    {
+        ArgumentNullException.ThrowIfNull(bitmapdata);
+        InvalidateCachedImage();
+        NativeBitmap?.NotifyPixelsChanged();
+    }
+
+    /// <summary>Applies the specified effect to this bitmap.</summary>
+    public void ApplyEffect(Effect effect, Rectangle area = default)
+    {
+        var bmp = NativeBitmap ?? throw new ObjectDisposedException(nameof(Bitmap));
+        ArgumentNullException.ThrowIfNull(effect);
+        InvalidateCachedImage();
+        effect.ApplyTo(bmp, area);
+    }
+
+    /// <summary>Creates a copy of the section of this <see cref="Bitmap"/> defined with a specified <see cref="PixelFormat"/> enumeration.</summary>
+    public Bitmap Clone(Rectangle rect, PixelFormat format)
+    {
+        var bmp = NativeBitmap ?? throw new ObjectDisposedException(nameof(Bitmap));
+        var subset = NativeBitmapBufferPool.CreateBitmap(rect.Width, rect.Height);
+        using var canvas = new SKCanvas(subset);
+        canvas.DrawBitmap(bmp, new SKRect(rect.Left, rect.Top, rect.Right, rect.Bottom), new SKRect(0, 0, rect.Width, rect.Height));
+        return new Bitmap(subset);
+    }
+
+    /// <summary>Creates a copy of the section of this <see cref="Bitmap"/> defined with a specified <see cref="PixelFormat"/> enumeration.</summary>
+    public Bitmap Clone(RectangleF rect, PixelFormat format)
+        => Clone(Rectangle.Round(rect), format);
+
+    internal SKBitmap GetSKBitmap()
+    {
+        InvalidateCachedImage();
+        return NativeBitmap ?? throw new ObjectDisposedException(nameof(Bitmap));
+    }
+
+    /// <inheritdoc/>
+    public override object Clone()
+    {
+        var bmp = NativeBitmap ?? throw new ObjectDisposedException(nameof(Bitmap));
+        return new Bitmap(bmp.Copy());
+    }
+}

@@ -1,0 +1,110 @@
+using System.ComponentModel;
+using System.ComponentModel.Design.Serialization;
+using System.Drawing.Imaging;
+using System.Globalization;
+
+namespace System.Drawing;
+
+/// <summary>
+/// Converts <see cref="ImageFormat"/> objects from one data type to another.
+/// </summary>
+public class ImageFormatConverter : TypeConverter
+{
+    private static readonly (string Name, ImageFormat Format)[] s_knownFormats =
+    [
+        ("Bmp", ImageFormat.Bmp),
+        ("Emf", ImageFormat.Emf),
+        ("Exif", ImageFormat.Exif),
+        ("Gif", ImageFormat.Gif),
+        ("Heif", ImageFormat.Heif),
+        ("Icon", ImageFormat.Icon),
+        ("Jpeg", ImageFormat.Jpeg),
+        ("MemoryBmp", ImageFormat.MemoryBmp),
+        ("Png", ImageFormat.Png),
+        ("Tiff", ImageFormat.Tiff),
+        ("Webp", ImageFormat.Webp),
+        ("Wmf", ImageFormat.Wmf),
+    ];
+
+    private StandardValuesCollection? _values;
+
+    public ImageFormatConverter()
+    {
+    }
+
+    public override bool CanConvertFrom(ITypeDescriptorContext? context, Type sourceType)
+        => sourceType == typeof(string) || base.CanConvertFrom(context, sourceType);
+
+    public override bool CanConvertTo(ITypeDescriptorContext? context, Type? destinationType)
+        => destinationType == typeof(InstanceDescriptor) || base.CanConvertTo(context, destinationType);
+
+    public override object? ConvertFrom(ITypeDescriptorContext? context, CultureInfo? culture, object value)
+    {
+        if (value is string str)
+        {
+            string trimmed = str.Trim();
+            foreach (var (name, format) in s_knownFormats)
+            {
+                if (string.Equals(name, trimmed, StringComparison.OrdinalIgnoreCase))
+                {
+                    return format;
+                }
+            }
+
+            if (Guid.TryParse(trimmed, out var guid))
+            {
+                return new ImageFormat(guid);
+            }
+        }
+
+        return base.ConvertFrom(context, culture, value);
+    }
+
+    public override object? ConvertTo(ITypeDescriptorContext? context, CultureInfo? culture, object? value, Type destinationType)
+    {
+        ArgumentNullException.ThrowIfNull(destinationType);
+        if (value is ImageFormat format)
+        {
+            if (destinationType == typeof(string))
+            {
+                foreach (var (name, known) in s_knownFormats)
+                {
+                    if (known.Equals(format))
+                    {
+                        return name;
+                    }
+                }
+
+                return format.Guid.ToString();
+            }
+
+            if (destinationType == typeof(InstanceDescriptor))
+            {
+                foreach (var (name, known) in s_knownFormats)
+                {
+                    if (known.Equals(format))
+                    {
+                        var prop = typeof(ImageFormat).GetProperty(name);
+                        if (prop is not null)
+                        {
+                            return new InstanceDescriptor(prop, null);
+                        }
+                    }
+                }
+
+                var ctor = typeof(ImageFormat).GetConstructor([typeof(Guid)]);
+                if (ctor is not null)
+                {
+                    return new InstanceDescriptor(ctor, new object[] { format.Guid });
+                }
+            }
+        }
+
+        return base.ConvertTo(context, culture, value, destinationType);
+    }
+
+    public override StandardValuesCollection GetStandardValues(ITypeDescriptorContext? context)
+        => _values ??= new StandardValuesCollection(s_knownFormats.Select(k => k.Format).ToArray());
+
+    public override bool GetStandardValuesSupported(ITypeDescriptorContext? context) => true;
+}

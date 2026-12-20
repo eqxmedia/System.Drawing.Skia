@@ -1,0 +1,77 @@
+using System.Drawing.Internals;
+using SkiaSharp;
+
+namespace System.Drawing.Drawing2D;
+
+/// <summary>
+/// Defines a rectangular brush with a hatch style, a foreground color, and a background color. This class cannot be inherited.
+/// </summary>
+public sealed class HatchBrush : Brush
+{
+    private SKShader? _cachedShader;
+    private SKShader? _cachedOffsetShader;
+
+    /// <summary>Initializes a new instance of the <see cref="HatchBrush"/> class with the specified <see cref="Drawing2D.HatchStyle"/> enumeration and foreground color.</summary>
+    public HatchBrush(HatchStyle hatchstyle, Color foreColor)
+        : this(hatchstyle, foreColor, Color.FromArgb(255, 0, 0, 0))
+    {
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="HatchBrush"/> class with the specified <see cref="Drawing2D.HatchStyle"/> enumeration, foreground color, and background color.</summary>
+    public HatchBrush(HatchStyle hatchstyle, Color foreColor, Color backColor)
+    {
+        HatchStyle = hatchstyle;
+        ForegroundColor = foreColor;
+        BackgroundColor = backColor;
+    }
+
+    /// <summary>Gets the hatch style of this <see cref="HatchBrush"/> object.</summary>
+    public HatchStyle HatchStyle { get; }
+
+    /// <summary>Gets the color of hatch lines drawn by this <see cref="HatchBrush"/> object.</summary>
+    public Color ForegroundColor { get; }
+
+    /// <summary>Gets the color of spaces between the hatch lines drawn by this <see cref="HatchBrush"/> object.</summary>
+    public Color BackgroundColor { get; }
+
+    /// <inheritdoc/>
+    public override object Clone() => new HatchBrush(HatchStyle, ForegroundColor, BackgroundColor);
+
+    internal override SKPaint CreateSKPaint() => CreateSKPaint(compensateHalfPixel: false);
+
+    internal SKPaint CreateSKPaint(bool compensateHalfPixel)
+    {
+        if (_cachedShader is null)
+        {
+            using var tile = HatchPatternFactory.CreateTile(HatchStyle, ForegroundColor, BackgroundColor);
+            _cachedShader = SKShader.CreateBitmap(tile, SKShaderTileMode.Repeat, SKShaderTileMode.Repeat);
+        }
+
+        SKShader shader = _cachedShader;
+        if (compensateHalfPixel)
+        {
+            shader = _cachedOffsetShader ??= _cachedShader.WithLocalMatrix(SKMatrix.CreateTranslation(-0.5f, -0.5f));
+        }
+
+        return new SKPaint
+        {
+            Shader = shader,
+            Style = SKPaintStyle.Fill,
+            IsAntialias = false,
+        };
+    }
+
+    /// <inheritdoc/>
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _cachedOffsetShader?.Dispose();
+            _cachedOffsetShader = null;
+            _cachedShader?.Dispose();
+            _cachedShader = null;
+        }
+
+        base.Dispose(disposing);
+    }
+}
