@@ -127,5 +127,5 @@ dotnet_naming_rule.members_must_be_pascal_case.style = pascal_case
 dotnet_naming_rule.members_must_be_pascal_case.severity = warning
 
 # System.Drawing.Interop.LOGFONT must preserve exact Win32/System.Drawing.Common member names
-[{src/Interop/LOGFONT.cs,**/Interop/LOGFONT.cs}]
+[{src/System.Drawing.Skia/Interop/LOGFONT.cs,**/Interop/LOGFONT.cs}]
 dotnet_diagnostic.IDE1006.severity = none

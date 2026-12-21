@@ -1,0 +1,483 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:DrawingShowcase.Controls"
+        x:Class="DrawingShowcase.MainWindow"
+        Title="System.Drawing.Skia Studio — Compatibility &amp; Benchmark Showcase"
+        Width="1440"
+        Height="880"
+        MinWidth="1040"
+        MinHeight="680"
+        Background="{DynamicResource StudioWindowBg}"
+        Foreground="{DynamicResource StudioTextPrimary}">
+
+  <Grid ColumnDefinitions="268,*">
+    <!-- Left Navigation Sidebar -->
+    <Border Grid.Column="0"
+            Background="{DynamicResource StudioSidebarBg}"
+            BorderBrush="{DynamicResource StudioBorder}"
+            BorderThickness="0,0,1,0">
+      <DockPanel LastChildFill="True">
+        <!-- Brand Header -->
+        <StackPanel DockPanel.Dock="Top" Margin="16,18,16,12" Spacing="12">
+          <Grid ColumnDefinitions="Auto,*">
+            <Border Width="38" Height="38" CornerRadius="10" Margin="0,0,12,0">
+              <Border.Background>
+                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                  <GradientStop Color="#6366F1" Offset="0" />
+                  <GradientStop Color="#0EA5E9" Offset="1" />
+                </LinearGradientBrush>
+              </Border.Background>
+              <TextBlock Text="SD" Foreground="White" FontWeight="Bold" FontSize="15"
+                         HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+              <TextBlock Text="System.Drawing.Skia" FontWeight="Bold" FontSize="14.5"
+                         Foreground="{DynamicResource StudioTextPrimary}" />
+              <TextBlock Text="Compatibility &amp; Parity Studio" FontSize="11.5"
+                         Foreground="{DynamicResource StudioTextSecondary}" />
+            </StackPanel>
+          </Grid>
+
+          <!-- Search Box -->
+          <TextBox x:Name="SearchBox"
+                   Watermark="Filter 15 scenes..."
+                   FontSize="12.5"
+                   CornerRadius="8"
+                   Padding="10,7"
+                   Background="{DynamicResource StudioElevatedBg}"
+                   BorderBrush="{DynamicResource StudioBorder}" />
+        </StackPanel>
+
+        <!-- Platform Status Footer -->
+        <Border DockPanel.Dock="Bottom"
+                Margin="12,8,12,12"
+                Padding="12,10"
+                CornerRadius="10"
+                Background="{DynamicResource StudioElevatedBg}"
+                BorderBrush="{DynamicResource StudioBorder}"
+                BorderThickness="1">
+          <StackPanel Spacing="4">
+            <TextBlock x:Name="EngineStatusTitle"
+                       Text="Dual-Engine Live Parity"
+                       FontWeight="SemiBold"
+                       FontSize="11.5"
+                       Foreground="#34D399" />
+            <TextBlock x:Name="EngineStatusSubtitle"
+                       Text="Windows GDI+ vs SkiaSharp side-by-side"
+                       FontSize="11"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource StudioTextSecondary}" />
+          </StackPanel>
+        </Border>
+
+        <!-- Scrollable Navigation List -->
+        <ScrollViewer Margin="10,0,10,0">
+          <StackPanel x:Name="SidebarNavPanel" Spacing="2" Margin="0,0,0,16" />
+        </ScrollViewer>
+      </DockPanel>
+    </Border>
+
+    <!-- Main Content Host -->
+    <Grid Grid.Column="1" RowDefinitions="56,*">
+      <!-- Top Global Header Bar -->
+      <Border Grid.Row="0"
+              Background="{DynamicResource StudioSidebarBg}"
+              BorderBrush="{DynamicResource StudioBorder}"
+              BorderThickness="0,0,0,1"
+              Padding="20,0">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="10">
+            <TextBlock x:Name="PageTitleText"
+                       Text="Executive Overview"
+                       FontSize="16"
+                       FontWeight="Bold"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource StudioTextPrimary}" />
+            <Border x:Name="CategoryPill"
+                    Padding="8,3"
+                    CornerRadius="12"
+                    Background="{DynamicResource StudioAccentSoft}"
+                    VerticalAlignment="Center">
+              <TextBlock x:Name="CategoryPillText"
+                         Text="STUDIO"
+                         FontSize="10.5"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource StudioAccentText}" />
+            </Border>
+          </StackPanel>
+
+          <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
+            <Border x:Name="ViewModeBar"
+                    IsVisible="False"
+                    Padding="3"
+                    CornerRadius="8"
+                    Background="{DynamicResource StudioElevatedBg}"
+                    BorderBrush="{DynamicResource StudioBorder}"
+                    BorderThickness="1">
+              <StackPanel Orientation="Horizontal" Spacing="2">
+                <Button x:Name="BtnModeSideBySide" Classes="segBtn active" Content="Side-by-Side" />
+                <Button x:Name="BtnModeCurtain" Classes="segBtn" Content="Curtain Split" />
+                <Button x:Name="BtnModeDiff" Classes="segBtn" Content="Diff Heatmap" />
+                <Button x:Name="BtnModeSkia" Classes="segBtn" Content="Skia Only" />
+                <Button x:Name="BtnModeGdi" Classes="segBtn" Content="GDI+ Only" />
+              </StackPanel>
+            </Border>
+
+            <Button x:Name="BtnToggleCode"
+                    Classes="secondaryCta"
+                    IsVisible="False"
+                    Content="&lt;/&gt; C# Code" />
+
+            <Button x:Name="BtnToggleTheme"
+                    Classes="secondaryCta"
+                    Content="Light Theme" />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- PAGE 1: Executive Overview & Parity Benchmark Suite -->
+      <ScrollViewer x:Name="OverviewPage" Grid.Row="1" Padding="24">
+        <StackPanel Spacing="20" MaxWidth="1120" HorizontalAlignment="Stretch">
+          <!-- Hero Banner -->
+          <Border CornerRadius="14"
+                  Padding="26"
+                  BorderBrush="{DynamicResource StudioBorder}"
+                  BorderThickness="1">
+            <Border.Background>
+              <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                <GradientStop Color="#1E1B4B" Offset="0" />
+                <GradientStop Color="#172554" Offset="0.55" />
+                <GradientStop Color="#0F172A" Offset="1" />
+              </LinearGradientBrush>
+            </Border.Background>
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Spacing="10" Margin="0,0,24,0">
+                <Border Background="#306366F1" CornerRadius="12" Padding="10,4" HorizontalAlignment="Left">
+                  <TextBlock Text="DROP-IN BINARY-COMPATIBLE .NET 10 SHIM · ZERO CODE CHANGES"
+                             FontSize="10.5" FontWeight="Bold" Foreground="#A5B4FC" />
+                </Border>
+                <TextBlock Text="System.Drawing.Common — Everywhere."
+                           FontSize="26" FontWeight="Bold" Foreground="White" />
+                <TextBlock Text="Compile and run existing System.Drawing charting, reporting, CAD, imaging, and printing workloads unmodified across Windows, Linux, macOS, and WebAssembly via SkiaSharp."
+                           FontSize="13.5" Foreground="#CBD5E1" TextWrapping="Wrap" MaxWidth="680" HorizontalAlignment="Left" />
+                <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,6,0,0">
+                  <Button x:Name="BtnRunSuite" Classes="primaryCta" Content="▶  Run All 15 Parity &amp; Benchmark Tests" />
+                  <Button x:Name="BtnCopyReport" Classes="secondaryCta" Content="Copy Stakeholder Report (Markdown)" />
+                  <Button x:Name="BtnJumpHero" Classes="secondaryCta" Content="Open Financial Dashboard Demo →" />
+                </StackPanel>
+              </StackPanel>
+
+              <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6">
+                <Border Background="#18FFFFFF" CornerRadius="8" Padding="12,6">
+                  <TextBlock Text="✓  183 System.Drawing.Common Types" FontSize="12" Foreground="#E2E8F0" />
+                </Border>
+                <Border Background="#18FFFFFF" CornerRadius="8" Padding="12,6">
+                  <TextBlock Text="✓  Bidirectional SkiaSharp Interop" FontSize="12" Foreground="#E2E8F0" />
+                </Border>
+                <Border Background="#18FFFFFF" CornerRadius="8" Padding="12,6">
+                  <TextBlock Text="✓  Win · Linux · macOS · WebAssembly" FontSize="12" Foreground="#E2E8F0" />
+                </Border>
+              </StackPanel>
+            </Grid>
+          </Border>
+
+          <!-- 4 KPI Cards -->
+          <UniformGrid Columns="4">
+            <Border Margin="0,0,10,0" Padding="18" CornerRadius="12"
+                    Background="{DynamicResource StudioCardBg}" BorderBrush="{DynamicResource StudioBorder}" BorderThickness="1">
+              <StackPanel Spacing="6">
+                <TextBlock Text="SCENES VERIFIED" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource StudioTextSecondary}" />
+                <TextBlock x:Name="KpiScenesValue" Text="15 / 15" FontSize="26" FontWeight="Bold" Foreground="{DynamicResource StudioTextPrimary}" />
+                <TextBlock Text="Identical C# compiled twice" FontSize="11.5" Foreground="#818CF8" />
+              </StackPanel>
+            </Border>
+
+            <Border Margin="5,0,5,0" Padding="18" CornerRadius="12"
+                    Background="{DynamicResource StudioCardBg}" BorderBrush="{DynamicResource StudioBorder}" BorderThickness="1">
+              <StackPanel Spacing="6">
+                <TextBlock Text="AVERAGE PIXEL PARITY" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource StudioTextSecondary}" />
+                <TextBlock x:Name="KpiParityValue" Text="—" FontSize="26" FontWeight="Bold" Foreground="#34D399" />
+                <TextBlock x:Name="KpiParitySub" Text="Within ±12 channel tolerance" FontSize="11.5" Foreground="{DynamicResource StudioTextSecondary}" />
+              </StackPanel>
+            </Border>
+
+            <Border Margin="5,0,5,0" Padding="18" CornerRadius="12"
+                    Background="{DynamicResource StudioCardBg}" BorderBrush="{DynamicResource StudioBorder}" BorderThickness="1">
+              <StackPanel Spacing="6">
+                <TextBlock Text="SKIA RENDER PERFORMANCE" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource StudioTextSecondary}" />
+                <TextBlock x:Name="KpiSpeedupValue" Text="—" FontSize="26" FontWeight="Bold" Foreground="#38BDF8" />
+                <TextBlock x:Name="KpiSpeedupSub" Text="Median frame time vs GDI+" FontSize="11.5" Foreground="{DynamicResource StudioTextSecondary}" />
+              </StackPanel>
+            </Border>
+
+            <Border Margin="10,0,0,0" Padding="18" CornerRadius="12"
+                    Background="{DynamicResource StudioCardBg}" BorderBrush="{DynamicResource StudioBorder}" BorderThickness="1">
+              <StackPanel Spacing="6">
+                <TextBlock Text="PUBLIC API SURFACE" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource StudioTextSecondary}" />
+                <TextBlock Text="100% Pure" FontSize="26" FontWeight="Bold" Foreground="#FBBF24" />
+                <TextBlock Text="0 non-standard members leaked" FontSize="11.5" Foreground="{DynamicResource StudioTextSecondary}" />
+              </StackPanel>
+            </Border>
+          </UniformGrid>
+
+          <!-- Parity & Benchmark Suite Table Card -->
+          <Border CornerRadius="12"
+                  Background="{DynamicResource StudioCardBg}"
+                  BorderBrush="{DynamicResource StudioBorder}"
+                  BorderThickness="1"
+                  Padding="18">
+            <StackPanel Spacing="12">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel>
+                  <TextBlock Text="Full Parity &amp; Benchmark Matrix" FontSize="15" FontWeight="Bold"
+                             Foreground="{DynamicResource StudioTextPrimary}" />
+                  <TextBlock x:Name="SuiteStatusText"
+                             Text="Click any scene row to open live interactive side-by-side visual comparison."
+                             FontSize="12" Foreground="{DynamicResource StudioTextSecondary}" />
+                </StackPanel>
+                <TextBlock x:Name="CopyFeedbackText" Grid.Column="1" VerticalAlignment="Center"
+                           FontSize="12" Foreground="#34D399" />
+              </Grid>
+
+              <!-- Table Header -->
+              <Border Background="{DynamicResource StudioElevatedBg}" CornerRadius="8" Padding="12,8">
+                <Grid ColumnDefinitions="2.4*,1.2*,0.9*,0.9*,0.9*,1.1*,0.9*">
+                  <TextBlock Grid.Column="0" Text="SCENE" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource StudioTextSecondary}" />
+                  <TextBlock Grid.Column="1" Text="CATEGORY" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource StudioTextSecondary}" />
+                  <TextBlock Grid.Column="2" Text="GDI+ (ms)" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource StudioTextSecondary}" />
+                  <TextBlock Grid.Column="3" Text="SKIA (ms)" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource StudioTextSecondary}" />
+                  <TextBlock Grid.Column="4" Text="RATIO" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource StudioTextSecondary}" />
+                  <TextBlock Grid.Column="5" Text="PIXEL MATCH" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource StudioTextSecondary}" />
+                  <TextBlock Grid.Column="6" Text="ACTION" FontSize="11" FontWeight="Bold" HorizontalAlignment="Right" Foreground="{DynamicResource StudioTextSecondary}" />
+                </Grid>
+              </Border>
+
+              <StackPanel x:Name="SuiteRowsPanel" Spacing="4" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- PAGE 2: Live Scene Comparison Studio -->
+      <Grid x:Name="ScenePage" Grid.Row="1" IsVisible="False" ColumnDefinitions="*,290">
+        <!-- Left/Center Viewport + Telemetry + Code -->
+        <DockPanel Grid.Column="0" LastChildFill="True">
+          <!-- Telemetry Strip -->
+          <Border DockPanel.Dock="Top"
+                  Margin="16,14,12,0"
+                  Padding="14,10"
+                  CornerRadius="10"
+                  Background="{DynamicResource StudioCardBg}"
+                  BorderBrush="{DynamicResource StudioBorder}"
+                  BorderThickness="1">
+            <Grid ColumnDefinitions="*,Auto">
+              <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock x:Name="MetricSkiaTime" Text="Skia: —" FontSize="12" FontWeight="SemiBold" Foreground="#38BDF8" Margin="0,0,16,0" />
+                <TextBlock x:Name="MetricGdiTime" Text="GDI+: —" FontSize="12" FontWeight="SemiBold" Foreground="#A5B4FC" Margin="0,0,16,0" />
+                <TextBlock x:Name="MetricSpeedup" Text="" FontSize="12" FontWeight="Bold" Foreground="#34D399" Margin="0,0,16,0" />
+                <TextBlock x:Name="MetricParity" Text="Match: —" FontSize="12" FontWeight="SemiBold" Foreground="#FBBF24" Margin="0,0,16,0" />
+                <TextBlock x:Name="MetricDelta" Text="" FontSize="12" Foreground="{DynamicResource StudioTextSecondary}" />
+              </WrapPanel>
+
+              <!-- Live Pixel Loupe Readout -->
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Border x:Name="GdiPixelSwatch" Width="14" Height="14" CornerRadius="3" BorderBrush="#64748B" BorderThickness="1" IsVisible="False" />
+                <Border x:Name="SkiaPixelSwatch" Width="14" Height="14" CornerRadius="3" BorderBrush="#64748B" BorderThickness="1" IsVisible="False" />
+                <TextBlock x:Name="PixelInspectorText"
+                           Text="Hover canvas to inspect RGBA"
+                           FontSize="11.5"
+                           FontFamily="Consolas, Cascadia Mono, monospace"
+                           Foreground="{DynamicResource StudioTextSecondary}" />
+              </StackPanel>
+            </Grid>
+          </Border>
+
+          <!-- Optional Source Code Panel -->
+          <Border x:Name="CodeDrawer"
+                  DockPanel.Dock="Bottom"
+                  IsVisible="False"
+                  Margin="16,0,12,14"
+                  Padding="14"
+                  CornerRadius="10"
+                  Background="{DynamicResource StudioCodeBg}"
+                  BorderBrush="{DynamicResource StudioBorder}"
+                  BorderThickness="1"
+                  MaxHeight="200">
+            <DockPanel LastChildFill="True">
+              <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+                <TextBlock Text="SHARED C# DRAWING CODE (COMPILED IDENTICALLY FOR BOTH ENGINES)"
+                           FontSize="10.5" FontWeight="Bold" Foreground="#818CF8" VerticalAlignment="Center" />
+                <Button x:Name="BtnCopyCode" Grid.Column="1" Classes="secondaryCta" Padding="10,4" FontSize="11" Content="Copy C#" />
+              </Grid>
+              <ScrollViewer>
+                <TextBlock x:Name="SourceCodeText"
+                           FontFamily="Consolas, Cascadia Mono, monospace"
+                           FontSize="12"
+                           Foreground="{DynamicResource StudioTextPrimary}"
+                           TextWrapping="NoWrap" />
+              </ScrollViewer>
+            </DockPanel>
+          </Border>
+
+          <!-- Main Visual Canvas Host -->
+          <Grid Margin="16,12,12,14">
+            <!-- Side-by-Side / Diff View -->
+            <Grid x:Name="DualPaneGrid" ColumnDefinitions="*,12,*">
+              <Border Grid.Column="0"
+                      CornerRadius="12"
+                      Background="{DynamicResource StudioCardBg}"
+                      BorderBrush="{DynamicResource StudioBorder}"
+                      BorderThickness="1"
+                      Padding="12">
+                <DockPanel LastChildFill="True">
+                  <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,10">
+                    <TextBlock x:Name="LeftPaneTitle" Text="System.Drawing.Common (Windows GDI+)"
+                               FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource StudioTextPrimary}" />
+                    <TextBlock x:Name="LeftPaneBadge" Grid.Column="1" Text="REFERENCE"
+                               FontSize="10.5" FontWeight="Bold" Foreground="#A5B4FC" />
+                  </Grid>
+                  <Border CornerRadius="8" ClipToBounds="True" Background="#0F172A"
+                          BorderBrush="{DynamicResource StudioBorder}" BorderThickness="1">
+                    <controls:InspectableImageControl x:Name="LeftCanvasImage" />
+                  </Border>
+                </DockPanel>
+              </Border>
+
+              <Border Grid.Column="2"
+                      CornerRadius="12"
+                      Background="{DynamicResource StudioCardBg}"
+                      BorderBrush="{DynamicResource StudioBorder}"
+                      BorderThickness="1"
+                      Padding="12">
+                <DockPanel LastChildFill="True">
+                  <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,10">
+                    <TextBlock x:Name="RightPaneTitle" Text="System.Drawing.Skia (SkiaSharp)"
+                               FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource StudioTextPrimary}" />
+                    <TextBlock x:Name="RightPaneBadge" Grid.Column="1" Text="SHIM"
+                               FontSize="10.5" FontWeight="Bold" Foreground="#34D399" />
+                  </Grid>
+                  <Border CornerRadius="8" ClipToBounds="True" Background="#0F172A"
+                          BorderBrush="{DynamicResource StudioBorder}" BorderThickness="1">
+                    <controls:InspectableImageControl x:Name="RightCanvasImage" />
+                  </Border>
+                </DockPanel>
+              </Border>
+            </Grid>
+
+            <!-- Curtain Split View -->
+            <Border x:Name="CurtainPane"
+                    IsVisible="False"
+                    CornerRadius="12"
+                    Background="{DynamicResource StudioCardBg}"
+                    BorderBrush="{DynamicResource StudioBorder}"
+                    BorderThickness="1"
+                    Padding="12">
+              <DockPanel LastChildFill="True">
+                <TextBlock DockPanel.Dock="Top" Margin="0,0,0,10"
+                           Text="Drag the divider handle left/right to compare Windows GDI+ against System.Drawing.Skia"
+                           FontSize="12" Foreground="{DynamicResource StudioTextSecondary}" />
+                <Border CornerRadius="8" ClipToBounds="True" Background="#0F172A"
+                        BorderBrush="{DynamicResource StudioBorder}" BorderThickness="1">
+                  <controls:CurtainComparisonControl x:Name="CurtainControl" />
+                </Border>
+              </DockPanel>
+            </Border>
+
+            <!-- Single Pane View (Skia Only / GDI+ Only) -->
+            <Border x:Name="SinglePane"
+                    IsVisible="False"
+                    CornerRadius="12"
+                    Background="{DynamicResource StudioCardBg}"
+                    BorderBrush="{DynamicResource StudioBorder}"
+                    BorderThickness="1"
+                    Padding="12">
+              <DockPanel LastChildFill="True">
+                <TextBlock x:Name="SinglePaneTitle" DockPanel.Dock="Top" Margin="0,0,0,10"
+                           FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource StudioTextPrimary}" />
+                <Border CornerRadius="8" ClipToBounds="True" Background="#0F172A"
+                        BorderBrush="{DynamicResource StudioBorder}" BorderThickness="1">
+                  <controls:InspectableImageControl x:Name="SingleCanvasImage" />
+                </Border>
+              </DockPanel>
+            </Border>
+          </Grid>
+        </DockPanel>
+
+        <!-- Right Parameter & Info Inspector -->
+        <Border Grid.Column="1"
+                Background="{DynamicResource StudioSidebarBg}"
+                BorderBrush="{DynamicResource StudioBorder}"
+                BorderThickness="1,0,0,0">
+          <ScrollViewer Padding="16">
+            <StackPanel Spacing="16">
+              <StackPanel Spacing="6">
+                <TextBlock Text="ABOUT THIS SCENE" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource StudioTextSecondary}" />
+                <TextBlock x:Name="SceneDescriptionText" FontSize="12.5" TextWrapping="Wrap"
+                           Foreground="{DynamicResource StudioTextPrimary}" />
+                <WrapPanel x:Name="HighlightsPanel" Margin="0,4,0,0" />
+              </StackPanel>
+
+              <Border Height="1" Background="{DynamicResource StudioBorder}" />
+
+              <StackPanel Spacing="10">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="INTERACTIVE PARAMETERS" FontSize="10.5" FontWeight="Bold"
+                             Foreground="{DynamicResource StudioTextSecondary}" VerticalAlignment="Center" />
+                  <Button x:Name="BtnResetParams" Grid.Column="1" Classes="segBtn" Padding="8,3" FontSize="11" Content="Reset" />
+                </Grid>
+                <StackPanel x:Name="ParametersPanel" Spacing="12" />
+              </StackPanel>
+
+              <Border Height="1" Background="{DynamicResource StudioBorder}" />
+
+              <!-- Diff Tolerance Control -->
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="DIFF TOLERANCE (±RGB)" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource StudioTextSecondary}" />
+                  <TextBlock x:Name="ToleranceValueText" Grid.Column="1" Text="±12" FontSize="11.5" FontWeight="SemiBold" Foreground="#818CF8" />
+                </Grid>
+                <Slider x:Name="ToleranceSlider" Minimum="0" Maximum="40" Value="12" TickFrequency="1" IsSnapToTickEnabled="True" />
+                <TextBlock Text="Adjusts channel delta threshold for Match % and Diff Heatmap."
+                           FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource StudioTextSecondary}" />
+              </StackPanel>
+
+              <Border Height="1" Background="{DynamicResource StudioBorder}" />
+
+              <!-- Engine Metadata -->
+              <StackPanel Spacing="6">
+                <TextBlock Text="RUNTIME METADATA" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource StudioTextSecondary}" />
+                <Border Padding="10" CornerRadius="8" Background="{DynamicResource StudioElevatedBg}">
+                  <StackPanel Spacing="4">
+                    <TextBlock x:Name="MetaSkiaText" Text="Skia: —" FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource StudioTextPrimary}" />
+                    <TextBlock x:Name="MetaGdiText" Text="GDI+: —" FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource StudioTextSecondary}" />
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+        </Border>
+      </Grid>
+
+      <!-- PAGE 3: Live 60 FPS Avalonia Interop Lab -->
+      <Grid x:Name="InteropPage" Grid.Row="1" IsVisible="False" Margin="20" RowDefinitions="Auto,*">
+        <Border Grid.Row="0" Margin="0,0,0,14" Padding="18" CornerRadius="12"
+                Background="{DynamicResource StudioCardBg}" BorderBrush="{DynamicResource StudioBorder}" BorderThickness="1">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="4">
+              <TextBlock Text="Zero-Copy Avalonia ↔ SkiaSharp ↔ System.Drawing.Skia Interop"
+                         FontSize="15.5" FontWeight="Bold" Foreground="{DynamicResource StudioTextPrimary}" />
+              <TextBlock Text="Move your cursor over the canvas below. Avalonia leases its live SKCanvas via ISkiaSharpApiLeaseFeature and wraps it directly via skCanvas.ToGraphics() — running legacy System.Drawing code at 60 FPS with zero bitmap allocation."
+                         FontSize="12.5" TextWrapping="Wrap" Foreground="{DynamicResource StudioTextSecondary}" />
+            </StackPanel>
+            <Button x:Name="BtnToggleInteropAnim" Grid.Column="1" Classes="primaryCta" VerticalAlignment="Center" Content="Pause Animation" />
+          </Grid>
+        </Border>
+
+        <Border Grid.Row="1" CornerRadius="12" ClipToBounds="True"
+                BorderBrush="{DynamicResource StudioBorder}" BorderThickness="1">
+          <controls:LiveInteropCanvas x:Name="InteropCanvas" />
+        </Border>
+      </Grid>
+    </Grid>
+  </Grid>
+</Window>
