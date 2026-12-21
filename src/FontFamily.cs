@@ -78,7 +78,7 @@ public sealed class FontFamily : MarshalByRefObject, IDisposable
     {
         get
         {
-            var manager = SKFontManager.Default;
+            SKFontManager manager = SKFontManager.Default;
             var count = manager.FontFamilyCount;
             if (count == 0)
             {
@@ -109,7 +109,7 @@ public sealed class FontFamily : MarshalByRefObject, IDisposable
     /// </summary>
     public bool IsStyleAvailable(FontStyle style)
     {
-        var typeface = CreateTypeface(style);
+        SKTypeface? typeface = CreateTypeface(style);
         try
         {
             return typeface is not null;
@@ -142,16 +142,16 @@ public sealed class FontFamily : MarshalByRefObject, IDisposable
 
     private TrueTypeMetricsCache.DesignMetrics GetDesignMetrics(FontStyle style)
     {
-        var styleKey = style & (FontStyle.Bold | FontStyle.Italic);
+        FontStyle styleKey = style & (FontStyle.Bold | FontStyle.Italic);
         if (_privateCollection is null)
         {
-            var key = (Name, styleKey);
-            if (s_designMetricsCache.TryGetValue(key, out var cached))
+            (string Name, FontStyle styleKey) key = (Name, styleKey);
+            if (s_designMetricsCache.TryGetValue(key, out TrueTypeMetricsCache.DesignMetrics? cached))
             {
                 return cached;
             }
 
-            var computed = ComputeDesignMetrics(styleKey);
+            TrueTypeMetricsCache.DesignMetrics computed = ComputeDesignMetrics(styleKey);
             s_designMetricsCache.TryAdd(key, computed);
             return computed;
         }
@@ -161,7 +161,7 @@ public sealed class FontFamily : MarshalByRefObject, IDisposable
 
     private TrueTypeMetricsCache.DesignMetrics ComputeDesignMetrics(FontStyle style)
     {
-        var typeface = CreateTypeface(style);
+        SKTypeface typeface = CreateTypeface(style);
         try
         {
             return TrueTypeMetricsCache.GetMetrics(typeface);
@@ -181,7 +181,7 @@ public sealed class FontFamily : MarshalByRefObject, IDisposable
 
     internal SKTypeface CreateTypeface(FontStyle style)
     {
-        var privateTf = _privateCollection?.CreateTypeface(Name, style);
+        SKTypeface? privateTf = _privateCollection?.CreateTypeface(Name, style);
         if (privateTf is not null)
         {
             return privateTf;

@@ -37,15 +37,51 @@ public sealed class ImageAttributes : ICloneable, IDisposable
             _wrapColor = _wrapColor,
             _wrapClamp = _wrapClamp,
         };
-        foreach (var kv in _colorMatrices) clone._colorMatrices[kv.Key] = kv.Value.CloneInternal();
-        foreach (var kv in _grayMatrices) clone._grayMatrices[kv.Key] = kv.Value.CloneInternal();
-        foreach (var kv in _gammas) clone._gammas[kv.Key] = kv.Value;
-        foreach (var kv in _thresholds) clone._thresholds[kv.Key] = kv.Value;
-        foreach (var kv in _colorKeys) clone._colorKeys[kv.Key] = kv.Value;
-        foreach (var kv in _remapTables) clone._remapTables[kv.Key] = (ColorMap[])kv.Value.Clone();
-        foreach (var kv in _outputChannels) clone._outputChannels[kv.Key] = kv.Value;
-        foreach (var kv in _outputProfiles) clone._outputProfiles[kv.Key] = kv.Value;
-        foreach (var t in _noOps) clone._noOps.Add(t);
+        foreach (KeyValuePair<ColorAdjustType, ColorMatrix> kv in _colorMatrices)
+        {
+            clone._colorMatrices[kv.Key] = kv.Value.CloneInternal();
+        }
+
+        foreach (KeyValuePair<ColorAdjustType, ColorMatrix> kv in _grayMatrices)
+        {
+            clone._grayMatrices[kv.Key] = kv.Value.CloneInternal();
+        }
+
+        foreach (KeyValuePair<ColorAdjustType, float> kv in _gammas)
+        {
+            clone._gammas[kv.Key] = kv.Value;
+        }
+
+        foreach (KeyValuePair<ColorAdjustType, float> kv in _thresholds)
+        {
+            clone._thresholds[kv.Key] = kv.Value;
+        }
+
+        foreach (KeyValuePair<ColorAdjustType, (Color Low, Color High)> kv in _colorKeys)
+        {
+            clone._colorKeys[kv.Key] = kv.Value;
+        }
+
+        foreach (KeyValuePair<ColorAdjustType, ColorMap[]> kv in _remapTables)
+        {
+            clone._remapTables[kv.Key] = (ColorMap[])kv.Value.Clone();
+        }
+
+        foreach (KeyValuePair<ColorAdjustType, ColorChannelFlag> kv in _outputChannels)
+        {
+            clone._outputChannels[kv.Key] = kv.Value;
+        }
+
+        foreach (KeyValuePair<ColorAdjustType, string> kv in _outputProfiles)
+        {
+            clone._outputProfiles[kv.Key] = kv.Value;
+        }
+
+        foreach (ColorAdjustType t in _noOps)
+        {
+            clone._noOps.Add(t);
+        }
+
         return clone;
     }
 
@@ -261,11 +297,11 @@ public sealed class ImageAttributes : ICloneable, IDisposable
             return;
         }
 
-        if (_remapTables.TryGetValue(type, out var map) || _remapTables.TryGetValue(ColorAdjustType.Default, out map))
+        if (_remapTables.TryGetValue(type, out ColorMap[]? map) || _remapTables.TryGetValue(ColorAdjustType.Default, out map))
         {
             for (int i = 0; i < palette.Entries.Length; i++)
             {
-                foreach (var entry in map)
+                foreach (ColorMap? entry in map)
                 {
                     if (entry is not null && palette.Entries[i].ToArgb() == entry.OldColor.ToArgb())
                     {
@@ -286,7 +322,7 @@ public sealed class ImageAttributes : ICloneable, IDisposable
         }
 
         SKColorFilter? filter = null;
-        if (_colorMatrices.TryGetValue(type, out var cm) || _colorMatrices.TryGetValue(ColorAdjustType.Default, out cm))
+        if (_colorMatrices.TryGetValue(type, out ColorMatrix? cm) || _colorMatrices.TryGetValue(ColorAdjustType.Default, out cm))
         {
             filter = cm.CreateSKColorFilter();
         }

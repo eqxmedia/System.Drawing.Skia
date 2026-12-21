@@ -13,8 +13,10 @@ internal static class TextLayoutEngine
     private const string Ellipsis = "...";
     private const string UnicodeEllipsis = "\u2026";
 
+#pragma warning disable IDE1006 // [ThreadStatic] fields use t_ prefix per dotnet/runtime coding style
     [ThreadStatic]
-    private static SKTextBlobBuilder? s_blobBuilder;
+    private static SKTextBlobBuilder? t_blobBuilder;
+#pragma warning restore IDE1006
 
     internal readonly struct LayoutLine
     {
@@ -550,10 +552,25 @@ internal static class TextLayoutEngine
 
             // Clamp infinities to large finite clip bounds for Skia.
             const float Huge = 1e6f;
-            if (float.IsInfinity(clipLeft)) clipLeft = -Huge;
-            if (float.IsInfinity(clipRight)) clipRight = Huge;
-            if (float.IsInfinity(clipTop)) clipTop = -Huge;
-            if (float.IsInfinity(clipBottom)) clipBottom = Huge;
+            if (float.IsInfinity(clipLeft))
+            {
+                clipLeft = -Huge;
+            }
+
+            if (float.IsInfinity(clipRight))
+            {
+                clipRight = Huge;
+            }
+
+            if (float.IsInfinity(clipTop))
+            {
+                clipTop = -Huge;
+            }
+
+            if (float.IsInfinity(clipBottom))
+            {
+                clipBottom = Huge;
+            }
 
             canvas.Save();
             canvas.ClipRect(new SKRect(clipLeft, clipTop, clipRight, clipBottom));
@@ -793,7 +810,10 @@ internal static class TextLayoutEngine
                 for (int i = 0; i < lineCount; i++)
                 {
                     var line = layout.Lines[i];
-                    if (line.Text.Length == 0) continue;
+                    if (line.Text.Length == 0)
+                    {
+                        continue;
+                    }
 
                     bool gridFitLine = useGridFit && IsSimpleLatin(line.Text);
                     bool useUniscribeHybrid = !layout.IsVertical
@@ -857,7 +877,10 @@ internal static class TextLayoutEngine
                             ? MeasurePrefixWidth(gdiMetricsFont, linearMetricsFont, skFont, line.Text, spanStart, effectiveGridFit, useGridFit, lineAdvanceMode, lineDrawWidthFactor, pixelSize, allowFallback, firstTabOffset, tabStops)
                             : 0f;
                         float p1 = MeasurePrefixWidth(gdiMetricsFont, linearMetricsFont, skFont, line.Text, visIdx, effectiveGridFit, useGridFit, lineAdvanceMode, lineDrawWidthFactor, pixelSize, allowFallback, firstTabOffset, tabStops);
-                        if (p1 <= p0) continue;
+                        if (p1 <= p0)
+                        {
+                            continue;
+                        }
 
                         if (!layout.IsVertical)
                         {
@@ -976,7 +999,10 @@ internal static class TextLayoutEngine
             for (int i = 0; i < layout.Lines.Count; i++)
             {
                 var line = layout.Lines[i];
-                if (line.Text.Length == 0) continue;
+                if (line.Text.Length == 0)
+                {
+                    continue;
+                }
 
                 bool hasTabs = line.Text.IndexOf('\t') >= 0;
                 ushort[]? cachedGlyphs = null;
@@ -1049,7 +1075,10 @@ internal static class TextLayoutEngine
             for (int i = 0; i < count; i++)
             {
                 var line = layout.Lines[i];
-                if (line.Text.Length == 0) continue;
+                if (line.Text.Length == 0)
+                {
+                    continue;
+                }
 
                 float colX = layout.IsRtl
                     ? blockLeft + (count - 1 - i) * lineHeight
@@ -1176,7 +1205,11 @@ internal static class TextLayoutEngine
             {
                 if (!flags[k]) { k++; continue; }
                 int runStart = k;
-                while (k < len && flags[k]) k++;
+                while (k < len && flags[k])
+                {
+                    k++;
+                }
+
                 float x0 = runStart > 0
                     ? MeasurePathLineWidth(skFont, line.Text[..runStart], pathWidthFactor, allowFallback, firstTabOffset, tabStops)
                     : 0f;
@@ -1503,7 +1536,7 @@ internal static class TextLayoutEngine
         else if (useGridFit && line.Text.Length > 0)
         {
             float snappedX = MathF.Floor(x + 0.5f);
-            var builder = s_blobBuilder ??= new SKTextBlobBuilder();
+            var builder = t_blobBuilder ??= new SKTextBlobBuilder();
             if (line.HotkeyFlags is null
                 && line.Text.Length <= 128
                 && AsciiGlyphMetricsCache.IsPureAscii(line.Text.AsSpan())
@@ -1547,7 +1580,7 @@ internal static class TextLayoutEngine
             glyphXs[glyphs.Length] = cx;
             renderedWidth = cx - x;
 
-            var builder = s_blobBuilder ??= new SKTextBlobBuilder();
+            var builder = t_blobBuilder ??= new SKTextBlobBuilder();
             builder.AddHorizontalRun(glyphs, skFont, glyphXs.AsSpan(0, glyphs.Length), baselineY);
             using var blob = builder.Build();
             if (blob is not null && !ClearTypeTextBlender.TryDrawBlob(canvas, surface, blob, skFont, paint, textContrast))
@@ -1726,7 +1759,7 @@ internal static class TextLayoutEngine
         float cursorX = 0f;
         float defaultTab = skFont.Size * 4f;
         int segStart = 0;
-        var builder = s_blobBuilder ??= new SKTextBlobBuilder();
+        var builder = t_blobBuilder ??= new SKTextBlobBuilder();
         Span<ushort> asciiGlyphsBuf = stackalloc ushort[128];
         Span<float> asciiXsBuf = stackalloc float[128];
         for (int k = 0; k <= text.Length; k++)
@@ -1812,7 +1845,11 @@ internal static class TextLayoutEngine
         float firstTabOffset,
         float[]? tabStops)
     {
-        if (length <= 0) return 0f;
+        if (length <= 0)
+        {
+            return 0f;
+        }
+
         if (!gridFitLine)
         {
             string sub = length == lineText.Length ? lineText : lineText[..length];
@@ -1977,7 +2014,10 @@ internal static class TextLayoutEngine
                     ? MathF.Floor(gdiWidths[ch] + 0.5f)
                     : gdiWidths[ch];
                 idealX += linWidths[ch];
-                if (ch == ' ') spaceCount++;
+                if (ch == ' ')
+                {
+                    spaceCount++;
+                }
             }
 
             ComputeReconciliationBudget(idealX * drawWidthFactor, cx, exactPixelSize, spaceCount, baseSpaceW, advanceMode == GridFitAdvanceMode.PureGdi, out int spaceExtra, out int charExtra);
@@ -1994,7 +2034,7 @@ internal static class TextLayoutEngine
             return cx;
         }
 
-        const float threshold = 1.5f;
+        const float Threshold = 1.5f;
         for (int i = 0; i < text.Length; i++)
         {
             char ch = text[i];
@@ -2007,11 +2047,11 @@ internal static class TextLayoutEngine
             {
                 cx += gdiWidths[ch];
                 float err = idealX - cx;
-                if (err >= threshold)
+                if (err >= Threshold)
                 {
                     cx += 1f;
                 }
-                else if (err <= -threshold)
+                else if (err <= -Threshold)
                 {
                     cx -= 1f;
                 }
@@ -2057,7 +2097,10 @@ internal static class TextLayoutEngine
                 cx += gw;
                 totDev += gw;
                 totLin += linWidths[ch];
-                if (ch == ' ') spaceCount++;
+                if (ch == ' ')
+                {
+                    spaceCount++;
+                }
             }
 
             ComputeReconciliationBudget(totLin * drawWidthFactor, totDev, exactPixelSize, spaceCount, baseSpaceW, advanceMode == GridFitAdvanceMode.PureGdi, out int spaceExtra, out int charExtra);
@@ -2101,7 +2144,7 @@ internal static class TextLayoutEngine
             return cx;
         }
 
-        const float threshold = 1.5f;
+        const float Threshold = 1.5f;
         for (int i = 0; i < text.Length; i++)
         {
             char ch = text[i];
@@ -2116,11 +2159,11 @@ internal static class TextLayoutEngine
             {
                 cx += gdiWidths[ch];
                 float err = idealX - cx;
-                if (err >= threshold)
+                if (err >= Threshold)
                 {
                     cx += 1f;
                 }
-                else if (err <= -threshold)
+                else if (err <= -Threshold)
                 {
                     cx -= 1f;
                 }
@@ -2210,7 +2253,7 @@ internal static class TextLayoutEngine
             return xs;
         }
 
-        const float threshold = 1.5f;
+        const float Threshold = 1.5f;
         for (int i = 0; i < glyphs.Length; i++)
         {
             xs[i] = cx;
@@ -2223,11 +2266,11 @@ internal static class TextLayoutEngine
             {
                 cx += gdiWidths[i];
                 float err = idealX - cx;
-                if (err >= threshold)
+                if (err >= Threshold)
                 {
                     cx += 1f;
                 }
-                else if (err <= -threshold)
+                else if (err <= -Threshold)
                 {
                     cx -= 1f;
                 }
@@ -2324,7 +2367,10 @@ internal static class TextLayoutEngine
         for (int i = 0; i < text.Length; i++)
         {
             char c = text[i];
-            if (c < 0x0250) continue;
+            if (c < 0x0250)
+            {
+                continue;
+            }
             // Allow 1:1 non-complex scripts (Greek, Cyrillic, Latin Extended Additional,
             // General Punctuation such as em-dash/ellipsis, Currency such as Euro, Arrows/Math/Symbols).
             if ((c >= 0x0370 && c <= 0x052F)

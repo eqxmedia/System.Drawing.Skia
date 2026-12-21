@@ -97,7 +97,7 @@ internal static class TrueTypeMetricsCache
         }
 
         using var emFont = new SKFont(typeface, emHeight);
-        var metrics = emFont.Metrics;
+        SKFontMetrics metrics = emFont.Metrics;
         int asc = (int)MathF.Round(-metrics.Ascent);
         int desc = (int)MathF.Round(metrics.Descent);
         int ls = Math.Max(asc + desc, (int)MathF.Round(emFont.Spacing));

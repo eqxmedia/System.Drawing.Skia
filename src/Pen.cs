@@ -12,10 +12,10 @@ public sealed class Pen : MarshalByRefObject, ICloneable, IDisposable
     private const float DefaultPenWidth = 1f;
     private const float NominalCosmeticWidthThreshold = 1.5f;
     private const float DefaultMiterLimit = 10f;
-    private static readonly float[] DefaultDashPattern = [3f, 1f];
-    private static readonly float[] DefaultDotPattern = [1f, 1f];
-    private static readonly float[] DefaultDashDotPattern = [3f, 1f, 1f, 1f];
-    private static readonly float[] DefaultDashDotDotPattern = [3f, 1f, 1f, 1f, 1f, 1f];
+    private static readonly float[] s_defaultDashPattern = [3f, 1f];
+    private static readonly float[] s_defaultDotPattern = [1f, 1f];
+    private static readonly float[] s_defaultDashDotPattern = [3f, 1f, 1f, 1f];
+    private static readonly float[] s_defaultDashDotDotPattern = [3f, 1f, 1f, 1f, 1f, 1f];
 
     private Matrix? _transform;
     private float[]? _dashPattern;
@@ -206,11 +206,11 @@ public sealed class Pen : MarshalByRefObject, ICloneable, IDisposable
 
         if (Brush is not null and not SolidBrush)
         {
-            using var brushPaint = Brush.CreateSKPaint();
+            using SKPaint brushPaint = Brush.CreateSKPaint();
             paint.Shader = brushPaint.Shader;
         }
 
-        var pathEffect = GetOrCreateDashPathEffect();
+        SKPathEffect? pathEffect = GetOrCreateDashPathEffect();
         if (pathEffect is not null)
         {
             paint.PathEffect = pathEffect;
@@ -221,7 +221,7 @@ public sealed class Pen : MarshalByRefObject, ICloneable, IDisposable
 
     private SKPathEffect? GetOrCreateDashPathEffect()
     {
-        var dashStyle = DashStyle;
+        DashStyle dashStyle = DashStyle;
         if (dashStyle == DashStyle.Solid)
         {
             return null;
@@ -242,10 +242,10 @@ public sealed class Pen : MarshalByRefObject, ICloneable, IDisposable
 
         var intervals = dashStyle switch
         {
-            DashStyle.Dash => DefaultDashPattern,
-            DashStyle.Dot => DefaultDotPattern,
-            DashStyle.DashDot => DefaultDashDotPattern,
-            DashStyle.DashDotDot => DefaultDashDotDotPattern,
+            DashStyle.Dash => s_defaultDashPattern,
+            DashStyle.Dot => s_defaultDotPattern,
+            DashStyle.DashDot => s_defaultDashDotPattern,
+            DashStyle.DashDotDot => s_defaultDashDotDotPattern,
             DashStyle.Custom => _dashPattern,
             _ => null,
         };
@@ -271,7 +271,7 @@ public sealed class Pen : MarshalByRefObject, ICloneable, IDisposable
     /// <inheritdoc/>
     public object Clone()
     {
-        var clone = Brush is not null ? new Pen((Brush)Brush.Clone(), Width) : new Pen(Color, Width);
+        Pen clone = Brush is not null ? new Pen((Brush)Brush.Clone(), Width) : new Pen(Color, Width);
         clone.DashStyle = DashStyle;
         clone.StartCap = StartCap;
         clone.EndCap = EndCap;
@@ -280,9 +280,21 @@ public sealed class Pen : MarshalByRefObject, ICloneable, IDisposable
         clone.MiterLimit = MiterLimit;
         clone.Alignment = Alignment;
         clone.DashOffset = DashOffset;
-        if (_dashPattern is not null) clone._dashPattern = (float[])_dashPattern.Clone();
-        if (_compoundArray is not null) clone._compoundArray = (float[])_compoundArray.Clone();
-        if (_transform is not null) clone.Transform = _transform;
+        if (_dashPattern is not null)
+        {
+            clone._dashPattern = (float[])_dashPattern.Clone();
+        }
+
+        if (_compoundArray is not null)
+        {
+            clone._compoundArray = (float[])_compoundArray.Clone();
+        }
+
+        if (_transform is not null)
+        {
+            clone.Transform = _transform;
+        }
+
         return clone;
     }
 
@@ -319,7 +331,7 @@ public sealed class Pen : MarshalByRefObject, ICloneable, IDisposable
 
     private static SKStrokeCap MapLineCap(LineCap start, LineCap end)
     {
-        var effective = start != LineCap.Flat ? start : end;
+        LineCap effective = start != LineCap.Flat ? start : end;
         return effective switch
         {
             LineCap.Round or LineCap.RoundAnchor => SKStrokeCap.Round,

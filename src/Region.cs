@@ -11,7 +11,7 @@ public sealed class Region : MarshalByRefObject, IDisposable
     private const int InfiniteBound = 4_194_304;
     private const int RegionDataHeaderMagic = 0x52474E31; // "RGN1"
 
-    private SKRegion _region;
+    private readonly SKRegion _region;
     private bool _isInfinite;
     private bool _disposed;
 
@@ -41,8 +41,8 @@ public sealed class Region : MarshalByRefObject, IDisposable
     {
         ArgumentNullException.ThrowIfNull(path);
         _region = new SKRegion();
-        var skPath = path.GetSKPath();
-        var bounds = skPath.TightBounds;
+        SKPath skPath = path.GetSKPath();
+        SKRect bounds = skPath.TightBounds;
         var clip = new SKRegion(new SKRectI(
             (int)MathF.Floor(bounds.Left) - 1,
             (int)MathF.Floor(bounds.Top) - 1,
@@ -124,7 +124,11 @@ public sealed class Region : MarshalByRefObject, IDisposable
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(region);
         region.ThrowIfDisposed();
-        if (region._isInfinite) return;
+        if (region._isInfinite)
+        {
+            return;
+        }
+
         if (_isInfinite)
         {
             _region.SetRegion(region._region);
@@ -148,7 +152,11 @@ public sealed class Region : MarshalByRefObject, IDisposable
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(region);
         region.ThrowIfDisposed();
-        if (_isInfinite) return;
+        if (_isInfinite)
+        {
+            return;
+        }
+
         if (region._isInfinite)
         {
             MakeInfinite();
@@ -172,7 +180,7 @@ public sealed class Region : MarshalByRefObject, IDisposable
         ArgumentNullException.ThrowIfNull(region);
         region.ThrowIfDisposed();
         MaterializeIfInfinite();
-        using var otherMat = region.CreateMaterializedRegion();
+        using SKRegion otherMat = region.CreateMaterializedRegion();
         _region.Op(otherMat, SKRegionOperation.XOR);
     }
 
@@ -218,7 +226,7 @@ public sealed class Region : MarshalByRefObject, IDisposable
             return;
         }
 
-        using var otherMat = region.CreateMaterializedRegion();
+        using SKRegion otherMat = region.CreateMaterializedRegion();
         _region.Op(otherMat, SKRegionOperation.ReverseDifference);
     }
 
@@ -242,9 +250,9 @@ public sealed class Region : MarshalByRefObject, IDisposable
             return;
         }
 
-        using var path = _region.GetBoundaryPath();
+        using SKPath path = _region.GetBoundaryPath();
         path.Transform(matrix.ToSKMatrix());
-        var b = path.TightBounds;
+        SKRect b = path.TightBounds;
         using var clip = new SKRegion(new SKRectI(
             (int)MathF.Floor(b.Left) - 1,
             (int)MathF.Floor(b.Top) - 1,
@@ -267,7 +275,7 @@ public sealed class Region : MarshalByRefObject, IDisposable
             return RectangleF.Empty;
         }
 
-        var b = _region.Bounds;
+        SKRectI b = _region.Bounds;
         return new RectangleF(b.Left, b.Top, b.Width, b.Height);
     }
 
@@ -316,13 +324,13 @@ public sealed class Region : MarshalByRefObject, IDisposable
     public RegionData GetRegionData()
     {
         ThrowIfDisposed();
-        var rects = CollectRectangles();
+        List<SKRectI> rects = CollectRectangles();
         using var ms = new MemoryStream();
         using var bw = new BinaryWriter(ms);
         bw.Write(RegionDataHeaderMagic);
         bw.Write(_isInfinite);
         bw.Write(rects.Count);
-        foreach (var r in rects)
+        foreach (SKRectI r in rects)
         {
             bw.Write(r.Left);
             bw.Write(r.Top);
@@ -372,11 +380,11 @@ public sealed class Region : MarshalByRefObject, IDisposable
             return [new RectangleF(-InfiniteBound, -InfiniteBound, InfiniteBound * 2f, InfiniteBound * 2f)];
         }
 
-        var rects = CollectRectangles();
+        List<SKRectI> rects = CollectRectangles();
         var result = new RectangleF[rects.Count];
         for (int i = 0; i < rects.Count; i++)
         {
-            var r = rects[i];
+            SKRectI r = rects[i];
             PointF[] corners = [new(r.Left, r.Top), new(r.Right, r.Bottom)];
             matrix.TransformPoints(corners);
             float x = MathF.Min(corners[0].X, corners[1].X);
@@ -448,8 +456,8 @@ public sealed class Region : MarshalByRefObject, IDisposable
             return list;
         }
 
-        using var iter = _region.CreateRectIterator();
-        while (iter.Next(out var rect))
+        using SKRegion.RectIterator iter = _region.CreateRectIterator();
+        while (iter.Next(out SKRectI rect))
         {
             list.Add(rect);
         }

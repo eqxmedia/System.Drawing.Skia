@@ -309,8 +309,8 @@ public sealed class GraphicsPath : MarshalByRefObject, ICloneable, IDisposable
     {
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(pen);
-        var skPath = GetSKPath();
-        using var paint = pen.CreateSKPaint();
+        SKPath skPath = GetSKPath();
+        using SKPaint paint = pen.CreateSKPaint();
         using var fillPath = new SKPath();
         paint.GetFillPath(skPath, fillPath);
         return fillPath.Contains(x, y);
@@ -611,7 +611,7 @@ public sealed class GraphicsPath : MarshalByRefObject, ICloneable, IDisposable
     /// <summary>Adds a series of rectangles to this path.</summary>
     public void AddRectangles(ReadOnlySpan<RectangleF> rects)
     {
-        foreach (var rect in rects)
+        foreach (RectangleF rect in rects)
         {
             AddRectangle(rect);
         }
@@ -630,7 +630,7 @@ public sealed class GraphicsPath : MarshalByRefObject, ICloneable, IDisposable
     /// <summary>Adds a series of rectangles to this path.</summary>
     public void AddRectangles(ReadOnlySpan<Rectangle> rects)
     {
-        foreach (var rect in rects)
+        foreach (Rectangle rect in rects)
         {
             AddRectangle((RectangleF)rect);
         }
@@ -856,7 +856,7 @@ public sealed class GraphicsPath : MarshalByRefObject, ICloneable, IDisposable
             SKRect bounds;
             if (pen is not null)
             {
-                using var paint = pen.CreateSKPaint();
+                using SKPaint paint = pen.CreateSKPaint();
                 using var fillPath = new SKPath();
                 paint.GetFillPath(skPath, fillPath);
                 bounds = fillPath.TightBounds;
@@ -909,13 +909,13 @@ public sealed class GraphicsPath : MarshalByRefObject, ICloneable, IDisposable
     {
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(pen);
-        using var skPath = ToSKPath();
+        using SKPath skPath = ToSKPath();
         if (matrix is not null)
         {
             skPath.Transform(matrix.ToSKMatrix());
         }
 
-        using var paint = pen.CreateSKPaint();
+        using SKPaint paint = pen.CreateSKPaint();
         using var widened = new SKPath();
         paint.GetFillPath(skPath, widened);
         _points.Clear();

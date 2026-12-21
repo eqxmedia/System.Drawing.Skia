@@ -86,8 +86,16 @@ public class Margins : ICloneable
 
     public static bool operator ==(Margins? m1, Margins? m2)
     {
-        if (ReferenceEquals(m1, m2)) return true;
-        if (m1 is null || m2 is null) return false;
+        if (ReferenceEquals(m1, m2))
+        {
+            return true;
+        }
+
+        if (m1 is null || m2 is null)
+        {
+            return false;
+        }
+
         return m1.Equals(m2);
     }
 

@@ -93,7 +93,7 @@ public sealed class PathGradientBrush : Brush
     {
         ArgumentNullException.ThrowIfNull(path);
         _bounds = path.GetBounds();
-        var rawPoints = path.PathPoints;
+        PointF[] rawPoints = path.PathPoints;
         var rawTypes = path.PathTypes;
         _isSingleEllipse = IsSingleEllipsePath(rawPoints, rawTypes, _bounds);
         _boundaryPoints = _isSingleEllipse ? [] : ExtractFlattenedBoundary(path);
@@ -255,7 +255,7 @@ public sealed class PathGradientBrush : Brush
 
     internal override SKPaint CreateSKPaint()
     {
-        var shader = _isSingleEllipse && _surroundColors.Length <= 1 && MathF.Abs(FocusScales.X - FocusScales.Y) < 0.001f
+        SKShader shader = _isSingleEllipse && _surroundColors.Length <= 1 && MathF.Abs(FocusScales.X - FocusScales.Y) < 0.001f
             ? GradientShaderHelper.CreateEllipticalPathGradientShader(
                 _bounds,
                 CenterPoint,
@@ -311,24 +311,24 @@ public sealed class PathGradientBrush : Brush
         float cy = bounds.Y + bounds.Height * 0.5f;
         float rx = bounds.Width * 0.5f;
         float ry = bounds.Height * 0.5f;
-        const float eps = 0.05f;
-        return MathF.Abs(pts[0].X - (cx + rx)) < eps && MathF.Abs(pts[0].Y - cy) < eps
-               && MathF.Abs(pts[3].X - cx) < eps && MathF.Abs(pts[3].Y - (cy + ry)) < eps
-               && MathF.Abs(pts[6].X - (cx - rx)) < eps && MathF.Abs(pts[6].Y - cy) < eps
-               && MathF.Abs(pts[9].X - cx) < eps && MathF.Abs(pts[9].Y - (cy - ry)) < eps;
+        const float Eps = 0.05f;
+        return MathF.Abs(pts[0].X - (cx + rx)) < Eps && MathF.Abs(pts[0].Y - cy) < Eps
+               && MathF.Abs(pts[3].X - cx) < Eps && MathF.Abs(pts[3].Y - (cy + ry)) < Eps
+               && MathF.Abs(pts[6].X - (cx - rx)) < Eps && MathF.Abs(pts[6].Y - cy) < Eps
+               && MathF.Abs(pts[9].X - cx) < Eps && MathF.Abs(pts[9].Y - (cy - ry)) < Eps;
     }
 
     private static PointF[] BuildEllipseBoundary(RectangleF bounds)
     {
-        const int segments = 48;
-        var pts = new PointF[segments];
+        const int Segments = 48;
+        var pts = new PointF[Segments];
         float cx = bounds.X + bounds.Width * 0.5f;
         float cy = bounds.Y + bounds.Height * 0.5f;
         float rx = bounds.Width * 0.5f;
         float ry = bounds.Height * 0.5f;
-        for (int i = 0; i < segments; i++)
+        for (int i = 0; i < Segments; i++)
         {
-            float a = i * (2f * MathF.PI / segments);
+            float a = i * (2f * MathF.PI / Segments);
             pts[i] = new PointF(cx + MathF.Cos(a) * rx, cy + MathF.Sin(a) * ry);
         }
 
@@ -339,7 +339,7 @@ public sealed class PathGradientBrush : Brush
     {
         using var copy = (GraphicsPath)path.Clone();
         copy.Flatten(null, 0.25f);
-        var pts = copy.PathPoints;
+        PointF[] pts = copy.PathPoints;
         if (pts.Length >= 2 && pts[0] == pts[^1])
         {
             return pts[..^1];

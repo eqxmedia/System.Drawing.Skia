@@ -56,7 +56,7 @@ public sealed class PrivateFontCollection : FontCollection
     private void AddFontBytes(byte[] bytes, string? source)
     {
         using var data = SKData.CreateCopy(bytes);
-        using var typeface = SKTypeface.FromData(data)
+        using SKTypeface typeface = SKTypeface.FromData(data)
             ?? throw new ArgumentException(
                 source is not null ? $"Unable to load font from '{source}'." : "Unable to load font from memory.");
         _fonts.Add((typeface.FamilyName, typeface.FontStyle, bytes));
@@ -70,7 +70,7 @@ public sealed class PrivateFontCollection : FontCollection
     {
         var targetStyle = style.ToSKFontStyle();
         byte[]? fallback = null;
-        foreach (var entry in _fonts)
+        foreach ((string FamilyName, SKFontStyle Style, byte[] Data) entry in _fonts)
         {
             if (string.Equals(entry.FamilyName, familyName, StringComparison.OrdinalIgnoreCase))
             {
@@ -96,7 +96,7 @@ public sealed class PrivateFontCollection : FontCollection
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var families = new List<FontFamily>();
-        foreach (var entry in _fonts)
+        foreach ((string FamilyName, SKFontStyle Style, byte[] Data) entry in _fonts)
         {
             if (!string.IsNullOrEmpty(entry.FamilyName) && seen.Add(entry.FamilyName))
             {

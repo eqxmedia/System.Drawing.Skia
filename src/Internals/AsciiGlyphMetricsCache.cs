@@ -61,7 +61,7 @@ internal sealed class AsciiGlyphMetricsCache
 
     public static AsciiGlyphMetricsCache? GetOrCreate(SKFont gdiMetricsFont, SKFont linearMetricsFont)
     {
-        var typeface = gdiMetricsFont.Typeface;
+        SKTypeface? typeface = gdiMetricsFont.Typeface;
         if (typeface is null)
         {
             return null;
@@ -73,8 +73,8 @@ internal sealed class AsciiGlyphMetricsCache
             | ((long)(uint)exactKey << 30)
             | ((uint)snappedKey & 0x3FFFFFFFu);
 
-        var table = s_cache.GetOrCreateValue(typeface);
-        if (table.TryGetValue(key, out var existing))
+        ConcurrentDictionary<long, AsciiGlyphMetricsCache> table = s_cache.GetOrCreateValue(typeface);
+        if (table.TryGetValue(key, out AsciiGlyphMetricsCache? existing))
         {
             return existing;
         }
@@ -87,7 +87,7 @@ internal sealed class AsciiGlyphMetricsCache
 
         var gdiWidths = gdiMetricsFont.GetGlyphWidths(glyphs);
         var linearWidths = linearMetricsFont.GetGlyphWidths(glyphs);
-        var kernMap = TrueTypeKerningCache.GetMap(typeface);
+        TrueTypeKerningCache.KerningMap kernMap = TrueTypeKerningCache.GetMap(typeface);
         bool[]? canKernLeft = null;
         if (!kernMap.IsEmpty)
         {
@@ -96,7 +96,11 @@ internal sealed class AsciiGlyphMetricsCache
             for (int l = 32; l < AsciiCount; l++)
             {
                 ushort gl = glyphs[l];
-                if (gl == 0) continue;
+                if (gl == 0)
+                {
+                    continue;
+                }
+
                 for (int r = 32; r < AsciiCount; r++)
                 {
                     ushort gr = glyphs[r];

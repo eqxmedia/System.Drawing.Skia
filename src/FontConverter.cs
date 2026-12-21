@@ -2,6 +2,7 @@ using System.Collections;
 using System.ComponentModel;
 using System.ComponentModel.Design.Serialization;
 using System.Globalization;
+using System.Reflection;
 
 namespace System.Drawing;
 
@@ -35,8 +36,8 @@ public class FontConverter : TypeConverter
             string[] parts = text.Split(sep);
             string name = parts[0].Trim();
             float size = 8.25f;
-            var unit = GraphicsUnit.Point;
-            var style = FontStyle.Regular;
+            GraphicsUnit unit = GraphicsUnit.Point;
+            FontStyle style = FontStyle.Regular;
 
             if (parts.Length >= 2)
             {
@@ -51,7 +52,7 @@ public class FontConverter : TypeConverter
                     token = token["style=".Length..].Trim();
                 }
 
-                if (Enum.TryParse<FontStyle>(token, ignoreCase: true, out var parsed))
+                if (Enum.TryParse<FontStyle>(token, ignoreCase: true, out FontStyle parsed))
                 {
                     style |= parsed;
                 }
@@ -84,7 +85,7 @@ public class FontConverter : TypeConverter
 
             if (destinationType == typeof(InstanceDescriptor))
             {
-                var ctor = typeof(Font).GetConstructor([typeof(string), typeof(float), typeof(FontStyle), typeof(GraphicsUnit)]);
+                ConstructorInfo? ctor = typeof(Font).GetConstructor([typeof(string), typeof(float), typeof(FontStyle), typeof(GraphicsUnit)]);
                 if (ctor is not null)
                 {
                     return new InstanceDescriptor(ctor, new object[] { font.Name, font.Size, font.Style, font.Unit });
@@ -100,12 +101,28 @@ public class FontConverter : TypeConverter
         ArgumentNullException.ThrowIfNull(propertyValues);
         string name = propertyValues["Name"] as string ?? "Microsoft Sans Serif";
         float size = propertyValues["Size"] is float f ? f : 8.25f;
-        var unit = propertyValues["Unit"] is GraphicsUnit u ? u : GraphicsUnit.Point;
-        var style = FontStyle.Regular;
-        if (propertyValues["Bold"] is true) style |= FontStyle.Bold;
-        if (propertyValues["Italic"] is true) style |= FontStyle.Italic;
-        if (propertyValues["Underline"] is true) style |= FontStyle.Underline;
-        if (propertyValues["Strikeout"] is true) style |= FontStyle.Strikeout;
+        GraphicsUnit unit = propertyValues["Unit"] is GraphicsUnit u ? u : GraphicsUnit.Point;
+        FontStyle style = FontStyle.Regular;
+        if (propertyValues["Bold"] is true)
+        {
+            style |= FontStyle.Bold;
+        }
+
+        if (propertyValues["Italic"] is true)
+        {
+            style |= FontStyle.Italic;
+        }
+
+        if (propertyValues["Underline"] is true)
+        {
+            style |= FontStyle.Underline;
+        }
+
+        if (propertyValues["Strikeout"] is true)
+        {
+            style |= FontStyle.Strikeout;
+        }
+
         return new Font(name, size, style, unit);
     }
 
@@ -113,7 +130,7 @@ public class FontConverter : TypeConverter
 
     public override PropertyDescriptorCollection GetProperties(ITypeDescriptorContext? context, object value, Attribute[]? attributes)
     {
-        var props = TypeDescriptor.GetProperties(typeof(Font), attributes);
+        PropertyDescriptorCollection props = TypeDescriptor.GetProperties(typeof(Font), attributes);
         return props.Sort(["Name", "Size", "Unit"]);
     }
 
@@ -205,7 +222,7 @@ public class FontConverter : TypeConverter
 
         public override StandardValuesCollection GetStandardValues(ITypeDescriptorContext? context)
         {
-            var baseValues = base.GetStandardValues(context);
+            StandardValuesCollection? baseValues = base.GetStandardValues(context);
             if (baseValues is null)
             {
                 return new StandardValuesCollection(Array.Empty<GraphicsUnit>());

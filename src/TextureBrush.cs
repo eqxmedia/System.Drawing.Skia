@@ -114,7 +114,7 @@ public sealed class TextureBrush : Brush
 
         if (_image.NativeBitmap is { } bmp)
         {
-            var (tileX, tileY) = GradientShaderHelper.ToSKShaderTileModes(WrapMode, SKShaderTileMode.Decal);
+            (SKShaderTileMode tileX, SKShaderTileMode tileY) = GradientShaderHelper.ToSKShaderTileModes(WrapMode, SKShaderTileMode.Decal);
             var shaderMatrix = _transform.ToSKMatrix();
             if (compensateHalfPixel)
             {

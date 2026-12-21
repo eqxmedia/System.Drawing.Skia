@@ -113,7 +113,7 @@ public static class SystemIcons
             case StockIconId.Help:
                 DrawGlossyCircle(canvas, cx, cy, r, size, new SKColor(0x46, 0x70, 0xD4), new SKColor(0x18, 0x40, 0xA2), new SKColor(0xB4, 0xB8, 0xC4));
                 fill.Color = SKColors.White;
-                using (var tf = SKTypeface.FromFamilyName("Arial", SKFontStyle.Bold) ?? SKTypeface.Default)
+                using (SKTypeface tf = SKTypeface.FromFamilyName("Arial", SKFontStyle.Bold) ?? SKTypeface.Default)
                 using (var font = new SKFont(tf, size * 0.56f))
                 {
                     canvas.DrawText("?", cx, cy + size * 0.21f, SKTextAlign.Center, font, fill);
@@ -185,7 +185,7 @@ public static class SystemIcons
                 break;
         }
 
-        using var data = bmp.Encode(SKEncodedImageFormat.Png, 100);
+        using SKData data = bmp.Encode(SKEncodedImageFormat.Png, 100);
         using var ms = new MemoryStream(data.ToArray());
         return new Icon(ms, size, size);
     }

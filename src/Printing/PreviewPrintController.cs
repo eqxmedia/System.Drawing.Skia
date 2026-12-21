@@ -47,7 +47,7 @@ public class PreviewPrintController : PrintController
         int height = Math.Max(1, e.PageBounds.Height);
         _currentPageSize = new Size(width, height);
         _currentRecorder = new SKPictureRecorder();
-        var recordingCanvas = _currentRecorder.BeginRecording(new SKRect(0, 0, width, height));
+        SKCanvas recordingCanvas = _currentRecorder.BeginRecording(new SKRect(0, 0, width, height));
         var g = Graphics.FromSKCanvas(recordingCanvas, PrintPreviewDpi, PrintPreviewDpi);
         g.Clear(Color.White);
         g.TextRenderingHint = TextRenderingHint.AntiAlias;
@@ -65,7 +65,7 @@ public class PreviewPrintController : PrintController
     {
         if (_currentRecorder is not null)
         {
-            var picture = _currentRecorder.EndRecording();
+            SKPicture picture = _currentRecorder.EndRecording();
             var metafile = new Metafile(picture, _currentPageSize.Width, _currentPageSize.Height, PrintPreviewDpi, PrintPreviewDpi);
             _pages.Add(new PreviewPageInfo(metafile, _currentPageSize));
             _currentGraphics?.Dispose();

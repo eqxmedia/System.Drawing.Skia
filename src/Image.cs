@@ -20,7 +20,7 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
 
     internal Image()
     {
-        var (dpiX, dpiY) = SystemDisplayDpi.GetDisplayDpi();
+        (float dpiX, float dpiY) = SystemDisplayDpi.GetDisplayDpi();
         DpiXValue = dpiX;
         DpiYValue = dpiY;
     }
@@ -121,7 +121,7 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filename);
         ArgumentNullException.ThrowIfNull(format);
-        using var fs = File.Create(filename);
+        using FileStream fs = File.Create(filename);
         Save(fs, format);
     }
 
@@ -135,8 +135,8 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
             throw new InvalidOperationException("No image data available.");
         }
 
-        var skFormat = ToSKEncodedImageFormat(format);
-        using var data = NativeBitmap.Encode(skFormat, DefaultEncodeQuality)
+        SKEncodedImageFormat skFormat = ToSKEncodedImageFormat(format);
+        using SKData data = NativeBitmap.Encode(skFormat, DefaultEncodeQuality)
             ?? NativeBitmap.Encode(SKEncodedImageFormat.Png, DefaultEncodeQuality);
         data.SaveTo(stream);
     }
@@ -225,11 +225,31 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
 
     private static SKEncodedImageFormat ToSKEncodedImageFormat(ImageFormat format)
     {
-        if (format.Equals(ImageFormat.Jpeg)) return SKEncodedImageFormat.Jpeg;
-        if (format.Equals(ImageFormat.Gif)) return SKEncodedImageFormat.Gif;
-        if (format.Equals(ImageFormat.Bmp) || format.Equals(ImageFormat.MemoryBmp)) return SKEncodedImageFormat.Bmp;
-        if (format.Equals(ImageFormat.Webp)) return SKEncodedImageFormat.Webp;
-        if (format.Equals(ImageFormat.Icon)) return SKEncodedImageFormat.Ico;
+        if (format.Equals(ImageFormat.Jpeg))
+        {
+            return SKEncodedImageFormat.Jpeg;
+        }
+
+        if (format.Equals(ImageFormat.Gif))
+        {
+            return SKEncodedImageFormat.Gif;
+        }
+
+        if (format.Equals(ImageFormat.Bmp) || format.Equals(ImageFormat.MemoryBmp))
+        {
+            return SKEncodedImageFormat.Bmp;
+        }
+
+        if (format.Equals(ImageFormat.Webp))
+        {
+            return SKEncodedImageFormat.Webp;
+        }
+
+        if (format.Equals(ImageFormat.Icon))
+        {
+            return SKEncodedImageFormat.Ico;
+        }
+
         return SKEncodedImageFormat.Png;
     }
 }

@@ -6,7 +6,7 @@ namespace System.Drawing.Internals;
 
 /// <summary>
 /// Pure-Skia TrueType <c>kern</c> table parser cached per <see cref="SKTypeface"/> so
-/// <see cref="Drawing2D.GraphicsPath.AddString"/> reproduces GDI+ pair kerning across all platforms.
+/// <see cref="Drawing2D.GraphicsPath.AddString(string, FontFamily, int, float, PointF, StringFormat?)"/> reproduces GDI+ pair kerning across all platforms.
 /// </summary>
 internal static class TrueTypeKerningCache
 {
@@ -20,7 +20,7 @@ internal static class TrueTypeKerningCache
             return 0f;
         }
 
-        var map = s_cache.GetValue(typeface, static tf => ParseKernTable(tf));
+        KerningMap map = s_cache.GetValue(typeface, static tf => ParseKernTable(tf));
         if (map.IsEmpty)
         {
             return 0f;
@@ -38,7 +38,7 @@ internal static class TrueTypeKerningCache
             return false;
         }
 
-        var map = s_cache.GetValue(typeface, static tf => ParseKernTable(tf));
+        KerningMap map = s_cache.GetValue(typeface, static tf => ParseKernTable(tf));
         return !map.IsEmpty;
     }
 
@@ -108,7 +108,11 @@ internal static class TrueTypeKerningCache
         {
             if (version == 0)
             {
-                if (offset + 6 > span.Length) break;
+                if (offset + 6 > span.Length)
+                {
+                    break;
+                }
+
                 int subLength = BinaryPrimitives.ReadUInt16BigEndian(span.Slice(offset + 2, 2));
                 ushort coverage = BinaryPrimitives.ReadUInt16BigEndian(span.Slice(offset + 4, 2));
                 int format = coverage >> 8;
@@ -131,7 +135,10 @@ internal static class TrueTypeKerningCache
                             ushort left = BinaryPrimitives.ReadUInt16BigEndian(span.Slice(pOff, 2));
                             ushort right = BinaryPrimitives.ReadUInt16BigEndian(span.Slice(pOff + 2, 2));
                             short val = BinaryPrimitives.ReadInt16BigEndian(span.Slice(pOff + 4, 2));
-                            if (val == 0) continue;
+                            if (val == 0)
+                            {
+                                continue;
+                            }
 
                             uint key = ((uint)left << 16) | right;
                             if (isOverride || !pairs.TryGetValue(key, out short existing))
@@ -146,12 +153,20 @@ internal static class TrueTypeKerningCache
                     }
                 }
 
-                if (subLength <= 0) break;
+                if (subLength <= 0)
+                {
+                    break;
+                }
+
                 offset += subLength;
             }
             else
             {
-                if (offset + 8 > span.Length) break;
+                if (offset + 8 > span.Length)
+                {
+                    break;
+                }
+
                 int subLength = (int)Math.Min(BinaryPrimitives.ReadUInt32BigEndian(span.Slice(offset, 4)), (uint)span.Length);
                 ushort coverage = BinaryPrimitives.ReadUInt16BigEndian(span.Slice(offset + 4, 2));
                 int format = coverage & 0x00FF;
@@ -172,7 +187,10 @@ internal static class TrueTypeKerningCache
                             ushort left = BinaryPrimitives.ReadUInt16BigEndian(span.Slice(pOff, 2));
                             ushort right = BinaryPrimitives.ReadUInt16BigEndian(span.Slice(pOff + 2, 2));
                             short val = BinaryPrimitives.ReadInt16BigEndian(span.Slice(pOff + 4, 2));
-                            if (val == 0) continue;
+                            if (val == 0)
+                            {
+                                continue;
+                            }
 
                             uint key = ((uint)left << 16) | right;
                             pairs[key] = val;
@@ -180,7 +198,11 @@ internal static class TrueTypeKerningCache
                     }
                 }
 
-                if (subLength <= 0) break;
+                if (subLength <= 0)
+                {
+                    break;
+                }
+
                 offset += subLength;
             }
         }

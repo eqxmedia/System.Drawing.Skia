@@ -29,7 +29,7 @@ internal static class TrueTypeVdmxCache
         // GDI+ FastTextImager queries VDMX at half-up rounded ppem (e.g. 17.5px -> 18) and clamps
         // against the rounded ideal design ascent: max(VDMX.yMax, round(exactAscent)).
         int ppem = Math.Max(1, (int)MathF.Floor(exactPixelSize + 0.5f));
-        var table = s_cache.GetValue(typeface, static tf => ParseVdmxTable(tf));
+        VdmxTable table = s_cache.GetValue(typeface, static tf => ParseVdmxTable(tf));
         if (table.TryGetYMax(ppem, out int yMax))
         {
             return MathF.Max(yMax, roundedExact);
