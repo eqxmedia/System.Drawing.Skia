@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>$(DotNetTargetFramework)</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\WeatherDashboard.Renderer\**\*.cs" Link="Renderer\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\WeatherDashboard.Core\WeatherDashboard.Core.csproj" />
+    <ProjectReference Include="..\..\..\System.Drawing.Skia\System.Drawing.Skia.csproj" />
+  </ItemGroup>
+</Project>
