@@ -43,7 +43,7 @@ public sealed class HatchBrush : Brush
     {
         if (_cachedShader is null)
         {
-            using var tile = HatchPatternFactory.CreateTile(HatchStyle, ForegroundColor, BackgroundColor);
+            using SKBitmap tile = HatchPatternFactory.CreateTile(HatchStyle, ForegroundColor, BackgroundColor);
             _cachedShader = SKShader.CreateBitmap(tile, SKShaderTileMode.Repeat, SKShaderTileMode.Repeat);
         }
 

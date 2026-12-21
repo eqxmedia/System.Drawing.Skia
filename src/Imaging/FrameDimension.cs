@@ -36,9 +36,21 @@ public sealed class FrameDimension
     /// <inheritdoc/>
     public override string ToString()
     {
-        if (Equals(s_time)) return "Time";
-        if (Equals(s_resolution)) return "Resolution";
-        if (Equals(s_page)) return "Page";
+        if (Equals(s_time))
+        {
+            return "Time";
+        }
+
+        if (Equals(s_resolution))
+        {
+            return "Resolution";
+        }
+
+        if (Equals(s_page))
+        {
+            return "Page";
+        }
+
         return $"[FrameDimension: {Guid}]";
     }
 }

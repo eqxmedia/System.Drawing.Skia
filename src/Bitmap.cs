@@ -107,7 +107,7 @@ public sealed class Bitmap : Image
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(resource);
         string fullName = string.IsNullOrEmpty(type.Namespace) ? resource : $"{type.Namespace}.{resource}";
-        using var stream = type.Assembly.GetManifestResourceStream(fullName)
+        using Stream stream = type.Assembly.GetManifestResourceStream(fullName)
             ?? type.Assembly.GetManifestResourceStream(resource)
             ?? throw new ArgumentException($"Resource '{resource}' cannot be found in class '{type}'.", nameof(resource));
         NativeBitmap = SKBitmap.Decode(stream) ?? throw new ArgumentException("Unable to decode resource stream.", nameof(resource));
@@ -210,7 +210,7 @@ public sealed class Bitmap : Image
         {
             for (int x = 0; x < NativeBitmap.Width; x++)
             {
-                var px = NativeBitmap.GetPixel(x, y);
+                SKColor px = NativeBitmap.GetPixel(x, y);
                 if (px.Red == target.Red && px.Green == target.Green && px.Blue == target.Blue)
                 {
                     NativeBitmap.SetPixel(x, y, SKColors.Transparent);
@@ -226,7 +226,7 @@ public sealed class Bitmap : Image
     /// <summary>Locks a <see cref="Bitmap"/> into system memory.</summary>
     public BitmapData LockBits(Rectangle rect, ImageLockMode flags, PixelFormat format, BitmapData bitmapData)
     {
-        var bmp = NativeBitmap ?? throw new ObjectDisposedException(nameof(Bitmap));
+        SKBitmap bmp = NativeBitmap ?? throw new ObjectDisposedException(nameof(Bitmap));
         ArgumentNullException.ThrowIfNull(bitmapData);
         bitmapData.Width = rect.Width;
         bitmapData.Height = rect.Height;
@@ -247,7 +247,7 @@ public sealed class Bitmap : Image
     /// <summary>Applies the specified effect to this bitmap.</summary>
     public void ApplyEffect(Effect effect, Rectangle area = default)
     {
-        var bmp = NativeBitmap ?? throw new ObjectDisposedException(nameof(Bitmap));
+        SKBitmap bmp = NativeBitmap ?? throw new ObjectDisposedException(nameof(Bitmap));
         ArgumentNullException.ThrowIfNull(effect);
         InvalidateCachedImage();
         effect.ApplyTo(bmp, area);
@@ -256,8 +256,8 @@ public sealed class Bitmap : Image
     /// <summary>Creates a copy of the section of this <see cref="Bitmap"/> defined with a specified <see cref="PixelFormat"/> enumeration.</summary>
     public Bitmap Clone(Rectangle rect, PixelFormat format)
     {
-        var bmp = NativeBitmap ?? throw new ObjectDisposedException(nameof(Bitmap));
-        var subset = NativeBitmapBufferPool.CreateBitmap(rect.Width, rect.Height);
+        SKBitmap bmp = NativeBitmap ?? throw new ObjectDisposedException(nameof(Bitmap));
+        SKBitmap subset = NativeBitmapBufferPool.CreateBitmap(rect.Width, rect.Height);
         using var canvas = new SKCanvas(subset);
         canvas.DrawBitmap(bmp, new SKRect(rect.Left, rect.Top, rect.Right, rect.Bottom), new SKRect(0, 0, rect.Width, rect.Height));
         return new Bitmap(subset);
@@ -276,7 +276,7 @@ public sealed class Bitmap : Image
     /// <inheritdoc/>
     public override object Clone()
     {
-        var bmp = NativeBitmap ?? throw new ObjectDisposedException(nameof(Bitmap));
+        SKBitmap bmp = NativeBitmap ?? throw new ObjectDisposedException(nameof(Bitmap));
         return new Bitmap(bmp.Copy());
     }
 }

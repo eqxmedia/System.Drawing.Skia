@@ -42,7 +42,9 @@ internal static class EffectHelpers
         return effect;
     });
 
-    internal static readonly byte[] IdentityLut = CreateIdentityLut();
+    private static readonly byte[] s_identityLut = CreateIdentityLut();
+
+    internal static byte[] IdentityLut => s_identityLut;
 
     private static byte[] CreateIdentityLut()
     {
@@ -96,7 +98,7 @@ internal static class EffectHelpers
             return null;
         }
 
-        var runtimeEffect = s_tintRuntimeEffect.Value;
+        SKRuntimeEffect? runtimeEffect = s_tintRuntimeEffect.Value;
         if (runtimeEffect is null)
         {
             return null;

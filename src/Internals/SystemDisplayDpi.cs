@@ -207,7 +207,7 @@ internal static class SystemDisplayDpi
     internal static bool TryParseXftDpi(string xrdbContent, out float dpi)
     {
         dpi = FallbackDpi;
-        var span = xrdbContent.AsSpan();
+        ReadOnlySpan<char> span = xrdbContent.AsSpan();
         while (!span.IsEmpty)
         {
             int nl = span.IndexOf('\n');
@@ -226,7 +226,7 @@ internal static class SystemDisplayDpi
                 continue;
             }
 
-            var valueSpan = line[(colon + 1)..].Trim();
+            ReadOnlySpan<char> valueSpan = line[(colon + 1)..].Trim();
             if (float.TryParse(valueSpan, NumberStyles.Float, CultureInfo.InvariantCulture, out float parsed)
                 && float.IsFinite(parsed)
                 && parsed >= MinValidDpi
@@ -272,7 +272,7 @@ internal static class SystemDisplayDpi
 
         try
         {
-            var globalThis = JSHost.GlobalThis;
+            JSObject globalThis = JSHost.GlobalThis;
             if (globalThis.HasProperty("devicePixelRatio"))
             {
                 double dpr = globalThis.GetPropertyAsDouble("devicePixelRatio");

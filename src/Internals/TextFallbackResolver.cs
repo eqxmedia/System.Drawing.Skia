@@ -5,7 +5,7 @@ using SkiaSharp;
 namespace System.Drawing.Internals;
 
 /// <summary>
-/// Pure-Skia cached per-codepoint font fallback resolver using <see cref="SKFontManager.MatchCharacter"/>.
+/// Pure-Skia cached per-codepoint font fallback resolver using <see cref="SKFontManager.MatchCharacter(int)"/>.
 /// Used when <see cref="StringFormatFlags.NoFontFallback"/> is not set so characters missing from the
 /// requested typeface (e.g., CJK, Arabic, Hebrew, emoji, math symbols) render with real fallback glyphs
 /// instead of <c>.notdef</c> boxes across all platforms.
@@ -43,8 +43,8 @@ internal static class TextFallbackResolver
             return null;
         }
 
-        var map = s_fallbackCache.GetOrCreateValue(primary);
-        if (map.TryGetValue(codepoint, out var cached))
+        ConcurrentDictionary<int, SKTypeface?> map = s_fallbackCache.GetOrCreateValue(primary);
+        if (map.TryGetValue(codepoint, out SKTypeface? cached))
         {
             return cached;
         }
@@ -78,14 +78,14 @@ internal static class TextFallbackResolver
 
     /// <summary>
     /// Splits <paramref name="text"/> into contiguous runs sharing the same resolved <see cref="SKTypeface"/>
-    /// (either <paramref name="primary"/> or a fallback typeface). Returns <c>null</c> if all characters are
-    /// natively covered by <paramref name="primary"/>.
+    /// (either <paramref name="primaryFont"/> or a fallback typeface). Returns <c>null</c> if all characters are
+    /// natively covered by <paramref name="primaryFont"/>.
     /// </summary>
     public static List<(int Start, int Length, SKTypeface Typeface)>? SegmentFallbackRuns(
         SKFont primaryFont,
         ReadOnlySpan<char> text)
     {
-        var primary = primaryFont.Typeface;
+        SKTypeface? primary = primaryFont.Typeface;
         if (primary is null || text.IsEmpty)
         {
             return null;
@@ -109,7 +109,7 @@ internal static class TextFallbackResolver
             SKTypeface targetTf = primary;
             if (codepoint > 0x20 && primary.GetGlyph(codepoint) == 0)
             {
-                var fb = ResolveFallbackTypeface(primary, codepoint);
+                SKTypeface? fb = ResolveFallbackTypeface(primary, codepoint);
                 if (fb is not null)
                 {
                     targetTf = fb;

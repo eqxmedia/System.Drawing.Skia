@@ -21,7 +21,7 @@ internal static class TrueTypeGaspCache
             return true;
         }
 
-        var table = s_cache.GetValue(typeface, static tf => ParseGaspTable(tf));
+        GaspTable table = s_cache.GetValue(typeface, static tf => ParseGaspTable(tf));
         return table.ShouldUseGrayscale((int)MathF.Round(ppem));
     }
 

@@ -17,11 +17,11 @@ internal static class GradientShaderHelper
     {
         focus = Math.Clamp(focus, 0f, 1f);
         scale = Math.Clamp(scale, 0f, 1f);
-        const int sampleCount = 17;
-        var blend = new Blend(sampleCount);
-        for (int i = 0; i < sampleCount; i++)
+        const int SampleCount = 17;
+        var blend = new Blend(SampleCount);
+        for (int i = 0; i < SampleCount; i++)
         {
-            float pos = (float)i / (sampleCount - 1);
+            float pos = (float)i / (SampleCount - 1);
             blend.Positions[i] = pos;
             float t;
             if (pos <= focus)
@@ -122,7 +122,7 @@ internal static class GradientShaderHelper
         var startCenter = new SKPoint(nx * (1f - f), ny * (1f - f));
         var endCenter = new SKPoint(0f, 0f);
 
-        var rings = BuildPathGradientRings(centerColor, blend, colorBlend);
+        PathRingStop[] rings = BuildPathGradientRings(centerColor, blend, colorBlend);
         var colors = new SKColor[rings.Length];
         var positions = new float[rings.Length];
         for (int i = 0; i < rings.Length; i++)
@@ -131,8 +131,8 @@ internal static class GradientShaderHelper
             positions[i] = rings[i].Radius;
         }
 
-        var unitToWorld = SKMatrix.CreateTranslation(ex, ey).PreConcat(SKMatrix.CreateScale(rx, ry));
-        var localMatrix = transform.PreConcat(unitToWorld);
+        SKMatrix unitToWorld = SKMatrix.CreateTranslation(ex, ey).PreConcat(SKMatrix.CreateScale(rx, ry));
+        SKMatrix localMatrix = transform.PreConcat(unitToWorld);
 
         return SKShader.CreateTwoPointConicalGradient(
             startCenter,
@@ -161,7 +161,7 @@ internal static class GradientShaderHelper
         if (n < 3 || bounds.Width <= 0f || bounds.Height <= 0f)
         {
             Color surround = surroundColors.Length > 0 ? surroundColors[0] : Color.Transparent;
-            var (colors, positions) = BuildStops(centerColor, surround, blend, colorBlend);
+            (SKColor[]? colors, float[]? positions) = BuildStops(centerColor, surround, blend, colorBlend);
             float radius = MathF.Max(MathF.Max(bounds.Width, bounds.Height) * 0.5f, 1f);
             return SKShader.CreateRadialGradient(
                 centerPoint.ToSKPoint(),
@@ -187,7 +187,7 @@ internal static class GradientShaderHelper
 
         // Build radial stops from focus (r = 0) to boundary (r = 1).
         // In GDI+ PathGradientBrush, Blend/InterpolationColors position 0 is boundary and 1 is center.
-        var stops = BuildPathGradientRings(centerColor, blend, colorBlend);
+        PathRingStop[] stops = BuildPathGradientRings(centerColor, blend, colorBlend);
         int ringCount = stops.Length;
 
         var positionsList = new List<SKPoint>(n * ringCount * 6);
@@ -203,8 +203,8 @@ internal static class GradientShaderHelper
             for (int i = 0; i < n; i++)
             {
                 int j = (i + 1) % n;
-                var fi = EvalPoint(cx, cy, boundaryPoints[i], fx, fy, 0f);
-                var fj = EvalPoint(cx, cy, boundaryPoints[j], fx, fy, 0f);
+                SKPoint fi = EvalPoint(cx, cy, boundaryPoints[i], fx, fy, 0f);
+                SKPoint fj = EvalPoint(cx, cy, boundaryPoints[j], fx, fy, 0f);
                 SKColor ci = EvalRingColor(stops[0], centerColor, vertexSurround[i]);
                 SKColor cj = EvalRingColor(stops[0], centerColor, vertexSurround[j]);
                 positionsList.Add(centerSk);
@@ -219,8 +219,8 @@ internal static class GradientShaderHelper
         // 2. Concentric gradient rings from focus (r = 0) to boundary (r = 1).
         for (int s = 0; s < ringCount - 1; s++)
         {
-            var ringA = stops[s];
-            var ringB = stops[s + 1];
+            PathRingStop ringA = stops[s];
+            PathRingStop ringB = stops[s + 1];
             bool collapsedInner = s == 0 && !hasFocusArea;
 
             for (int i = 0; i < n; i++)
@@ -229,8 +229,8 @@ internal static class GradientShaderHelper
                 SKColor ca_i = EvalRingColor(ringA, centerColor, vertexSurround[i]);
                 SKColor cb_i = EvalRingColor(ringB, centerColor, vertexSurround[i]);
                 SKColor cb_j = EvalRingColor(ringB, centerColor, vertexSurround[j]);
-                var pb_i = EvalPoint(cx, cy, boundaryPoints[i], fx, fy, ringB.Radius);
-                var pb_j = EvalPoint(cx, cy, boundaryPoints[j], fx, fy, ringB.Radius);
+                SKPoint pb_i = EvalPoint(cx, cy, boundaryPoints[i], fx, fy, ringB.Radius);
+                SKPoint pb_j = EvalPoint(cx, cy, boundaryPoints[j], fx, fy, ringB.Radius);
 
                 if (collapsedInner)
                 {
@@ -244,8 +244,8 @@ internal static class GradientShaderHelper
                 else
                 {
                     SKColor ca_j = EvalRingColor(ringA, centerColor, vertexSurround[j]);
-                    var pa_i = EvalPoint(cx, cy, boundaryPoints[i], fx, fy, ringA.Radius);
-                    var pa_j = EvalPoint(cx, cy, boundaryPoints[j], fx, fy, ringA.Radius);
+                    SKPoint pa_i = EvalPoint(cx, cy, boundaryPoints[i], fx, fy, ringA.Radius);
+                    SKPoint pa_j = EvalPoint(cx, cy, boundaryPoints[j], fx, fy, ringA.Radius);
 
                     // Triangle 1: (pa_i, pb_i, pb_j)
                     positionsList.Add(pa_i);
@@ -270,14 +270,14 @@ internal static class GradientShaderHelper
         // never sample transparent background outside the vertex mesh.
         if (wrapMode == WrapMode.Clamp)
         {
-            var lastRing = stops[^1];
+            PathRingStop lastRing = stops[^1];
             for (int i = 0; i < n; i++)
             {
                 int j = (i + 1) % n;
-                var pi = boundaryPoints[i];
-                var pj = boundaryPoints[j];
-                var ei = ExpandFromCenter(cx, cy, pi, 1.5f);
-                var ej = ExpandFromCenter(cx, cy, pj, 1.5f);
+                PointF pi = boundaryPoints[i];
+                PointF pj = boundaryPoints[j];
+                SKPoint ei = ExpandFromCenter(cx, cy, pi, 1.5f);
+                SKPoint ej = ExpandFromCenter(cx, cy, pj, 1.5f);
                 SKColor ci = EvalRingColor(lastRing, centerColor, vertexSurround[i]);
                 SKColor cj = EvalRingColor(lastRing, centerColor, vertexSurround[j]);
 
@@ -304,7 +304,7 @@ internal static class GradientShaderHelper
         var localTileRect = new SKRect(0f, 0f, tileW, tileH);
 
         using var recorder = new SKPictureRecorder();
-        using (var canvas = recorder.BeginRecording(localTileRect))
+        using (SKCanvas canvas = recorder.BeginRecording(localTileRect))
         using (var vertices = SKVertices.CreateCopy(SKVertexMode.Triangles, positionsList.ToArray(), colorsList.ToArray()))
         using (var vPaint = new SKPaint { Color = SKColors.White, IsAntialias = false })
         {
@@ -312,9 +312,9 @@ internal static class GradientShaderHelper
             canvas.DrawVertices(vertices, SKBlendMode.Modulate, vPaint);
         }
 
-        using var picture = recorder.EndRecording();
-        var (tileX, tileY) = ToSKShaderTileModes(wrapMode);
-        var shaderMatrix = transform.PreConcat(SKMatrix.CreateTranslation(originX, originY));
+        using SKPicture picture = recorder.EndRecording();
+        (SKShaderTileMode tileX, SKShaderTileMode tileY) = ToSKShaderTileModes(wrapMode);
+        SKMatrix shaderMatrix = transform.PreConcat(SKMatrix.CreateTranslation(originX, originY));
         return SKShader.CreatePicture(picture, tileX, tileY, shaderMatrix, localTileRect);
     }
 
@@ -333,8 +333,16 @@ internal static class GradientShaderHelper
             }
 
             list.Sort((a, b) => a.Radius.CompareTo(b.Radius));
-            if (list[0].Radius > 0f) list.Insert(0, list[0] with { Radius = 0f });
-            if (list[^1].Radius < 1f) list.Add(list[^1] with { Radius = 1f });
+            if (list[0].Radius > 0f)
+            {
+                list.Insert(0, list[0] with { Radius = 0f });
+            }
+
+            if (list[^1].Radius < 1f)
+            {
+                list.Add(list[^1] with { Radius = 1f });
+            }
+
             return list.ToArray();
         }
 
@@ -350,8 +358,16 @@ internal static class GradientShaderHelper
             }
 
             list.Sort((a, b) => a.Radius.CompareTo(b.Radius));
-            if (list[0].Radius > 0f) list.Insert(0, list[0] with { Radius = 0f });
-            if (list[^1].Radius < 1f) list.Add(list[^1] with { Radius = 1f });
+            if (list[0].Radius > 0f)
+            {
+                list.Insert(0, list[0] with { Radius = 0f });
+            }
+
+            if (list[^1].Radius < 1f)
+            {
+                list.Add(list[^1] with { Radius = 1f });
+            }
+
             return list.ToArray();
         }
 
@@ -392,13 +408,13 @@ internal static class GradientShaderHelper
     public static (SKShaderTileMode TileX, SKShaderTileMode TileY) ToSKShaderTileModes(
         WrapMode wrapMode,
         SKShaderTileMode clampMode = SKShaderTileMode.Clamp) => wrapMode switch
-    {
-        WrapMode.Tile => (SKShaderTileMode.Repeat, SKShaderTileMode.Repeat),
-        WrapMode.TileFlipX => (SKShaderTileMode.Mirror, SKShaderTileMode.Repeat),
-        WrapMode.TileFlipY => (SKShaderTileMode.Repeat, SKShaderTileMode.Mirror),
-        WrapMode.TileFlipXY => (SKShaderTileMode.Mirror, SKShaderTileMode.Mirror),
-        _ => (clampMode, clampMode),
-    };
+        {
+            WrapMode.Tile => (SKShaderTileMode.Repeat, SKShaderTileMode.Repeat),
+            WrapMode.TileFlipX => (SKShaderTileMode.Mirror, SKShaderTileMode.Repeat),
+            WrapMode.TileFlipY => (SKShaderTileMode.Repeat, SKShaderTileMode.Mirror),
+            WrapMode.TileFlipXY => (SKShaderTileMode.Mirror, SKShaderTileMode.Mirror),
+            _ => (clampMode, clampMode),
+        };
 
     private static SKColor InterpolateColor(Color a, Color b, float t)
     {

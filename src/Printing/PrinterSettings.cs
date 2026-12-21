@@ -173,7 +173,7 @@ public class PrinterSettings : ICloneable
     public Graphics CreateMeasurementGraphics(PageSettings pageSettings, bool honorOriginAtMargins)
     {
         ArgumentNullException.ThrowIfNull(pageSettings);
-        var bounds = pageSettings.Bounds;
+        Rectangle bounds = pageSettings.Bounds;
         var bmp = new Bitmap(Math.Max(1, bounds.Width), Math.Max(1, bounds.Height));
         return Graphics.FromImage(bmp);
     }

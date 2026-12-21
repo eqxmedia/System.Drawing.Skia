@@ -18,7 +18,11 @@ public sealed class ImageAnimator
     /// <summary>Displays a multiple-frame image as an animation.</summary>
     public static void Animate(Image image, EventHandler onFrameChangedHandler)
     {
-        if (image is null) return;
+        if (image is null)
+        {
+            return;
+        }
+
         lock (s_syncRoot)
         {
             s_animatedImages[image] = onFrameChangedHandler;
@@ -28,7 +32,11 @@ public sealed class ImageAnimator
     /// <summary>Terminates a running animation.</summary>
     public static void StopAnimate(Image image, EventHandler onFrameChangedHandler)
     {
-        if (image is null) return;
+        if (image is null)
+        {
+            return;
+        }
+
         lock (s_syncRoot)
         {
             s_animatedImages.Remove(image);
@@ -38,7 +46,11 @@ public sealed class ImageAnimator
     /// <summary>Advances the frame in the specified image.</summary>
     public static void UpdateFrames(Image? image)
     {
-        if (image is null) return;
+        if (image is null)
+        {
+            return;
+        }
+
         EventHandler? handler;
         lock (s_syncRoot)
         {
@@ -57,7 +69,7 @@ public sealed class ImageAnimator
             snapshot = [.. s_animatedImages];
         }
 
-        foreach (var kv in snapshot)
+        foreach (KeyValuePair<Image, EventHandler?> kv in snapshot)
         {
             kv.Value?.Invoke(kv.Key, EventArgs.Empty);
         }

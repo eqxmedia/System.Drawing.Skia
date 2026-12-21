@@ -19,7 +19,7 @@ public sealed class Metafile : Image
     public Metafile(IntPtr hmetafile, WmfPlaceableFileHeader wmfHeader, bool deleteWmf)
     {
         _nativeHandle = hmetafile;
-        var bounds = wmfHeader is not null
+        Rectangle bounds = wmfHeader is not null
             ? Rectangle.FromLTRB(wmfHeader.BboxLeft, wmfHeader.BboxTop, wmfHeader.BboxRight, wmfHeader.BboxBottom)
             : new Rectangle(0, 0, 1, 1);
         _header = new MetafileHeader(MetafileType.WmfPlaceable, bounds);
@@ -249,7 +249,7 @@ public sealed class Metafile : Image
     /// <summary>Returns the <see cref="MetafileHeader"/> associated with the specified <see cref="Metafile"/>.</summary>
     public static MetafileHeader GetMetafileHeader(IntPtr hmetafile, WmfPlaceableFileHeader wmfHeader)
     {
-        var bounds = wmfHeader is not null
+        Rectangle bounds = wmfHeader is not null
             ? Rectangle.FromLTRB(wmfHeader.BboxLeft, wmfHeader.BboxTop, wmfHeader.BboxRight, wmfHeader.BboxBottom)
             : Rectangle.Empty;
         return new MetafileHeader(MetafileType.WmfPlaceable, bounds);

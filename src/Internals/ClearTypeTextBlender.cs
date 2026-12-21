@@ -17,20 +17,22 @@ internal static class ClearTypeTextBlender
     // Precomputed LUTs indexed by Graphics.TextContrast (0..12).
     // Default TextContrast = 4 -> Light gamma = 1.80 (cancels DirectWrite's ~1/1.8 white-text lift)
     // and Dark gamma = 0.80 (cancels DirectWrite's dark-text thinning on light surfaces without halo).
-    private static readonly byte[][] LightGammaLuts = BuildLightGammaLuts();
-    private static readonly byte[][] DarkGammaLuts = BuildDarkGammaLuts();
+    private static readonly byte[][] s_lightGammaLuts = BuildLightGammaLuts();
+    private static readonly byte[][] s_darkGammaLuts = BuildDarkGammaLuts();
+
+#pragma warning disable IDE1006 // [ThreadStatic] fields use t_ prefix per dotnet/runtime coding style
+    [ThreadStatic]
+    private static SKBitmap? t_scratchBitmap;
 
     [ThreadStatic]
-    private static SKBitmap? s_scratchBitmap;
+    private static SKSurface? t_scratchSurface;
 
     [ThreadStatic]
-    private static SKSurface? s_scratchSurface;
+    private static SKPaint? t_whiteMaskPaint;
 
     [ThreadStatic]
-    private static SKPaint? s_whiteMaskPaint;
-
-    [ThreadStatic]
-    private static SKPaint? s_blackMaskPaint;
+    private static SKPaint? t_blackMaskPaint;
+#pragma warning restore IDE1006
 
     private static byte[][] BuildLightGammaLuts()
     {
@@ -308,8 +310,8 @@ internal static class ClearTypeTextBlender
 
         var scratchCanvas = scratchSurface.Canvas;
         var maskPaint = isDarkFg
-            ? (s_blackMaskPaint ??= new SKPaint { Color = SKColors.Black, IsAntialias = true })
-            : (s_whiteMaskPaint ??= new SKPaint { Color = SKColors.White, IsAntialias = true });
+            ? (t_blackMaskPaint ??= new SKPaint { Color = SKColors.Black, IsAntialias = true })
+            : (t_whiteMaskPaint ??= new SKPaint { Color = SKColors.White, IsAntialias = true });
         if (isPureTranslate)
         {
             float ox = matrix.TransX - rx0;
@@ -339,7 +341,7 @@ internal static class ClearTypeTextBlender
         }
 
         int clampedContrast = Math.Clamp(textContrast, 0, 12);
-        byte[] lut = isDarkFg ? DarkGammaLuts[clampedContrast] : LightGammaLuts[clampedContrast];
+        byte[] lut = isDarkFg ? s_darkGammaLuts[clampedContrast] : s_lightGammaLuts[clampedContrast];
         bool isBgra = dstPixmap.ColorType == SKColorType.Bgra8888;
         int fgA = fg.Alpha;
         int fgC0 = isBgra ? fg.Blue : fg.Red;
@@ -477,22 +479,22 @@ internal static class ClearTypeTextBlender
 
     private static bool EnsureScratch(int neededWidth, int neededHeight, out SKBitmap bitmap, out SKSurface surface)
     {
-        if (s_scratchBitmap is not null
-            && s_scratchSurface is not null
-            && s_scratchBitmap.Width >= neededWidth
-            && s_scratchBitmap.Height >= neededHeight)
+        if (t_scratchBitmap is not null
+            && t_scratchSurface is not null
+            && t_scratchBitmap.Width >= neededWidth
+            && t_scratchBitmap.Height >= neededHeight)
         {
-            bitmap = s_scratchBitmap;
-            surface = s_scratchSurface;
+            bitmap = t_scratchBitmap;
+            surface = t_scratchSurface;
             return true;
         }
 
-        int prevW = s_scratchBitmap?.Width ?? DefaultScratchWidth;
-        int prevH = s_scratchBitmap?.Height ?? DefaultScratchHeight;
-        s_scratchSurface?.Dispose();
-        s_scratchSurface = null;
-        s_scratchBitmap?.Dispose();
-        s_scratchBitmap = null;
+        int prevW = t_scratchBitmap?.Width ?? DefaultScratchWidth;
+        int prevH = t_scratchBitmap?.Height ?? DefaultScratchHeight;
+        t_scratchSurface?.Dispose();
+        t_scratchSurface = null;
+        t_scratchBitmap?.Dispose();
+        t_scratchBitmap = null;
 
         int allocW = Math.Min(MaxScratchWidth, Math.Max(prevW, neededWidth));
         int allocH = Math.Min(MaxScratchHeight, Math.Max(prevH, neededHeight));
@@ -508,8 +510,8 @@ internal static class ClearTypeTextBlender
             return false;
         }
 
-        s_scratchBitmap = bmp;
-        s_scratchSurface = surf;
+        t_scratchBitmap = bmp;
+        t_scratchSurface = surf;
         bitmap = bmp;
         surface = surf;
         return true;

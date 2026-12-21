@@ -33,7 +33,7 @@ public sealed class Icon : MarshalByRefObject, ICloneable, IDisposable, ISeriali
     public Icon(string fileName, int width, int height)
     {
         ArgumentNullException.ThrowIfNull(fileName);
-        var decoded = SKBitmap.Decode(fileName)
+        SKBitmap decoded = SKBitmap.Decode(fileName)
             ?? throw new ArgumentException($"Unable to decode icon from '{fileName}'.", nameof(fileName));
         _bitmap = ResizeIfRequested(decoded, width, height);
     }
@@ -57,7 +57,7 @@ public sealed class Icon : MarshalByRefObject, ICloneable, IDisposable, ISeriali
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(resource);
 
-        using var stream = type.Assembly.GetManifestResourceStream(type, resource)
+        using Stream stream = type.Assembly.GetManifestResourceStream(type, resource)
             ?? type.Assembly.GetManifestResourceStream(resource)
             ?? throw new ArgumentException($"Resource '{resource}' cannot be found in class '{type.FullName}'.", nameof(resource));
 
@@ -81,7 +81,7 @@ public sealed class Icon : MarshalByRefObject, ICloneable, IDisposable, ISeriali
     public Icon(Stream stream, int width, int height)
     {
         ArgumentNullException.ThrowIfNull(stream);
-        var decoded = SKBitmap.Decode(stream)
+        SKBitmap decoded = SKBitmap.Decode(stream)
             ?? throw new ArgumentException("Unable to decode icon from stream.", nameof(stream));
         _bitmap = ResizeIfRequested(decoded, width, height);
     }
@@ -91,9 +91,9 @@ public sealed class Icon : MarshalByRefObject, ICloneable, IDisposable, ISeriali
         ArgumentNullException.ThrowIfNull(info);
         var data = (byte[]?)info.GetValue("IconData", typeof(byte[]))
             ?? throw new SerializationException("Missing IconData in serialization stream.");
-        var size = info.GetValue("IconSize", typeof(Size)) is Size s ? s : Size.Empty;
+        Size size = info.GetValue("IconSize", typeof(Size)) is Size s ? s : Size.Empty;
         using var stream = new MemoryStream(data, writable: false);
-        var decoded = SKBitmap.Decode(stream)
+        SKBitmap decoded = SKBitmap.Decode(stream)
             ?? throw new SerializationException("Unable to decode serialized icon data.");
         _bitmap = ResizeIfRequested(decoded, size.Width, size.Height);
     }
@@ -177,7 +177,7 @@ public sealed class Icon : MarshalByRefObject, ICloneable, IDisposable, ISeriali
     {
         ArgumentNullException.ThrowIfNull(outputStream);
         using var image = SKImage.FromBitmap(_bitmap);
-        using var data = image.Encode(SKEncodedImageFormat.Png, PngQuality);
+        using SKData data = image.Encode(SKEncodedImageFormat.Png, PngQuality);
         data.SaveTo(outputStream);
     }
 
@@ -203,7 +203,7 @@ public sealed class Icon : MarshalByRefObject, ICloneable, IDisposable, ISeriali
             return source;
         }
 
-        var resized = source.Resize(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul), SKSamplingOptions.Default);
+        SKBitmap? resized = source.Resize(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul), SKSamplingOptions.Default);
         if (resized is null)
         {
             return source;

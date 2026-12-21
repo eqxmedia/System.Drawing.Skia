@@ -5,13 +5,13 @@ namespace System.Drawing.Internals;
 
 /// <summary>
 /// Caches resolved and fallback <see cref="SKTypeface"/> instances across the process so
-/// <see cref="FontFamily"/> and <see cref="Graphics.DrawString"/> avoid repeated native font lookups
+/// <see cref="FontFamily"/> and <see cref="Graphics.DrawString(string?, Font, Brush, float, float, StringFormat?)"/> avoid repeated native font lookups
 /// and re-parsing font bytes on every call (especially in WebAssembly where no OS fonts exist).
 /// </summary>
 internal static class SkiaFontFallbackRegistry
 {
-    private static readonly string[] DefaultFallbackFamilyNames = ["Inter", "Tahoma", "Arial", "DejaVu Sans"];
-    private static readonly object SyncRoot = new();
+    private static readonly string[] s_defaultFallbackFamilyNames = ["Inter", "Tahoma", "Arial", "DejaVu Sans"];
+    private static readonly object s_syncRoot = new();
     private static readonly ConcurrentDictionary<(string FamilyName, FontStyle Style), SKTypeface> s_typefaceCache =
         new(new FontCacheKeyComparer());
     private static readonly ConcurrentDictionary<SKTypeface, byte> s_sharedTypefaces =
@@ -23,7 +23,7 @@ internal static class SkiaFontFallbackRegistry
     internal static void RegisterFallbackFontBytes(byte[] regularFontBytes, byte[]? boldFontBytes = null)
     {
         ArgumentNullException.ThrowIfNull(regularFontBytes);
-        lock (SyncRoot)
+        lock (s_syncRoot)
         {
             s_regularTypeface = CreateTypefaceFromBytes(regularFontBytes);
             s_boldTypeface = boldFontBytes is not null
@@ -44,9 +44,9 @@ internal static class SkiaFontFallbackRegistry
     internal static void RegisterBrowserFallbackFont(byte[] fontBytes, bool isBold)
     {
         ArgumentNullException.ThrowIfNull(fontBytes);
-        lock (SyncRoot)
+        lock (s_syncRoot)
         {
-            var typeface = CreateTypefaceFromBytes(fontBytes);
+            SKTypeface? typeface = CreateTypefaceFromBytes(fontBytes);
             if (typeface is null)
             {
                 return;
@@ -78,7 +78,7 @@ internal static class SkiaFontFallbackRegistry
     {
         if (OperatingSystem.IsBrowser() || (s_regularTypeface is not null && !HasSystemFonts()))
         {
-            var fallback = TryGetFallbackTypeface(style);
+            SKTypeface? fallback = TryGetFallbackTypeface(style);
             if (fallback is not null)
             {
                 return fallback;
@@ -110,10 +110,10 @@ internal static class SkiaFontFallbackRegistry
 
     internal static FontFamily[] GetFallbackFamilies()
     {
-        var families = new FontFamily[DefaultFallbackFamilyNames.Length];
-        for (int i = 0; i < DefaultFallbackFamilyNames.Length; i++)
+        var families = new FontFamily[s_defaultFallbackFamilyNames.Length];
+        for (int i = 0; i < s_defaultFallbackFamilyNames.Length; i++)
         {
-            families[i] = new FontFamily(DefaultFallbackFamilyNames[i]);
+            families[i] = new FontFamily(s_defaultFallbackFamilyNames[i]);
         }
         return families;
     }
