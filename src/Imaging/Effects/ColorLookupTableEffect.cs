@@ -27,10 +27,25 @@ public class ColorLookupTableEffect : Effect
         ReadOnlySpan<byte> blueLookupTable,
         ReadOnlySpan<byte> alphaLookupTable)
     {
-        if (redLookupTable.Length != TableLength) throw new ArgumentException("Lookup table must contain 256 entries.", nameof(redLookupTable));
-        if (greenLookupTable.Length != TableLength) throw new ArgumentException("Lookup table must contain 256 entries.", nameof(greenLookupTable));
-        if (blueLookupTable.Length != TableLength) throw new ArgumentException("Lookup table must contain 256 entries.", nameof(blueLookupTable));
-        if (alphaLookupTable.Length != TableLength) throw new ArgumentException("Lookup table must contain 256 entries.", nameof(alphaLookupTable));
+        if (redLookupTable.Length != TableLength)
+        {
+            throw new ArgumentException("Lookup table must contain 256 entries.", nameof(redLookupTable));
+        }
+
+        if (greenLookupTable.Length != TableLength)
+        {
+            throw new ArgumentException("Lookup table must contain 256 entries.", nameof(greenLookupTable));
+        }
+
+        if (blueLookupTable.Length != TableLength)
+        {
+            throw new ArgumentException("Lookup table must contain 256 entries.", nameof(blueLookupTable));
+        }
+
+        if (alphaLookupTable.Length != TableLength)
+        {
+            throw new ArgumentException("Lookup table must contain 256 entries.", nameof(alphaLookupTable));
+        }
 
         _red = redLookupTable.ToArray();
         _green = greenLookupTable.ToArray();

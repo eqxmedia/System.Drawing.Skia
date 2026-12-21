@@ -1,3 +1,5 @@
+using System.Reflection;
+
 namespace System.Drawing;
 
 /// <summary>
@@ -44,7 +46,11 @@ public class ToolboxBitmapAttribute : Attribute
     /// <inheritdoc/>
     public override bool Equals(object? value)
     {
-        if (ReferenceEquals(this, value)) return true;
+        if (ReferenceEquals(this, value))
+        {
+            return true;
+        }
+
         return value is ToolboxBitmapAttribute other &&
                other._imageType == _imageType &&
                string.Equals(other._imageName, _imageName, StringComparison.Ordinal) &&
@@ -94,7 +100,7 @@ public class ToolboxBitmapAttribute : Attribute
     {
         ArgumentNullException.ThrowIfNull(t);
         string resourceBase = imageName ?? t.Name;
-        var assembly = t.Assembly;
+        Assembly assembly = t.Assembly;
         string? ns = t.Namespace;
 
         string[] candidates =
@@ -108,8 +114,12 @@ public class ToolboxBitmapAttribute : Attribute
 
         foreach (string candidate in candidates)
         {
-            using var stream = assembly.GetManifestResourceStream(candidate);
-            if (stream is null) continue;
+            using Stream? stream = assembly.GetManifestResourceStream(candidate);
+            if (stream is null)
+            {
+                continue;
+            }
+
             if (candidate.EndsWith(".ico", StringComparison.OrdinalIgnoreCase))
             {
                 using var icon = new Icon(stream);

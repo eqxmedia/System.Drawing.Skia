@@ -31,7 +31,7 @@ public sealed class ImageCodecInfo
 
     private static ImageCodecInfo[] CreateBuiltInCodecs(bool isEncoder)
     {
-        var baseFlags = ImageCodecFlags.Builtin | ImageCodecFlags.SupportBitmap |
+        ImageCodecFlags baseFlags = ImageCodecFlags.Builtin | ImageCodecFlags.SupportBitmap |
             (isEncoder ? ImageCodecFlags.Encoder | ImageCodecFlags.SeekableEncode : ImageCodecFlags.Decoder);
 
         return

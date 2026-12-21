@@ -88,7 +88,7 @@ public sealed class GraphicsPathIterator : MarshalByRefObject, IDisposable
     public int NextSubpath(GraphicsPath path, out bool isClosed)
     {
         ArgumentNullException.ThrowIfNull(path);
-        int count = NextSubpath(out int start, out int end, out isClosed);
+        int count = NextSubpath(out int start, out _, out isClosed);
         path.Reset();
         if (count > 0)
         {
@@ -157,7 +157,7 @@ public sealed class GraphicsPathIterator : MarshalByRefObject, IDisposable
     public int NextMarker(GraphicsPath path)
     {
         ArgumentNullException.ThrowIfNull(path);
-        int count = NextMarker(out int start, out int end);
+        int count = NextMarker(out int start, out _);
         path.Reset();
         if (count > 0)
         {

@@ -104,10 +104,25 @@ internal static class PathGeometryHelper
             }
 
             PointF p = points[i];
-            if (p.X < minX) minX = p.X;
-            if (p.X > maxX) maxX = p.X;
-            if (p.Y < minY) minY = p.Y;
-            if (p.Y > maxY) maxY = p.Y;
+            if (p.X < minX)
+            {
+                minX = p.X;
+            }
+
+            if (p.X > maxX)
+            {
+                maxX = p.X;
+            }
+
+            if (p.Y < minY)
+            {
+                minY = p.Y;
+            }
+
+            if (p.Y > maxY)
+            {
+                maxY = p.Y;
+            }
         }
 
         bounds = new RectangleF(minX, minY, maxX - minX, maxY - minY);
@@ -130,8 +145,8 @@ internal static class PathGeometryHelper
         float offsetY,
         SKPoint[]? pointBuffer)
     {
-        using var iter = skPath.CreateRawIterator();
-        var pts = pointBuffer ?? new SKPoint[4];
+        using SKPath.RawIterator iter = skPath.CreateRawIterator();
+        SKPoint[] pts = pointBuffer ?? new SKPoint[4];
         SKPathVerb verb;
         bool firstMove = true;
         bool hasOffset = offsetX != 0f || offsetY != 0f;
@@ -169,7 +184,7 @@ internal static class PathGeometryHelper
                     break;
 
                 case SKPathVerb.Conic:
-                    var quads = SKPath.ConvertConicToQuads(pts[0], pts[1], pts[2], iter.ConicWeight(), 2);
+                    SKPoint[] quads = SKPath.ConvertConicToQuads(pts[0], pts[1], pts[2], iter.ConicWeight(), 2);
                     for (int q = 0; q + 2 < quads.Length; q += 2)
                     {
                         if (hasOffset)
@@ -537,9 +552,9 @@ internal static class PathGeometryHelper
 
     private static void AppendQuadAsCubic(SKPoint p0, SKPoint p1, SKPoint p2, List<PointF> points, List<byte> types)
     {
-        const float twoThirds = 2f / 3f;
-        var c1 = new PointF(p0.X + twoThirds * (p1.X - p0.X), p0.Y + twoThirds * (p1.Y - p0.Y));
-        var c2 = new PointF(p2.X + twoThirds * (p1.X - p2.X), p2.Y + twoThirds * (p1.Y - p2.Y));
+        const float TwoThirds = 2f / 3f;
+        var c1 = new PointF(p0.X + TwoThirds * (p1.X - p0.X), p0.Y + TwoThirds * (p1.Y - p0.Y));
+        var c2 = new PointF(p2.X + TwoThirds * (p1.X - p2.X), p2.Y + TwoThirds * (p1.Y - p2.Y));
         AddCubic(points, types, c1, c2, new PointF(p2.X, p2.Y));
     }
 

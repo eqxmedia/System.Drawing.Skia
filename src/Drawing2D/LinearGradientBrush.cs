@@ -223,7 +223,7 @@ public sealed class LinearGradientBrush : Brush
 
     internal override SKPaint CreateSKPaint()
     {
-        var (colors, positions) = GradientShaderHelper.BuildStops(_color1, _color2, _blend, _interpolationColors);
+        (SKColor[]? colors, float[]? positions) = GradientShaderHelper.BuildStops(_color1, _color2, _blend, _interpolationColors);
         var tileMode = GradientShaderHelper.ToSKShaderTileMode(WrapMode);
         var localMatrix = _transform.ToSKMatrix();
         var shader = SKShader.CreateLinearGradient(

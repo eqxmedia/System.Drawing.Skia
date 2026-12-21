@@ -2,6 +2,7 @@ using System.Collections;
 using System.ComponentModel;
 using System.ComponentModel.Design.Serialization;
 using System.Globalization;
+using System.Reflection;
 
 namespace System.Drawing.Printing;
 
@@ -35,7 +36,7 @@ public class MarginsConverter : ExpandableObjectConverter
             string[] tokens = trimmed.Split(sep);
             if (tokens.Length == 4)
             {
-                var intConverter = TypeDescriptor.GetConverter(typeof(int));
+                TypeConverter intConverter = TypeDescriptor.GetConverter(typeof(int));
                 int left = (int)intConverter.ConvertFromString(context, culture, tokens[0])!;
                 int right = (int)intConverter.ConvertFromString(context, culture, tokens[1])!;
                 int top = (int)intConverter.ConvertFromString(context, culture, tokens[2])!;
@@ -58,7 +59,7 @@ public class MarginsConverter : ExpandableObjectConverter
             {
                 culture ??= CultureInfo.CurrentCulture;
                 string sep = culture.TextInfo.ListSeparator + " ";
-                var intConverter = TypeDescriptor.GetConverter(typeof(int));
+                TypeConverter intConverter = TypeDescriptor.GetConverter(typeof(int));
                 return string.Join(
                     sep,
                     intConverter.ConvertToString(context, culture, margins.Left),
@@ -69,7 +70,7 @@ public class MarginsConverter : ExpandableObjectConverter
 
             if (destinationType == typeof(InstanceDescriptor))
             {
-                var ctor = typeof(Margins).GetConstructor([typeof(int), typeof(int), typeof(int), typeof(int)]);
+                ConstructorInfo? ctor = typeof(Margins).GetConstructor([typeof(int), typeof(int), typeof(int), typeof(int)]);
                 if (ctor is not null)
                 {
                     return new InstanceDescriptor(ctor, new object[] { margins.Left, margins.Right, margins.Top, margins.Bottom });

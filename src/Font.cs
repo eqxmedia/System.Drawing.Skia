@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
-using System.Drawing.Interop;
 using System.Drawing.Internals;
+using System.Drawing.Interop;
 using System.Runtime.CompilerServices;
 using System.Runtime.Serialization;
 using SkiaSharp;
@@ -229,16 +229,16 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
     public float GetHeight(float dpi)
     {
         var pixelSize = SkiaExtensions.ToPixels(Size, Unit, dpi);
-        var styleKey = Style & (FontStyle.Bold | FontStyle.Italic);
+        FontStyle styleKey = Style & (FontStyle.Bold | FontStyle.Italic);
         if (!FontFamily.IsPrivateCollection)
         {
-            var key = (FontFamily.Name, styleKey);
+            (string Name, FontStyle styleKey) key = (FontFamily.Name, styleKey);
             if (!s_namedLineHeightRatioCache.TryGetValue(key, out float cachedRatio))
             {
-                var typeface = GetSKFont().Typeface;
+                SKTypeface? typeface = GetSKFont().Typeface;
                 if (typeface is not null)
                 {
-                    var dm = TrueTypeMetricsCache.GetMetrics(typeface);
+                    TrueTypeMetricsCache.DesignMetrics dm = TrueTypeMetricsCache.GetMetrics(typeface);
                     cachedRatio = dm.EmHeight > 0 && dm.LineSpacing > 0
                         ? (float)dm.LineSpacing / dm.EmHeight
                         : 0f;
@@ -253,12 +253,12 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
         }
         else
         {
-            var typeface = GetSKFont().Typeface;
+            SKTypeface? typeface = GetSKFont().Typeface;
             if (typeface is not null)
             {
-                var ratioBox = s_lineHeightRatioCache.GetValue(typeface, static tf =>
+                StrongBox<float> ratioBox = s_lineHeightRatioCache.GetValue(typeface, static tf =>
                 {
-                    var dm = TrueTypeMetricsCache.GetMetrics(tf);
+                    TrueTypeMetricsCache.DesignMetrics dm = TrueTypeMetricsCache.GetMetrics(tf);
                     float r = dm.EmHeight > 0 && dm.LineSpacing > 0
                         ? (float)dm.LineSpacing / dm.EmHeight
                         : 0f;
@@ -295,7 +295,7 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
     internal SKFont GetSKFont(float dpi)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (TryGetSharedEntry(dpi, out var shared))
+        if (TryGetSharedEntry(dpi, out SkiaFontCache.FontSizeEntry? shared))
         {
             return shared.ExactFont;
         }
@@ -320,12 +320,12 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
     internal SKFont GetGridFitSKFont(float dpi)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (TryGetSharedEntry(dpi, out var shared))
+        if (TryGetSharedEntry(dpi, out SkiaFontCache.FontSizeEntry? shared))
         {
             return shared.GridFitFont;
         }
 
-        var exact = GetSKFont(dpi);
+        SKFont exact = GetSKFont(dpi);
         // GDI+ grid-fit quantizes half-pixel sizes downward (e.g. 17.5px -> 17px, 22.5px -> 22px).
         float snapped = MathF.Max(1f, MathF.Ceiling(exact.Size - 0.5f));
         if (!IsDpiDependentUnit(Unit) || MathF.Abs(dpi - SkiaExtensions.DefaultDpi) < 0.01f)
@@ -351,12 +351,12 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
     internal SKFont GetGdiMetricsSKFont(float dpi)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (TryGetSharedEntry(dpi, out var shared))
+        if (TryGetSharedEntry(dpi, out SkiaFontCache.FontSizeEntry? shared))
         {
             return shared.GdiMetricsFont;
         }
 
-        var gridFit = GetGridFitSKFont(dpi);
+        SKFont gridFit = GetGridFitSKFont(dpi);
         if (!IsDpiDependentUnit(Unit) || MathF.Abs(dpi - SkiaExtensions.DefaultDpi) < 0.01f)
         {
             _gdiMetricsSkFont ??= CreateGdiMetricsFont(_typeface!, gridFit.Size);
@@ -370,12 +370,12 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
     internal SKFont GetClearTypeMetricsSKFont(float dpi)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (TryGetSharedEntry(dpi, out var shared))
+        if (TryGetSharedEntry(dpi, out SkiaFontCache.FontSizeEntry? shared))
         {
             return shared.ClearTypeMetricsFont;
         }
 
-        var gridFit = GetGridFitSKFont(dpi);
+        SKFont gridFit = GetGridFitSKFont(dpi);
         if (!IsDpiDependentUnit(Unit) || MathF.Abs(dpi - SkiaExtensions.DefaultDpi) < 0.01f)
         {
             _clearTypeMetricsSkFont ??= CreateClearTypeMetricsFont(_typeface!, gridFit.Size);
@@ -389,12 +389,12 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
     internal SKFont GetLinearMetricsSKFont(float dpi)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (TryGetSharedEntry(dpi, out var shared))
+        if (TryGetSharedEntry(dpi, out SkiaFontCache.FontSizeEntry? shared))
         {
             return shared.LinearMetricsFont;
         }
 
-        var exact = GetSKFont(dpi);
+        SKFont exact = GetSKFont(dpi);
         if (!IsDpiDependentUnit(Unit) || MathF.Abs(dpi - SkiaExtensions.DefaultDpi) < 0.01f)
         {
             _linearMetricsSkFont ??= CreateLinearMetricsFont(_typeface!, exact.Size);
@@ -414,7 +414,7 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
         bool unhintedSnapped = false)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return TryGetSharedEntry(dpi, out var shared)
+        return TryGetSharedEntry(dpi, out SkiaFontCache.FontSizeEntry? shared)
             ? shared.GetImmutableRenderFont(useSnappedGridFit, isRotatedOrSheared, edging, subpixel, unhintedSnapped)
             : null;
     }
@@ -424,7 +424,7 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
     internal SKFontMetrics GetSKFontMetrics(float dpi)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (TryGetSharedEntry(dpi, out var shared))
+        if (TryGetSharedEntry(dpi, out SkiaFontCache.FontSizeEntry? shared))
         {
             return shared.GetMetrics(out _);
         }
@@ -435,7 +435,7 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
             return _skFontMetrics;
         }
 
-        var font = GetSKFont(dpi);
+        SKFont font = GetSKFont(dpi);
         if (!_hasScaledMetrics)
         {
             _scaledFontMetrics = font.Metrics;
@@ -565,7 +565,7 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
 
     private void EnsureSKFontMetrics()
     {
-        var font = GetSKFont();
+        SKFont font = GetSKFont();
         if (!_hasCachedMetrics)
         {
             _skFontMetrics = font.Metrics;
@@ -618,7 +618,7 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
         logFont.lfUnderline = Underline ? (byte)1 : (byte)0;
         logFont.lfStrikeOut = Strikeout ? (byte)1 : (byte)0;
         logFont.lfCharSet = GdiCharSet;
-        var span = logFont.lfFaceName;
+        Span<char> span = logFont.lfFaceName;
         int len = Math.Min(Name.Length, span.Length - 1);
         Name.AsSpan(0, len).CopyTo(span);
         span[len] = '\0';
@@ -630,8 +630,8 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
     /// <summary>Creates a <see cref="Font"/> from the specified GDI <see cref="LOGFONT"/> structure.</summary>
     public static Font FromLogFont(in LOGFONT logFont, IntPtr hdc)
     {
-        var copy = logFont;
-        var span = copy.lfFaceName;
+        LOGFONT copy = logFont;
+        Span<char> span = copy.lfFaceName;
         int zero = span.IndexOf('\0');
         string name = (zero >= 0 ? span[..zero] : span).ToString();
         if (string.IsNullOrWhiteSpace(name))
@@ -640,11 +640,27 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
         }
 
         float size = MathF.Max(1f, MathF.Abs(logFont.lfHeight));
-        var style = FontStyle.Regular;
-        if (logFont.lfWeight >= 700) style |= FontStyle.Bold;
-        if (logFont.lfItalic != 0) style |= FontStyle.Italic;
-        if (logFont.lfUnderline != 0) style |= FontStyle.Underline;
-        if (logFont.lfStrikeOut != 0) style |= FontStyle.Strikeout;
+        FontStyle style = FontStyle.Regular;
+        if (logFont.lfWeight >= 700)
+        {
+            style |= FontStyle.Bold;
+        }
+
+        if (logFont.lfItalic != 0)
+        {
+            style |= FontStyle.Italic;
+        }
+
+        if (logFont.lfUnderline != 0)
+        {
+            style |= FontStyle.Underline;
+        }
+
+        if (logFont.lfStrikeOut != 0)
+        {
+            style |= FontStyle.Strikeout;
+        }
+
         return new Font(name, size, style, GraphicsUnit.Pixel, logFont.lfCharSet);
     }
 

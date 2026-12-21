@@ -1,3 +1,5 @@
+using SkiaSharp;
+
 namespace System.Drawing.Imaging;
 
 /// <summary>
@@ -56,13 +58,13 @@ public sealed class ColorPalette
             {
                 for (int x = 0; x < skBitmap.Width; x += stepX)
                 {
-                    var px = skBitmap.GetPixel(x, y);
+                    SKColor px = skBitmap.GetPixel(x, y);
                     uint key = ((uint)px.Alpha << 24) | ((uint)px.Red << 16) | ((uint)px.Green << 8) | px.Blue;
                     counts[key] = counts.TryGetValue(key, out int c) ? c + 1 : 1;
                 }
             }
 
-            foreach (var kv in counts.OrderByDescending(k => k.Value))
+            foreach (KeyValuePair<uint, int> kv in counts.OrderByDescending(k => k.Value))
             {
                 if (palette.Count >= colors)
                 {
@@ -85,7 +87,7 @@ public sealed class ColorPalette
     {
         int flags = 0;
         bool allGray = entries.Length > 0;
-        foreach (var c in entries)
+        foreach (Color c in entries)
         {
             if (c.A < byte.MaxValue)
             {

@@ -13,7 +13,7 @@ internal static class HatchPatternFactory
     // Bit (y * 8 + x) is 1 for ForegroundColor and 0 for BackgroundColor.
     // Entries 2 (ForwardDiagonal), 3 (BackwardDiagonal), and 5 (DiagonalCross) are handled as
     // antialiased 8x8 masks in CreateDiagonalTile to match GDI+ diagonal hatch rendering.
-    private static readonly ulong[] BinaryMasks =
+    private static readonly ulong[] s_binaryMasks =
     [
         /*  0: Horizontal             */ 0x00000000000000FFUL,
         /*  1: Vertical               */ 0x0101010101010101UL,
@@ -83,7 +83,7 @@ internal static class HatchPatternFactory
         else
         {
             int index = (int)style;
-            ulong mask = (uint)index < (uint)BinaryMasks.Length ? BinaryMasks[index] : BinaryMasks[0];
+            ulong mask = (uint)index < (uint)s_binaryMasks.Length ? s_binaryMasks[index] : s_binaryMasks[0];
             uint fore = PackPremulBgra(foreColor);
             uint back = PackPremulBgra(backColor);
 

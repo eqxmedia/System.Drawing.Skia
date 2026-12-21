@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
+using SkiaSharp;
 
 namespace System.Drawing;
 
@@ -39,13 +40,17 @@ public class ImageConverter : TypeConverter
 
         if (destinationType == typeof(byte[]))
         {
-            if (value is null) return Array.Empty<byte>();
+            if (value is null)
+            {
+                return Array.Empty<byte>();
+            }
+
             if (value is Image image)
             {
                 using var ms = new MemoryStream();
                 if (image.NativeBitmap is { } bmp)
                 {
-                    using var data = bmp.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+                    using SKData data = bmp.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
                     data.SaveTo(ms);
                 }
 

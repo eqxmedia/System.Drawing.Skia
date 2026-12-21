@@ -98,8 +98,8 @@ public static class SkiaExtensions
     /// <summary>Converts a <see cref="FontStyle"/> to an <see cref="SKFontStyle"/>.</summary>
     public static SKFontStyle ToSKFontStyle(this FontStyle style)
     {
-        var weight = style.HasFlag(FontStyle.Bold) ? SKFontStyleWeight.Bold : SKFontStyleWeight.Normal;
-        var slant = style.HasFlag(FontStyle.Italic) ? SKFontStyleSlant.Italic : SKFontStyleSlant.Upright;
+        SKFontStyleWeight weight = style.HasFlag(FontStyle.Bold) ? SKFontStyleWeight.Bold : SKFontStyleWeight.Normal;
+        SKFontStyleSlant slant = style.HasFlag(FontStyle.Italic) ? SKFontStyleSlant.Italic : SKFontStyleSlant.Upright;
         return new SKFontStyle(weight, SKFontStyleWidth.Normal, slant);
     }
 

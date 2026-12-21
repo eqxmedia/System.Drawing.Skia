@@ -29,7 +29,7 @@ public abstract class PrintController
 
     internal void Print(PrintDocument document)
     {
-        var action = IsPreview
+        PrintAction action = IsPreview
             ? PrintAction.PrintToPreview
             : document.PrinterSettings.PrintToFile ? PrintAction.PrintToFile : PrintAction.PrintToPrinter;
 
@@ -56,8 +56,8 @@ public abstract class PrintController
                 }
 
                 pageSettings = queryEvent.PageSettings;
-                var pageBounds = pageSettings.Bounds;
-                var m = pageSettings.Margins;
+                Rectangle pageBounds = pageSettings.Bounds;
+                Margins m = pageSettings.Margins;
                 var marginBounds = new Rectangle(
                     m.Left,
                     m.Top,
@@ -65,7 +65,7 @@ public abstract class PrintController
                     Math.Max(0, pageBounds.Height - m.Top - m.Bottom));
 
                 var pageEvent = new PrintPageEventArgs(null, marginBounds, pageBounds, pageSettings);
-                var graphics = OnStartPage(document, pageEvent);
+                Graphics? graphics = OnStartPage(document, pageEvent);
                 pageEvent.Graphics = graphics;
                 try
                 {

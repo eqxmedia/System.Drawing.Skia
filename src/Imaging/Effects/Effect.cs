@@ -27,7 +27,7 @@ public abstract class Effect : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        var targetRect = area.IsEmpty
+        SKRectI targetRect = area.IsEmpty
             ? new SKRectI(0, 0, bitmap.Width, bitmap.Height)
             : SKRectI.Intersect(
                 new SKRectI(area.Left, area.Top, area.Right, area.Bottom),
@@ -44,13 +44,13 @@ public abstract class Effect : IDisposable
             return;
         }
 
-        using var colorFilter = CreateColorFilter();
+        using SKColorFilter? colorFilter = CreateColorFilter();
         if (colorFilter is null)
         {
             return;
         }
 
-        using var sourceRegion = ExtractRegion(bitmap, targetRect);
+        using SKBitmap sourceRegion = ExtractRegion(bitmap, targetRect);
         using var canvas = new SKCanvas(bitmap);
         using var paint = new SKPaint
         {
@@ -66,17 +66,17 @@ public abstract class Effect : IDisposable
 
     private void ApplySpatialFilterTo(SKBitmap bitmap, SKRectI targetRect)
     {
-        using var sourceRegion = ExtractRegion(bitmap, targetRect);
+        using SKBitmap sourceRegion = ExtractRegion(bitmap, targetRect);
         using var sourceImage = SKImage.FromBitmap(sourceRegion);
-        var tileMode = EdgeTileMode;
+        SKShaderTileMode tileMode = EdgeTileMode;
         using var shader = SKShader.CreateImage(
             sourceImage,
             tileMode,
             tileMode,
             SKMatrix.CreateTranslation(targetRect.Left, targetRect.Top));
         using var inputFilter = SKImageFilter.CreateShader(shader);
-        using var imageFilter = CreateImageFilter(inputFilter);
-        using var colorFilter = CreateColorFilter();
+        using SKImageFilter? imageFilter = CreateImageFilter(inputFilter);
+        using SKColorFilter? colorFilter = CreateColorFilter();
         if (imageFilter is null && colorFilter is null)
         {
             return;

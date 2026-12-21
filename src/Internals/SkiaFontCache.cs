@@ -15,11 +15,11 @@ internal static class SkiaFontCache
 
     public static FontSizeEntry GetOrCreate(SKTypeface typeface, float pixelSize, bool syntheticBold = false, bool syntheticItalic = false)
     {
-        var bySize = s_cache.GetOrCreateValue(typeface);
+        ConcurrentDictionary<long, FontSizeEntry> bySize = s_cache.GetOrCreateValue(typeface);
         long sizeKey = ((long)(uint)BitConverter.SingleToInt32Bits(pixelSize))
             | (syntheticBold ? (1L << 32) : 0L)
             | (syntheticItalic ? (1L << 33) : 0L);
-        if (bySize.TryGetValue(sizeKey, out var entry))
+        if (bySize.TryGetValue(sizeKey, out FontSizeEntry? entry))
         {
             return entry;
         }
@@ -184,7 +184,7 @@ internal static class SkiaFontCache
         {
             if (!_hasMetrics)
             {
-                var exact = ExactFont;
+                SKFont exact = ExactFont;
                 _metrics = exact.Metrics;
                 _spacing = exact.Spacing;
                 _hasMetrics = true;
@@ -196,7 +196,7 @@ internal static class SkiaFontCache
 
         private static SKFont CreateOnce(ref SKFont? field, SKFont candidate)
         {
-            var existing = Interlocked.CompareExchange(ref field, candidate, null);
+            SKFont? existing = Interlocked.CompareExchange(ref field, candidate, null);
             if (existing is not null)
             {
                 candidate.Dispose();

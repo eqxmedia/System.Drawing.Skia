@@ -207,7 +207,7 @@ public sealed class Matrix : MarshalByRefObject, IDisposable
     public void Invert()
     {
         ThrowIfDisposed();
-        if (!Matrix3x2.Invert(_matrix, out var inverted))
+        if (!Matrix3x2.Invert(_matrix, out Matrix3x2 inverted))
         {
             throw new ArgumentException("Matrix is not invertible.");
         }
@@ -226,10 +226,10 @@ public sealed class Matrix : MarshalByRefObject, IDisposable
     public void TransformPoints(ReadOnlySpan<PointF> pts)
     {
         ThrowIfDisposed();
-        var mutable = MemoryMarshal.CreateSpan(ref MemoryMarshal.GetReference(pts), pts.Length);
+        Span<PointF> mutable = MemoryMarshal.CreateSpan(ref MemoryMarshal.GetReference(pts), pts.Length);
         for (int i = 0; i < mutable.Length; i++)
         {
-            var pt = mutable[i];
+            PointF pt = mutable[i];
             float x = pt.X * _matrix.M11 + pt.Y * _matrix.M21 + _matrix.M31;
             float y = pt.X * _matrix.M12 + pt.Y * _matrix.M22 + _matrix.M32;
             mutable[i] = new PointF(x, y);
@@ -247,10 +247,10 @@ public sealed class Matrix : MarshalByRefObject, IDisposable
     public void TransformPoints(ReadOnlySpan<Point> pts)
     {
         ThrowIfDisposed();
-        var mutable = MemoryMarshal.CreateSpan(ref MemoryMarshal.GetReference(pts), pts.Length);
+        Span<Point> mutable = MemoryMarshal.CreateSpan(ref MemoryMarshal.GetReference(pts), pts.Length);
         for (int i = 0; i < mutable.Length; i++)
         {
-            var pt = mutable[i];
+            Point pt = mutable[i];
             float x = pt.X * _matrix.M11 + pt.Y * _matrix.M21 + _matrix.M31;
             float y = pt.X * _matrix.M12 + pt.Y * _matrix.M22 + _matrix.M32;
             mutable[i] = new Point((int)MathF.Round(x), (int)MathF.Round(y));
@@ -268,10 +268,10 @@ public sealed class Matrix : MarshalByRefObject, IDisposable
     public void TransformVectors(ReadOnlySpan<PointF> pts)
     {
         ThrowIfDisposed();
-        var mutable = MemoryMarshal.CreateSpan(ref MemoryMarshal.GetReference(pts), pts.Length);
+        Span<PointF> mutable = MemoryMarshal.CreateSpan(ref MemoryMarshal.GetReference(pts), pts.Length);
         for (int i = 0; i < mutable.Length; i++)
         {
-            var pt = mutable[i];
+            PointF pt = mutable[i];
             float x = pt.X * _matrix.M11 + pt.Y * _matrix.M21;
             float y = pt.X * _matrix.M12 + pt.Y * _matrix.M22;
             mutable[i] = new PointF(x, y);
@@ -295,10 +295,10 @@ public sealed class Matrix : MarshalByRefObject, IDisposable
     public void TransformVectors(ReadOnlySpan<Point> pts)
     {
         ThrowIfDisposed();
-        var mutable = MemoryMarshal.CreateSpan(ref MemoryMarshal.GetReference(pts), pts.Length);
+        Span<Point> mutable = MemoryMarshal.CreateSpan(ref MemoryMarshal.GetReference(pts), pts.Length);
         for (int i = 0; i < mutable.Length; i++)
         {
-            var pt = mutable[i];
+            Point pt = mutable[i];
             float x = pt.X * _matrix.M11 + pt.Y * _matrix.M21;
             float y = pt.X * _matrix.M12 + pt.Y * _matrix.M22;
             mutable[i] = new Point((int)MathF.Round(x), (int)MathF.Round(y));

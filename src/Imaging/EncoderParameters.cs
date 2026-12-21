@@ -25,7 +25,7 @@ public sealed class EncoderParameters : IDisposable
     {
         if (Param is not null)
         {
-            foreach (var p in Param)
+            foreach (EncoderParameter p in Param)
             {
                 p?.Dispose();
             }

@@ -52,18 +52,66 @@ public sealed class ImageFormat
     /// <inheritdoc/>
     public override string ToString()
     {
-        if (Equals(s_memoryBmp)) return "MemoryBMP";
-        if (Equals(s_bmp)) return "Bmp";
-        if (Equals(s_emf)) return "Emf";
-        if (Equals(s_wmf)) return "Wmf";
-        if (Equals(s_gif)) return "Gif";
-        if (Equals(s_jpeg)) return "Jpeg";
-        if (Equals(s_png)) return "Png";
-        if (Equals(s_tiff)) return "Tiff";
-        if (Equals(s_exif)) return "Exif";
-        if (Equals(s_icon)) return "Icon";
-        if (Equals(s_heif)) return "Heif";
-        if (Equals(s_webp)) return "Webp";
+        if (Equals(s_memoryBmp))
+        {
+            return "MemoryBMP";
+        }
+
+        if (Equals(s_bmp))
+        {
+            return "Bmp";
+        }
+
+        if (Equals(s_emf))
+        {
+            return "Emf";
+        }
+
+        if (Equals(s_wmf))
+        {
+            return "Wmf";
+        }
+
+        if (Equals(s_gif))
+        {
+            return "Gif";
+        }
+
+        if (Equals(s_jpeg))
+        {
+            return "Jpeg";
+        }
+
+        if (Equals(s_png))
+        {
+            return "Png";
+        }
+
+        if (Equals(s_tiff))
+        {
+            return "Tiff";
+        }
+
+        if (Equals(s_exif))
+        {
+            return "Exif";
+        }
+
+        if (Equals(s_icon))
+        {
+            return "Icon";
+        }
+
+        if (Equals(s_heif))
+        {
+            return "Heif";
+        }
+
+        if (Equals(s_webp))
+        {
+            return "Webp";
+        }
+
         return $"[ImageFormat: {Guid}]";
     }
 }

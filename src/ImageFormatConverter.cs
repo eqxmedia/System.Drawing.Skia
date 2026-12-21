@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.ComponentModel.Design.Serialization;
 using System.Drawing.Imaging;
 using System.Globalization;
+using System.Reflection;
 
 namespace System.Drawing;
 
@@ -43,7 +44,7 @@ public class ImageFormatConverter : TypeConverter
         if (value is string str)
         {
             string trimmed = str.Trim();
-            foreach (var (name, format) in s_knownFormats)
+            foreach ((string? name, ImageFormat? format) in s_knownFormats)
             {
                 if (string.Equals(name, trimmed, StringComparison.OrdinalIgnoreCase))
                 {
@@ -51,7 +52,7 @@ public class ImageFormatConverter : TypeConverter
                 }
             }
 
-            if (Guid.TryParse(trimmed, out var guid))
+            if (Guid.TryParse(trimmed, out Guid guid))
             {
                 return new ImageFormat(guid);
             }
@@ -67,7 +68,7 @@ public class ImageFormatConverter : TypeConverter
         {
             if (destinationType == typeof(string))
             {
-                foreach (var (name, known) in s_knownFormats)
+                foreach ((string? name, ImageFormat? known) in s_knownFormats)
                 {
                     if (known.Equals(format))
                     {
@@ -80,11 +81,11 @@ public class ImageFormatConverter : TypeConverter
 
             if (destinationType == typeof(InstanceDescriptor))
             {
-                foreach (var (name, known) in s_knownFormats)
+                foreach ((string? name, ImageFormat? known) in s_knownFormats)
                 {
                     if (known.Equals(format))
                     {
-                        var prop = typeof(ImageFormat).GetProperty(name);
+                        PropertyInfo? prop = typeof(ImageFormat).GetProperty(name);
                         if (prop is not null)
                         {
                             return new InstanceDescriptor(prop, null);
@@ -92,7 +93,7 @@ public class ImageFormatConverter : TypeConverter
                     }
                 }
 
-                var ctor = typeof(ImageFormat).GetConstructor([typeof(Guid)]);
+                ConstructorInfo? ctor = typeof(ImageFormat).GetConstructor([typeof(Guid)]);
                 if (ctor is not null)
                 {
                     return new InstanceDescriptor(ctor, new object[] { format.Guid });
