@@ -1,3 +1,16 @@
 <Solution>
-  <Project Path="src/System.Drawing.Skia.csproj" />
+  <Project Path="src/System.Drawing.Skia/System.Drawing.Skia.csproj" />
+  <Folder Name="/samples/" />
+  <Folder Name="/samples/DrawingShowcase/">
+    <Project Path="src/samples/DrawingShowcase/DrawingShowcase.Abstractions/DrawingShowcase.Abstractions.csproj" />
+    <Project Path="src/samples/DrawingShowcase/DrawingShowcase.Engine.Common/DrawingShowcase.Engine.Common.csproj" />
+    <Project Path="src/samples/DrawingShowcase/DrawingShowcase.Engine.Skia/DrawingShowcase.Engine.Skia.csproj" />
+    <Project Path="src/samples/DrawingShowcase/DrawingShowcase/DrawingShowcase.csproj" />
+  </Folder>
+  <Folder Name="/samples/TypographyStudio/">
+    <Project Path="src/samples/TypographyStudio/TypographyStudio.Core/TypographyStudio.Core.csproj" />
+    <Project Path="src/samples/TypographyStudio/TypographyStudio.Engine.Common/TypographyStudio.Engine.Common.csproj" />
+    <Project Path="src/samples/TypographyStudio/TypographyStudio.Engine.Skia/TypographyStudio.Engine.Skia.csproj" />
+    <Project Path="src/samples/TypographyStudio/TypographyStudio/TypographyStudio.csproj" />
+  </Folder>
 </Solution>

@@ -1,0 +1,96 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="DrawingShowcase.App"
+             RequestedThemeVariant="Dark">
+  <Application.Styles>
+    <FluentTheme />
+    <Style Selector="Button.navItem">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="Padding" Value="12,8" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Foreground" Value="{DynamicResource StudioTextSecondary}" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="Button.navItem:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource StudioElevatedBg}" />
+      <Setter Property="Foreground" Value="{DynamicResource StudioTextPrimary}" />
+    </Style>
+    <Style Selector="Button.navItem.active">
+      <Setter Property="Background" Value="{DynamicResource StudioAccentSoft}" />
+      <Setter Property="Foreground" Value="{DynamicResource StudioAccentText}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.segBtn">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="11,6" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{DynamicResource StudioTextSecondary}" />
+    </Style>
+    <Style Selector="Button.segBtn:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource StudioElevatedBg}" />
+      <Setter Property="Foreground" Value="{DynamicResource StudioTextPrimary}" />
+    </Style>
+    <Style Selector="Button.segBtn.active">
+      <Setter Property="Background" Value="#6366F1" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.primaryCta">
+      <Setter Property="Background" Value="#6366F1" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="Padding" Value="16,9" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="Button.primaryCta:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#4F46E5" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="Button.secondaryCta">
+      <Setter Property="Background" Value="{DynamicResource StudioElevatedBg}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StudioBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Foreground" Value="{DynamicResource StudioTextPrimary}" />
+      <Setter Property="Padding" Value="14,8" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="FontSize" Value="12.5" />
+    </Style>
+  </Application.Styles>
+
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="StudioWindowBg" Color="#0B1120" />
+          <SolidColorBrush x:Key="StudioSidebarBg" Color="#0F172A" />
+          <SolidColorBrush x:Key="StudioCardBg" Color="#151F32" />
+          <SolidColorBrush x:Key="StudioElevatedBg" Color="#1E293B" />
+          <SolidColorBrush x:Key="StudioBorder" Color="#263449" />
+          <SolidColorBrush x:Key="StudioTextPrimary" Color="#F1F5F9" />
+          <SolidColorBrush x:Key="StudioTextSecondary" Color="#94A3B8" />
+          <SolidColorBrush x:Key="StudioAccentSoft" Color="#2E6366F1" />
+          <SolidColorBrush x:Key="StudioAccentText" Color="#A5B4FC" />
+          <SolidColorBrush x:Key="StudioCodeBg" Color="#0A0F1D" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="StudioWindowBg" Color="#F4F6FA" />
+          <SolidColorBrush x:Key="StudioSidebarBg" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="StudioCardBg" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="StudioElevatedBg" Color="#EEF2F7" />
+          <SolidColorBrush x:Key="StudioBorder" Color="#D8E0EC" />
+          <SolidColorBrush x:Key="StudioTextPrimary" Color="#0F172A" />
+          <SolidColorBrush x:Key="StudioTextSecondary" Color="#475569" />
+          <SolidColorBrush x:Key="StudioAccentSoft" Color="#1F4F46E5" />
+          <SolidColorBrush x:Key="StudioAccentText" Color="#4338CA" />
+          <SolidColorBrush x:Key="StudioCodeBg" Color="#F8FAFC" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+</Application>
