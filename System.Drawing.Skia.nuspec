@@ -8,12 +8,14 @@
     <owners>EQX Media B.V.</owners>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
     <license type="expression">MIT</license>
+    <projectUrl>https://www.eqxmedia.com/</projectUrl>
     <icon>icon.png</icon>
     <readme>README.md</readme>
     <description>A fast, cross-platform, binary-compatible drop-in replacement for System.Drawing.Common powered purely by SkiaSharp. Run existing System.Drawing 2D graphics, imaging, typography, and print-preview code unmodified across Windows, Linux, macOS, Android, iOS, and WebAssembly / Browser without libgdiplus or Windows-only GDI+ dependencies.</description>
     <releaseNotes>Initial multi-platform release for .NET 9 and .NET 10 (including WebAssembly / Browser) with full 2D vector drawing, imaging codecs, high-fidelity GDI+-compatible typography, and print preview support.</releaseNotes>
     <copyright>Copyright © 2026 EQX Media B.V.</copyright>
     <tags>System.Drawing System.Drawing.Common GDI GDI+ Graphics Bitmap Image Font Typography Skia SkiaSharp Cross-Platform Linux macOS Windows Android iOS WebAssembly WASM Avalonia</tags>
+    <repository type="git" url="https://github.com/eqxmedia/System.Drawing.Skia.git" />
 
     <dependencies>
       <!-- .NET 9.0 -->

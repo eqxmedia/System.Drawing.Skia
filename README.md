@@ -143,6 +143,109 @@ bitmap.Save("banner.png", ImageFormat.Png);
 
 ---
 
+## SkiaSharp Interoperability (`SkiaExtensions`)
+
+Because `System.Drawing.Skia` is built directly on SkiaSharp, `System.Drawing.SkiaExtensions` provides bidirectional extension methods to convert seamlessly between `System.Drawing` and `SkiaSharp` types—enabling zero-copy rendering onto live `SKCanvas` surfaces (such as Avalonia UI's `ISkiaSharpApiLease`, `SKSurface`, or `SKCanvasView`) and mixing native Skia shaders or filters into existing `System.Drawing` code.
+
+### Conversion Reference
+
+| `System.Drawing` Type | → SkiaSharp | SkiaSharp Type | → `System.Drawing` |
+| --- | --- | --- | --- |
+| `Graphics` | `graphics.ToSKCanvas()` | `SKCanvas` | `canvas.ToGraphics()` |
+| `Bitmap` | `bitmap.ToSKBitmap()` | `SKBitmap` | `skBitmap.ToBitmap()` |
+| `Font` | `font.ToSKFont()` | `SKFont` | `skFont.ToFont()` |
+| `FontStyle` | `style.ToSKFontStyle()` | `SKFontStyle` | `skStyle.ToDrawingFontStyle()` |
+| `Color` | `color.ToSKColor()` | `SKColor` | `skColor.ToDrawingColor()` |
+| `Point` / `PointF` | `pt.ToSKPoint()`, `pt.ToSKPointI()` | `SKPoint` / `SKPointI` | `skPt.ToDrawingPoint()`, `skPt.ToDrawingPointF()` |
+| `Size` / `SizeF` | `sz.ToSKSize()`, `sz.ToSKSizeI()` | `SKSize` / `SKSizeI` | `skSz.ToDrawingSize()`, `skSz.ToDrawingSizeF()` |
+| `Rectangle` / `RectangleF` | `rc.ToSKRect()`, `rc.ToSKRectI()` | `SKRect` / `SKRectI` | `skRc.ToDrawingRectangle()`, `skRc.ToDrawingRectangleF()` |
+
+### 1. Zero-Copy `SKCanvas` ↔ `Graphics` Interop
+
+Wrap any existing `SKCanvas` in a `System.Drawing.Graphics` context with `ToGraphics()`, or drop down to the underlying `SKCanvas` at any point with `ToSKCanvas()`:
+
+```csharp
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using SkiaSharp;
+
+using var surface = SKSurface.Create(new SKImageInfo(800, 450));
+SKCanvas skCanvas = surface.Canvas;
+
+// Wrap an existing SKCanvas (e.g. from SKSurface or Avalonia ISkiaSharpApiLease) with zero copies:
+using (Graphics g = skCanvas.ToGraphics())
+{
+    g.SmoothingMode = SmoothingMode.AntiAlias;
+
+    using var pen = new Pen(Color.RoyalBlue, 3f);
+    g.DrawEllipse(pen, new RectangleF(40, 40, 200, 120));
+
+    // Access the underlying SKCanvas directly when you want native SkiaSharp features:
+    SKCanvas underlyingCanvas = g.ToSKCanvas();
+    using var skPaint = new SKPaint
+    {
+        Color = Color.Coral.ToSKColor(),
+        IsAntialias = true,
+    };
+    underlyingCanvas.DrawCircle(140, 100, 24, skPaint);
+}
+```
+
+### 2. Converting `Bitmap` ↔ `SKBitmap` and `Font` ↔ `SKFont`
+
+```csharp
+using System.Drawing;
+using SkiaSharp;
+
+// System.Drawing.Bitmap -> SKBitmap (accesses the underlying SKBitmap)
+using var drawingBitmap = new Bitmap(256, 256);
+SKBitmap skBitmap = drawingBitmap.ToSKBitmap();
+
+// SKBitmap -> System.Drawing.Bitmap (creates an independent Bitmap copy)
+using var importedBitmap = skBitmap.ToBitmap();
+
+// System.Drawing.Font / FontStyle -> SKFont / SKFontStyle
+using var drawingFont = new Font("Arial", 16f, FontStyle.Bold | FontStyle.Italic);
+SKFont skFont = drawingFont.ToSKFont();
+SKFontStyle skStyle = (FontStyle.Bold | FontStyle.Italic).ToSKFontStyle();
+
+// SKFont / SKFontStyle -> System.Drawing.Font / FontStyle
+using Font roundTrippedFont = skFont.ToFont();
+FontStyle drawingStyle = skStyle.ToDrawingFontStyle();
+```
+
+### 3. Converting Colors & Geometry Primitives
+
+```csharp
+using System.Drawing;
+using SkiaSharp;
+
+// Color <-> SKColor
+SKColor skColor = Color.FromArgb(200, 56, 189, 248).ToSKColor();
+Color drawingColor = skColor.ToDrawingColor();
+
+// Point / PointF <-> SKPoint / SKPointI
+SKPoint skPoint = new PointF(12.5f, 34.25f).ToSKPoint();
+SKPointI skPointI = new Point(12, 34).ToSKPointI();
+Point roundedPoint = skPoint.ToDrawingPoint();
+Point exactPoint = skPointI.ToDrawingPoint();
+PointF floatPoint = skPoint.ToDrawingPointF();
+
+// Size / SizeF <-> SKSize / SKSizeI
+SKSize skSize = new SizeF(320.5f, 180.5f).ToSKSize();
+SKSizeI skSizeI = new Size(320, 180).ToSKSizeI();
+Size drawingSize = skSizeI.ToDrawingSize();
+SizeF drawingSizeF = skSize.ToDrawingSizeF();
+
+// Rectangle / RectangleF <-> SKRect / SKRectI
+SKRect skRect = new RectangleF(10f, 20f, 300f, 150f).ToSKRect();
+SKRectI skRectI = new Rectangle(10, 20, 300, 150).ToSKRectI();
+Rectangle drawingRect = skRectI.ToDrawingRectangle();
+RectangleF drawingRectF = skRect.ToDrawingRectangleF();
+```
+
+---
+
 ## Supported Platforms & Frameworks
 
 - **.NET 9 & .NET 10** (`net9.0`, `net10.0`) — Windows, Linux (x64, ARM64, musl/Alpine), macOS (Intel & Apple Silicon), Android, and iOS
