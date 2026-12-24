@@ -16,6 +16,9 @@ public sealed class SolidBrush : Brush
     /// <inheritdoc/>
     public override object Clone() => new SolidBrush(Color);
 
+    /// <inheritdoc/>
+    protected override void Dispose(bool disposing) => base.Dispose(disposing);
+
     internal override SKPaint CreateSKPaint() => new()
     {
         Color = Color.ToSKColor(),

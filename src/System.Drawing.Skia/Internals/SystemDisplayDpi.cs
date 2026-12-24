@@ -5,7 +5,7 @@ using System.Runtime.InteropServices.JavaScript;
 namespace System.Drawing.Internals;
 
 /// <summary>
-/// Detects the active display DPI across Windows, macOS, Linux, and Browser (WebAssembly),
+/// Detects the active display DPI across Windows, macOS, Linux, FreeBSD, and Browser (WebAssembly),
 /// falling back safely to 96 DPI in headless or restricted environments.
 /// </summary>
 internal static class SystemDisplayDpi
@@ -36,8 +36,8 @@ internal static class SystemDisplayDpi
 
         (float DpiX, float DpiY) detected = OperatingSystem.IsMacOS()
             ? QueryMacOsDpi()
-            : OperatingSystem.IsLinux()
-                ? QueryLinuxDpi()
+            : OperatingSystem.IsLinux() || OperatingSystem.IsFreeBSD()
+                ? QueryUnixDpi()
                 : OperatingSystem.IsBrowser()
                     ? QueryBrowserDpi()
                     : (FallbackDpi, FallbackDpi);
@@ -129,7 +129,7 @@ internal static class SystemDisplayDpi
         return (FallbackDpi, FallbackDpi);
     }
 
-    private static (float DpiX, float DpiY) QueryLinuxDpi()
+    private static (float DpiX, float DpiY) QueryUnixDpi()
     {
         if (TryQueryX11ResourceDpi(out float xftDpi))
         {

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Imaging.Effects;
@@ -31,6 +32,7 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
     private readonly Image? _targetImage;
     private readonly SKCanvas _canvas;
     private readonly bool _ownsCanvas;
+    private readonly int _baseSaveCount;
     private readonly SKMatrix _baseMatrix;
     private readonly float _dpiX;
     private readonly float _dpiY;
@@ -62,6 +64,7 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
         _targetImage = targetImage;
         _canvas = canvas;
         _ownsCanvas = ownsCanvas;
+        _baseSaveCount = canvas.SaveCount;
         _baseMatrix = canvas.TotalMatrix;
         UpdateMatrixMetrics(_baseMatrix);
         _dpiX = dpiX > 0f ? dpiX : SkiaExtensions.DefaultDpi;
@@ -249,6 +252,7 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(region);
+        EnsureClipSaveLevel();
         if (!region.IsInfiniteRegion)
         {
             SKClipOperation op = combineMode == CombineMode.Exclude ? SKClipOperation.Difference : SKClipOperation.Intersect;
@@ -256,16 +260,212 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
         }
     }
 
-    public void SetClip(Rectangle rect) => _canvas.ClipRect(rect.ToSKRect());
-    public void SetClip(RectangleF rect) => _canvas.ClipRect(rect.ToSKRect());
+    public void SetClip(Rectangle rect)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        EnsureClipSaveLevel();
+        _canvas.ClipRect(rect.ToSKRect());
+    }
+
+    public void SetClip(RectangleF rect)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        EnsureClipSaveLevel();
+        _canvas.ClipRect(rect.ToSKRect());
+    }
+
     public void SetClip(GraphicsPath path) => SetClip(path, CombineMode.Replace);
 
     public void SetClip(GraphicsPath path, CombineMode combineMode)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(path);
+        EnsureClipSaveLevel();
         SKClipOperation op = combineMode == CombineMode.Exclude ? SKClipOperation.Difference : SKClipOperation.Intersect;
         _canvas.ClipPath(path.GetSKPath(), op, IsAntialiasEnabled());
+    }
+
+    /// <summary>Resets the clip region of this <see cref="Graphics"/> to an infinite region.</summary>
+    public void ResetClip()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        SKMatrix currentMatrix = _canvas.TotalMatrix;
+        if (_canvas.SaveCount > _baseSaveCount)
+        {
+            _canvas.RestoreToCount(_baseSaveCount);
+        }
+
+        _canvas.SetMatrix(currentMatrix);
+    }
+
+    /// <summary>Updates the clip region of this <see cref="Graphics"/> to exclude the area specified by a <see cref="Rectangle"/>.</summary>
+    public void ExcludeClip(Rectangle rect)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        EnsureClipSaveLevel();
+        _canvas.ClipRect(rect.ToSKRect(), SKClipOperation.Difference);
+    }
+
+    /// <summary>Updates the clip region of this <see cref="Graphics"/> to exclude the area specified by a <see cref="Region"/>.</summary>
+    public void ExcludeClip(Region region) => SetClip(region, CombineMode.Exclude);
+
+    /// <summary>Updates the clip region of this <see cref="Graphics"/> to the intersection of the current clip region and the specified <see cref="Rectangle"/>.</summary>
+    public void IntersectClip(Rectangle rect)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        EnsureClipSaveLevel();
+        _canvas.ClipRect(rect.ToSKRect(), SKClipOperation.Intersect);
+    }
+
+    /// <summary>Updates the clip region of this <see cref="Graphics"/> to the intersection of the current clip region and the specified <see cref="RectangleF"/>.</summary>
+    public void IntersectClip(RectangleF rect)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        EnsureClipSaveLevel();
+        _canvas.ClipRect(rect.ToSKRect(), SKClipOperation.Intersect);
+    }
+
+    /// <summary>Updates the clip region of this <see cref="Graphics"/> to the intersection of the current clip region and the specified <see cref="Region"/>.</summary>
+    public void IntersectClip(Region region) => SetClip(region, CombineMode.Intersect);
+
+    public void SetClip(Graphics g) => SetClip(g, CombineMode.Replace);
+
+    public void SetClip(Graphics g, CombineMode combineMode)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(g);
+        using Region clip = g.Clip;
+        SetClip(clip, combineMode);
+    }
+
+    public void SetClip(Rectangle rect, CombineMode combineMode)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (combineMode == CombineMode.Replace)
+        {
+            ResetClip();
+        }
+
+        EnsureClipSaveLevel();
+        SKClipOperation op = combineMode == CombineMode.Exclude ? SKClipOperation.Difference : SKClipOperation.Intersect;
+        _canvas.ClipRect(rect.ToSKRect(), op);
+    }
+
+    public void SetClip(RectangleF rect, CombineMode combineMode)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (combineMode == CombineMode.Replace)
+        {
+            ResetClip();
+        }
+
+        EnsureClipSaveLevel();
+        SKClipOperation op = combineMode == CombineMode.Exclude ? SKClipOperation.Difference : SKClipOperation.Intersect;
+        _canvas.ClipRect(rect.ToSKRect(), op);
+    }
+
+    /// <summary>Translates the clipping region of this <see cref="Graphics"/> by the specified amounts.</summary>
+    public void TranslateClip(float dx, float dy)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        RectangleF bounds = ClipBounds;
+        bounds.Offset(dx, dy);
+        SetClip(bounds, CombineMode.Replace);
+    }
+
+    /// <summary>Translates the clipping region of this <see cref="Graphics"/> by the specified amounts.</summary>
+    public void TranslateClip(int dx, int dy) => TranslateClip((float)dx, dy);
+
+    public bool IsVisible(int x, int y) => IsVisible((float)x, y);
+
+    public bool IsVisible(Point point) => IsVisible((float)point.X, point.Y);
+
+    public bool IsVisible(float x, float y)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return !_canvas.IsClipEmpty && _canvas.LocalClipBounds.Contains(x, y);
+    }
+
+    public bool IsVisible(PointF point) => IsVisible(point.X, point.Y);
+
+    public bool IsVisible(int x, int y, int width, int height) => IsVisible(new RectangleF(x, y, width, height));
+
+    public bool IsVisible(Rectangle rect) => IsVisible((RectangleF)rect);
+
+    public bool IsVisible(float x, float y, float width, float height) => IsVisible(new RectangleF(x, y, width, height));
+
+    public bool IsVisible(RectangleF rect)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return !_canvas.IsClipEmpty && _canvas.LocalClipBounds.IntersectsWith(rect.ToSKRect());
+    }
+
+    /// <summary>Gets the nearest color to the specified <see cref="Color"/> structure.</summary>
+    public Color GetNearestColor(Color color)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return color;
+    }
+
+    /// <summary>Performs a bit-block transfer of color data, corresponding to a rectangle of pixels, from the screen to the drawing surface of the <see cref="Graphics"/>.</summary>
+    public void CopyFromScreen(Point upperLeftSource, Point upperLeftDestination, Size blockRegionSize)
+        => CopyFromScreen(upperLeftSource.X, upperLeftSource.Y, upperLeftDestination.X, upperLeftDestination.Y, blockRegionSize, CopyPixelOperation.SourceCopy);
+
+    /// <summary>Performs a bit-block transfer of color data, corresponding to a rectangle of pixels, from the screen to the drawing surface of the <see cref="Graphics"/>.</summary>
+    public void CopyFromScreen(int sourceX, int sourceY, int destinationX, int destinationY, Size blockRegionSize)
+        => CopyFromScreen(sourceX, sourceY, destinationX, destinationY, blockRegionSize, CopyPixelOperation.SourceCopy);
+
+    /// <summary>Performs a bit-block transfer of color data, corresponding to a rectangle of pixels, from the screen to the drawing surface of the <see cref="Graphics"/>.</summary>
+    public void CopyFromScreen(Point upperLeftSource, Point upperLeftDestination, Size blockRegionSize, CopyPixelOperation copyPixelOperation)
+        => CopyFromScreen(upperLeftSource.X, upperLeftSource.Y, upperLeftDestination.X, upperLeftDestination.Y, blockRegionSize, copyPixelOperation);
+
+    /// <summary>Performs a bit-block transfer of color data, corresponding to a rectangle of pixels, from the screen to the drawing surface of the <see cref="Graphics"/>.</summary>
+    public void CopyFromScreen(int sourceX, int sourceY, int destinationX, int destinationY, Size blockRegionSize, CopyPixelOperation copyPixelOperation)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (blockRegionSize.Width <= 0 || blockRegionSize.Height <= 0)
+        {
+            return;
+        }
+
+        using SKBitmap captured = ScreenCapture.Capture(sourceX, sourceY, blockRegionSize.Width, blockRegionSize.Height, copyPixelOperation);
+        _canvas.DrawBitmap(captured, destinationX, destinationY);
+    }
+
+    /// <summary>Gets the cumulative world transform and clipping region for this <see cref="Graphics"/>.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [Obsolete("Use the Graphics.GetContextInfo overloads that accept arguments for better performance and fewer allocations.")]
+    public object GetContextInfo()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return new object[] { Clip, Transform };
+    }
+
+    /// <summary>Gets the cumulative world transform offset for this <see cref="Graphics"/>.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public void GetContextInfo(out PointF offset)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        SKMatrix m = _canvas.TotalMatrix;
+        offset = new PointF(m.TransX, m.TransY);
+    }
+
+    /// <summary>Gets the cumulative world transform offset and clipping region for this <see cref="Graphics"/>.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public void GetContextInfo(out PointF offset, out Region? clip)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        SKMatrix m = _canvas.TotalMatrix;
+        offset = new PointF(m.TransX, m.TransY);
+        clip = _canvas.IsClipEmpty ? null : Clip;
+    }
+
+    private void EnsureClipSaveLevel()
+    {
+        if (_canvas.SaveCount == _baseSaveCount)
+        {
+            _canvas.Save();
+        }
     }
 
     public void DrawPath(Pen pen, GraphicsPath path)
@@ -424,6 +624,87 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
     public void DrawImage(Image image, float x, float y, float width, float height) => DrawImage(image, new RectangleF(x, y, width, height));
     public void DrawImage(Image image, int x, int y, int width, int height) => DrawImage(image, new RectangleF(x, y, width, height));
 
+    public void DrawImage(Image image, Rectangle destRect, Rectangle srcRect, GraphicsUnit srcUnit)
+        => DrawImage(image, destRect, (float)srcRect.X, srcRect.Y, srcRect.Width, srcRect.Height, srcUnit, null);
+
+    public void DrawImage(Image image, RectangleF destRect, RectangleF srcRect, GraphicsUnit srcUnit)
+        => DrawImage(image, destRect, srcRect.X, srcRect.Y, srcRect.Width, srcRect.Height, srcUnit, null);
+
+    public void DrawImage(Image image, Rectangle destRect, int srcX, int srcY, int srcWidth, int srcHeight, GraphicsUnit srcUnit)
+        => DrawImage(image, destRect, (float)srcX, srcY, srcWidth, srcHeight, srcUnit, null);
+
+    public void DrawImage(
+        Image image,
+        Rectangle destRect,
+        int srcX,
+        int srcY,
+        int srcWidth,
+        int srcHeight,
+        GraphicsUnit srcUnit,
+        ImageAttributes? imageAttr)
+        => DrawImage(image, (RectangleF)destRect, srcX, srcY, srcWidth, srcHeight, srcUnit, imageAttr);
+
+    public void DrawImage(
+        Image image,
+        Rectangle destRect,
+        float srcX,
+        float srcY,
+        float srcWidth,
+        float srcHeight,
+        GraphicsUnit srcUnit,
+        ImageAttributes? imageAttr)
+        => DrawImage(image, (RectangleF)destRect, srcX, srcY, srcWidth, srcHeight, srcUnit, imageAttr);
+
+    public void DrawImage(
+        Image image,
+        RectangleF destRect,
+        float srcX,
+        float srcY,
+        float srcWidth,
+        float srcHeight,
+        GraphicsUnit srcUnit,
+        ImageAttributes? imageAttr)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(image);
+        if (image.NativeBitmap is not { } bmp)
+        {
+            return;
+        }
+
+        var srcRect = new SKRect(srcX, srcY, srcX + srcWidth, srcY + srcHeight);
+        SKRect dstRect = destRect.ToSKRect();
+        SKSamplingOptions sampling = GetSamplingOptions();
+
+        using SKColorFilter? colorFilter = imageAttr?.CreateSKColorFilter();
+        SKPaint? paint = null;
+        try
+        {
+            if (colorFilter is not null || CompositingMode == CompositingMode.SourceCopy)
+            {
+                paint = new SKPaint
+                {
+                    ColorFilter = colorFilter,
+                    BlendMode = CompositingMode == CompositingMode.SourceCopy ? SKBlendMode.Src : SKBlendMode.SrcOver,
+                };
+            }
+
+            if (image.GetCachedSKImage() is { } cachedImg)
+            {
+                _canvas.DrawImage(cachedImg, srcRect, dstRect, sampling, paint);
+            }
+            else
+            {
+                using var skImg = SKImage.FromBitmap(bmp);
+                _canvas.DrawImage(skImg, srcRect, dstRect, sampling, paint);
+            }
+        }
+        finally
+        {
+            paint?.Dispose();
+        }
+    }
+
     public void DrawImage(Image image, Effect effect) => DrawImage(image, effect, default, null, GraphicsUnit.Pixel, null);
 
     public void DrawImage(
@@ -494,6 +775,291 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
         }
 
         _canvas.Restore();
+    }
+
+    public void DrawImage(Image image, float x, float y, RectangleF srcRect, GraphicsUnit srcUnit)
+        => DrawImage(image, new RectangleF(x, y, srcRect.Width, srcRect.Height), srcRect.X, srcRect.Y, srcRect.Width, srcRect.Height, srcUnit, null);
+
+    public void DrawImage(Image image, int x, int y, Rectangle srcRect, GraphicsUnit srcUnit)
+        => DrawImage(image, new RectangleF(x, y, srcRect.Width, srcRect.Height), srcRect.X, srcRect.Y, srcRect.Width, srcRect.Height, srcUnit, null);
+
+    public void DrawImage(Image image, Rectangle destRect, float srcX, float srcY, float srcWidth, float srcHeight, GraphicsUnit srcUnit)
+        => DrawImage(image, (RectangleF)destRect, srcX, srcY, srcWidth, srcHeight, srcUnit, null);
+
+    public void DrawImage(Image image, Rectangle destRect, int srcX, int srcY, int srcWidth, int srcHeight, GraphicsUnit srcUnit, ImageAttributes? imageAttr, DrawImageAbort? callback)
+        => DrawImage(image, (RectangleF)destRect, srcX, srcY, srcWidth, srcHeight, srcUnit, imageAttr);
+
+    public void DrawImage(Image image, Rectangle destRect, int srcX, int srcY, int srcWidth, int srcHeight, GraphicsUnit srcUnit, ImageAttributes? imageAttrs, DrawImageAbort? callback, IntPtr callbackData)
+        => DrawImage(image, (RectangleF)destRect, srcX, srcY, srcWidth, srcHeight, srcUnit, imageAttrs);
+
+    public void DrawImage(Image image, Rectangle destRect, float srcX, float srcY, float srcWidth, float srcHeight, GraphicsUnit srcUnit, ImageAttributes? imageAttrs, DrawImageAbort? callback)
+        => DrawImage(image, (RectangleF)destRect, srcX, srcY, srcWidth, srcHeight, srcUnit, imageAttrs);
+
+    public void DrawImage(Image image, Rectangle destRect, float srcX, float srcY, float srcWidth, float srcHeight, GraphicsUnit srcUnit, ImageAttributes? imageAttrs, DrawImageAbort? callback, IntPtr callbackData)
+        => DrawImage(image, (RectangleF)destRect, srcX, srcY, srcWidth, srcHeight, srcUnit, imageAttrs);
+
+    public void DrawImage(Image image, Point[] destPoints)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        DrawImage(image, destPoints, new Rectangle(0, 0, image.Width, image.Height), GraphicsUnit.Pixel, null);
+    }
+
+    public void DrawImage(Image image, PointF[] destPoints)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        DrawImage(image, destPoints, new RectangleF(0, 0, image.Width, image.Height), GraphicsUnit.Pixel, null);
+    }
+
+    public void DrawImage(Image image, Point[] destPoints, Rectangle srcRect, GraphicsUnit srcUnit)
+        => DrawImage(image, destPoints, srcRect, srcUnit, null);
+
+    public void DrawImage(Image image, PointF[] destPoints, RectangleF srcRect, GraphicsUnit srcUnit)
+        => DrawImage(image, destPoints, srcRect, srcUnit, null);
+
+    public void DrawImage(Image image, Point[] destPoints, Rectangle srcRect, GraphicsUnit srcUnit, ImageAttributes? imageAttr)
+    {
+        ArgumentNullException.ThrowIfNull(destPoints);
+        var pts = new PointF[destPoints.Length];
+        for (int i = 0; i < destPoints.Length; i++)
+        {
+            pts[i] = destPoints[i];
+        }
+
+        DrawImage(image, pts, (RectangleF)srcRect, srcUnit, imageAttr);
+    }
+
+    public void DrawImage(Image image, Point[] destPoints, Rectangle srcRect, GraphicsUnit srcUnit, ImageAttributes? imageAttr, DrawImageAbort? callback)
+        => DrawImage(image, destPoints, srcRect, srcUnit, imageAttr);
+
+    public void DrawImage(Image image, Point[] destPoints, Rectangle srcRect, GraphicsUnit srcUnit, ImageAttributes? imageAttr, DrawImageAbort? callback, int callbackData)
+        => DrawImage(image, destPoints, srcRect, srcUnit, imageAttr);
+
+    public void DrawImage(Image image, PointF[] destPoints, RectangleF srcRect, GraphicsUnit srcUnit, ImageAttributes? imageAttr, DrawImageAbort? callback)
+        => DrawImage(image, destPoints, srcRect, srcUnit, imageAttr);
+
+    public void DrawImage(Image image, PointF[] destPoints, RectangleF srcRect, GraphicsUnit srcUnit, ImageAttributes? imageAttr, DrawImageAbort? callback, int callbackData)
+        => DrawImage(image, destPoints, srcRect, srcUnit, imageAttr);
+
+    public void DrawImage(Image image, PointF[] destPoints, RectangleF srcRect, GraphicsUnit srcUnit, ImageAttributes? imageAttr)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(image);
+        ArgumentNullException.ThrowIfNull(destPoints);
+        if (destPoints.Length != 3)
+        {
+            throw new ArgumentException("destPoints must contain exactly 3 points defining a parallelogram.", nameof(destPoints));
+        }
+
+        if (srcRect.Width <= 0f || srcRect.Height <= 0f)
+        {
+            return;
+        }
+
+        PointF p0 = destPoints[0];
+        PointF p1 = destPoints[1];
+        PointF p2 = destPoints[2];
+        var affine = new SKMatrix(
+            (p1.X - p0.X) / srcRect.Width,
+            (p2.X - p0.X) / srcRect.Height,
+            p0.X,
+            (p1.Y - p0.Y) / srcRect.Width,
+            (p2.Y - p0.Y) / srcRect.Height,
+            p0.Y,
+            0f,
+            0f,
+            1f);
+
+        _canvas.Save();
+        _canvas.Concat(affine);
+        DrawImage(image, new RectangleF(0f, 0f, srcRect.Width, srcRect.Height), srcRect.X, srcRect.Y, srcRect.Width, srcRect.Height, srcUnit, imageAttr);
+        _canvas.Restore();
+    }
+
+    public void DrawImageUnscaled(Image image, Point point) => DrawImage(image, (float)point.X, point.Y);
+
+    public void DrawImageUnscaled(Image image, int x, int y) => DrawImage(image, (float)x, y);
+
+    public void DrawImageUnscaled(Image image, Rectangle rect) => DrawImage(image, (float)rect.X, rect.Y);
+
+    public void DrawImageUnscaled(Image image, int x, int y, int width, int height) => DrawImage(image, (float)x, y);
+
+    public void DrawImageUnscaledAndClipped(Image image, Rectangle rect)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(image);
+        _canvas.Save();
+        _canvas.ClipRect(rect.ToSKRect());
+        DrawImage(image, (float)rect.X, rect.Y);
+        _canvas.Restore();
+    }
+
+    public void DrawIconUnstretched(Icon icon, Rectangle targetRect)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(icon);
+        _canvas.Save();
+        _canvas.ClipRect(targetRect.ToSKRect());
+        _canvas.DrawBitmap(icon.NativeBitmap, targetRect.X, targetRect.Y);
+        _canvas.Restore();
+    }
+
+    /// <summary>Adds a comment to the current metafile.</summary>
+    public void AddMetafileComment(byte[] data)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(data);
+    }
+
+    public void EnumerateMetafile(Metafile metafile, Point destPoint, EnumerateMetafileProc callback)
+        => EnumerateMetafile(metafile, (PointF)destPoint, callback, IntPtr.Zero, null);
+
+    public void EnumerateMetafile(Metafile metafile, PointF destPoint, EnumerateMetafileProc callback)
+        => EnumerateMetafile(metafile, destPoint, callback, IntPtr.Zero, null);
+
+    public void EnumerateMetafile(Metafile metafile, Point destPoint, EnumerateMetafileProc callback, IntPtr callbackData)
+        => EnumerateMetafile(metafile, (PointF)destPoint, callback, callbackData, null);
+
+    public void EnumerateMetafile(Metafile metafile, PointF destPoint, EnumerateMetafileProc callback, IntPtr callbackData)
+        => EnumerateMetafile(metafile, destPoint, callback, callbackData, null);
+
+    public void EnumerateMetafile(Metafile metafile, Point destPoint, EnumerateMetafileProc callback, IntPtr callbackData, ImageAttributes? imageAttr)
+        => EnumerateMetafile(metafile, (PointF)destPoint, callback, callbackData, imageAttr);
+
+    public void EnumerateMetafile(Metafile metafile, PointF destPoint, EnumerateMetafileProc callback, IntPtr callbackData, ImageAttributes? imageAttr)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(metafile);
+        ArgumentNullException.ThrowIfNull(callback);
+        DrawImage(metafile, destPoint);
+    }
+
+    public void EnumerateMetafile(Metafile metafile, Rectangle destRect, EnumerateMetafileProc callback)
+        => EnumerateMetafile(metafile, (RectangleF)destRect, callback, IntPtr.Zero, null);
+
+    public void EnumerateMetafile(Metafile metafile, RectangleF destRect, EnumerateMetafileProc callback)
+        => EnumerateMetafile(metafile, destRect, callback, IntPtr.Zero, null);
+
+    public void EnumerateMetafile(Metafile metafile, Rectangle destRect, EnumerateMetafileProc callback, IntPtr callbackData)
+        => EnumerateMetafile(metafile, (RectangleF)destRect, callback, callbackData, null);
+
+    public void EnumerateMetafile(Metafile metafile, RectangleF destRect, EnumerateMetafileProc callback, IntPtr callbackData)
+        => EnumerateMetafile(metafile, destRect, callback, callbackData, null);
+
+    public void EnumerateMetafile(Metafile metafile, Rectangle destRect, EnumerateMetafileProc callback, IntPtr callbackData, ImageAttributes? imageAttr)
+        => EnumerateMetafile(metafile, (RectangleF)destRect, callback, callbackData, imageAttr);
+
+    public void EnumerateMetafile(Metafile metafile, RectangleF destRect, EnumerateMetafileProc callback, IntPtr callbackData, ImageAttributes? imageAttr)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(metafile);
+        ArgumentNullException.ThrowIfNull(callback);
+        DrawImage(metafile, destRect);
+    }
+
+    public void EnumerateMetafile(Metafile metafile, Point[] destPoints, EnumerateMetafileProc callback)
+        => EnumerateMetafile(metafile, destPoints, callback, IntPtr.Zero, null);
+
+    public void EnumerateMetafile(Metafile metafile, PointF[] destPoints, EnumerateMetafileProc callback)
+        => EnumerateMetafile(metafile, destPoints, callback, IntPtr.Zero, null);
+
+    public void EnumerateMetafile(Metafile metafile, Point[] destPoints, EnumerateMetafileProc callback, IntPtr callbackData)
+        => EnumerateMetafile(metafile, destPoints, callback, callbackData, null);
+
+    public void EnumerateMetafile(Metafile metafile, PointF[] destPoints, EnumerateMetafileProc callback, IntPtr callbackData)
+        => EnumerateMetafile(metafile, destPoints, callback, callbackData, null);
+
+    public void EnumerateMetafile(Metafile metafile, Point[] destPoints, EnumerateMetafileProc callback, IntPtr callbackData, ImageAttributes? imageAttr)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(metafile);
+        ArgumentNullException.ThrowIfNull(destPoints);
+        ArgumentNullException.ThrowIfNull(callback);
+        DrawImage(metafile, destPoints);
+    }
+
+    public void EnumerateMetafile(Metafile metafile, PointF[] destPoints, EnumerateMetafileProc callback, IntPtr callbackData, ImageAttributes? imageAttr)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(metafile);
+        ArgumentNullException.ThrowIfNull(destPoints);
+        ArgumentNullException.ThrowIfNull(callback);
+        DrawImage(metafile, destPoints);
+    }
+
+    public void EnumerateMetafile(Metafile metafile, Point destPoint, Rectangle srcRect, GraphicsUnit srcUnit, EnumerateMetafileProc callback)
+        => EnumerateMetafile(metafile, (PointF)destPoint, (RectangleF)srcRect, srcUnit, callback, IntPtr.Zero, null);
+
+    public void EnumerateMetafile(Metafile metafile, PointF destPoint, RectangleF srcRect, GraphicsUnit srcUnit, EnumerateMetafileProc callback)
+        => EnumerateMetafile(metafile, destPoint, srcRect, srcUnit, callback, IntPtr.Zero, null);
+
+    public void EnumerateMetafile(Metafile metafile, Point destPoint, Rectangle srcRect, GraphicsUnit srcUnit, EnumerateMetafileProc callback, IntPtr callbackData)
+        => EnumerateMetafile(metafile, (PointF)destPoint, (RectangleF)srcRect, srcUnit, callback, callbackData, null);
+
+    public void EnumerateMetafile(Metafile metafile, PointF destPoint, RectangleF srcRect, GraphicsUnit srcUnit, EnumerateMetafileProc callback, IntPtr callbackData)
+        => EnumerateMetafile(metafile, destPoint, srcRect, srcUnit, callback, callbackData, null);
+
+    public void EnumerateMetafile(Metafile metafile, Point destPoint, Rectangle srcRect, GraphicsUnit unit, EnumerateMetafileProc callback, IntPtr callbackData, ImageAttributes? imageAttr)
+        => EnumerateMetafile(metafile, (PointF)destPoint, (RectangleF)srcRect, unit, callback, callbackData, imageAttr);
+
+    public void EnumerateMetafile(Metafile metafile, PointF destPoint, RectangleF srcRect, GraphicsUnit unit, EnumerateMetafileProc callback, IntPtr callbackData, ImageAttributes? imageAttr)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(metafile);
+        ArgumentNullException.ThrowIfNull(callback);
+        DrawImage(metafile, destPoint.X, destPoint.Y, srcRect, unit);
+    }
+
+    public void EnumerateMetafile(Metafile metafile, Rectangle destRect, Rectangle srcRect, GraphicsUnit srcUnit, EnumerateMetafileProc callback)
+        => EnumerateMetafile(metafile, (RectangleF)destRect, (RectangleF)srcRect, srcUnit, callback, IntPtr.Zero, null);
+
+    public void EnumerateMetafile(Metafile metafile, RectangleF destRect, RectangleF srcRect, GraphicsUnit srcUnit, EnumerateMetafileProc callback)
+        => EnumerateMetafile(metafile, destRect, srcRect, srcUnit, callback, IntPtr.Zero, null);
+
+    public void EnumerateMetafile(Metafile metafile, Rectangle destRect, Rectangle srcRect, GraphicsUnit srcUnit, EnumerateMetafileProc callback, IntPtr callbackData)
+        => EnumerateMetafile(metafile, (RectangleF)destRect, (RectangleF)srcRect, srcUnit, callback, callbackData, null);
+
+    public void EnumerateMetafile(Metafile metafile, RectangleF destRect, RectangleF srcRect, GraphicsUnit srcUnit, EnumerateMetafileProc callback, IntPtr callbackData)
+        => EnumerateMetafile(metafile, destRect, srcRect, srcUnit, callback, callbackData, null);
+
+    public void EnumerateMetafile(Metafile metafile, Rectangle destRect, Rectangle srcRect, GraphicsUnit unit, EnumerateMetafileProc callback, IntPtr callbackData, ImageAttributes? imageAttr)
+        => EnumerateMetafile(metafile, (RectangleF)destRect, (RectangleF)srcRect, unit, callback, callbackData, imageAttr);
+
+    public void EnumerateMetafile(Metafile metafile, RectangleF destRect, RectangleF srcRect, GraphicsUnit unit, EnumerateMetafileProc callback, IntPtr callbackData, ImageAttributes? imageAttr)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(metafile);
+        ArgumentNullException.ThrowIfNull(callback);
+        DrawImage(metafile, destRect, srcRect.X, srcRect.Y, srcRect.Width, srcRect.Height, unit, imageAttr);
+    }
+
+    public void EnumerateMetafile(Metafile metafile, Point[] destPoints, Rectangle srcRect, GraphicsUnit srcUnit, EnumerateMetafileProc callback)
+        => EnumerateMetafile(metafile, destPoints, srcRect, srcUnit, callback, IntPtr.Zero, null);
+
+    public void EnumerateMetafile(Metafile metafile, PointF[] destPoints, RectangleF srcRect, GraphicsUnit srcUnit, EnumerateMetafileProc callback)
+        => EnumerateMetafile(metafile, destPoints, srcRect, srcUnit, callback, IntPtr.Zero, null);
+
+    public void EnumerateMetafile(Metafile metafile, Point[] destPoints, Rectangle srcRect, GraphicsUnit srcUnit, EnumerateMetafileProc callback, IntPtr callbackData)
+        => EnumerateMetafile(metafile, destPoints, srcRect, srcUnit, callback, callbackData, null);
+
+    public void EnumerateMetafile(Metafile metafile, PointF[] destPoints, RectangleF srcRect, GraphicsUnit srcUnit, EnumerateMetafileProc callback, IntPtr callbackData)
+        => EnumerateMetafile(metafile, destPoints, srcRect, srcUnit, callback, callbackData, null);
+
+    public void EnumerateMetafile(Metafile metafile, Point[] destPoints, Rectangle srcRect, GraphicsUnit unit, EnumerateMetafileProc callback, IntPtr callbackData, ImageAttributes? imageAttr)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(metafile);
+        ArgumentNullException.ThrowIfNull(destPoints);
+        ArgumentNullException.ThrowIfNull(callback);
+        DrawImage(metafile, destPoints, srcRect, unit, imageAttr);
+    }
+
+    public void EnumerateMetafile(Metafile metafile, PointF[] destPoints, RectangleF srcRect, GraphicsUnit unit, EnumerateMetafileProc callback, IntPtr callbackData, ImageAttributes? imageAttr)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(metafile);
+        ArgumentNullException.ThrowIfNull(destPoints);
+        ArgumentNullException.ThrowIfNull(callback);
+        DrawImage(metafile, destPoints, srcRect, unit, imageAttr);
     }
 
     public void DrawCachedBitmap(CachedBitmap cachedBitmap, int x, int y)
@@ -603,7 +1169,8 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(pen);
         SKPaint paint = AcquireStrokePaint(pen, out bool ownsPaint);
-        if (CanInlineHalfPixelShift(ownsPaint))
+        bool explicitCaps = pen.RequiresExplicitLineCaps;
+        if (!explicitCaps && CanInlineHalfPixelShift(ownsPaint))
         {
             try
             {
@@ -620,12 +1187,36 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
         }
 
         bool shifted = BeginStrokeTransform();
+        SKStrokeCap previousCap = paint.StrokeCap;
         try
         {
+            if (explicitCaps)
+            {
+                paint.StrokeCap = SKStrokeCap.Butt;
+            }
+
             _canvas.DrawLine(x1, y1, x2, y2, paint);
+
+            if (explicitCaps)
+            {
+                float dx = x2 - x1;
+                float dy = y2 - y1;
+                float len = MathF.Sqrt((dx * dx) + (dy * dy));
+                if (len > 1e-6f)
+                {
+                    float ux = dx / len;
+                    float uy = dy / len;
+                    DrawEndpointCaps(paint, x1, y1, -ux, -uy, pen.StartCap, x2, y2, ux, uy, pen.EndCap);
+                }
+            }
         }
         finally
         {
+            if (explicitCaps)
+            {
+                paint.StrokeCap = previousCap;
+            }
+
             if (shifted)
             {
                 _canvas.Restore();
@@ -694,6 +1285,89 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
     /// <summary>Draws a rectangle specified by a <see cref="Rectangle"/> structure.</summary>
     public void DrawRectangle(Pen pen, Rectangle rect)
         => DrawRectangle(pen, rect.X, rect.Y, rect.Width, rect.Height);
+
+    public void DrawRectangle(Pen pen, RectangleF rect)
+        => DrawRectangle(pen, rect.X, rect.Y, rect.Width, rect.Height);
+
+    public void DrawRectangles(Pen pen, ReadOnlySpan<Rectangle> rects)
+    {
+        for (int i = 0; i < rects.Length; i++)
+        {
+            DrawRectangle(pen, rects[i]);
+        }
+    }
+
+    public void DrawRectangles(Pen pen, ReadOnlySpan<RectangleF> rects)
+    {
+        for (int i = 0; i < rects.Length; i++)
+        {
+            DrawRectangle(pen, rects[i]);
+        }
+    }
+
+    public void FillRectangles(Brush brush, ReadOnlySpan<Rectangle> rects)
+    {
+        for (int i = 0; i < rects.Length; i++)
+        {
+            FillRectangle(brush, rects[i]);
+        }
+    }
+
+    public void FillRectangles(Brush brush, ReadOnlySpan<RectangleF> rects)
+    {
+        for (int i = 0; i < rects.Length; i++)
+        {
+            FillRectangle(brush, rects[i]);
+        }
+    }
+
+    public void DrawRoundedRectangle(Pen pen, Rectangle rect, Size radius)
+        => DrawRoundedRectangle(pen, (RectangleF)rect, new SizeF(radius.Width, radius.Height));
+
+    public void DrawRoundedRectangle(Pen pen, RectangleF rect, SizeF radius)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(pen);
+        SKPaint paint = AcquireStrokePaint(pen, out bool ownsPaint);
+        bool shifted = BeginStrokeTransform();
+        try
+        {
+            _canvas.DrawRoundRect(rect.ToSKRect(), radius.Width, radius.Height, paint);
+        }
+        finally
+        {
+            if (shifted)
+            {
+                _canvas.Restore();
+            }
+
+            if (ownsPaint)
+            {
+                paint.Dispose();
+            }
+        }
+    }
+
+    public void FillRoundedRectangle(Brush brush, Rectangle rect, Size radius)
+        => FillRoundedRectangle(brush, (RectangleF)rect, new SizeF(radius.Width, radius.Height));
+
+    public void FillRoundedRectangle(Brush brush, RectangleF rect, SizeF radius)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(brush);
+        SKPaint paint = AcquireFillPaint(brush, IsAntialiasEnabled(), out bool ownsPaint);
+        try
+        {
+            _canvas.DrawRoundRect(rect.ToSKRect(), radius.Width, radius.Height, paint);
+        }
+        finally
+        {
+            if (ownsPaint)
+            {
+                paint.Dispose();
+            }
+        }
+    }
 
     /// <summary>Fills the interior of a rectangle specified by a pair of coordinates, a width, and a height.</summary>
     public void FillRectangle(Brush brush, int x, int y, int width, int height)
@@ -850,6 +1524,8 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
         ArgumentNullException.ThrowIfNull(pen);
         SKPaint paint = AcquireStrokePaint(pen, out bool ownsPaint);
         bool shifted = BeginStrokeTransform();
+        bool explicitCaps = MathF.Abs(sweepAngle) < 360f && sweepAngle != 0f && pen.RequiresExplicitLineCaps;
+        SKStrokeCap previousCap = paint.StrokeCap;
         try
         {
             using var path = new SKPath();
@@ -862,10 +1538,60 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
             {
                 path.AddArc(rect, startAngle, sweepAngle);
             }
+
+            if (explicitCaps)
+            {
+                paint.StrokeCap = SKStrokeCap.Butt;
+            }
+
             _canvas.DrawPath(path, paint);
+
+            if (explicitCaps && width > 0f && height > 0f)
+            {
+                float cx = x + (width * 0.5f);
+                float cy = y + (height * 0.5f);
+                float rx = width * 0.5f;
+                float ry = height * 0.5f;
+                float sign = sweepAngle > 0f ? 1f : -1f;
+
+                float startRad = startAngle * (MathF.PI / 180f);
+                float sx = cx + (rx * MathF.Cos(startRad));
+                float sy = cy + (ry * MathF.Sin(startRad));
+                float sdx = -rx * MathF.Sin(startRad) * -sign;
+                float sdy = ry * MathF.Cos(startRad) * -sign;
+                float sLen = MathF.Sqrt((sdx * sdx) + (sdy * sdy));
+
+                float endRad = (startAngle + sweepAngle) * (MathF.PI / 180f);
+                float ex = cx + (rx * MathF.Cos(endRad));
+                float ey = cy + (ry * MathF.Sin(endRad));
+                float edx = -rx * MathF.Sin(endRad) * sign;
+                float edy = ry * MathF.Cos(endRad) * sign;
+                float eLen = MathF.Sqrt((edx * edx) + (edy * edy));
+
+                if (sLen > 1e-6f && eLen > 1e-6f)
+                {
+                    DrawEndpointCaps(
+                        paint,
+                        sx,
+                        sy,
+                        sdx / sLen,
+                        sdy / sLen,
+                        pen.StartCap,
+                        ex,
+                        ey,
+                        edx / eLen,
+                        edy / eLen,
+                        pen.EndCap);
+                }
+            }
         }
         finally
         {
+            if (explicitCaps)
+            {
+                paint.StrokeCap = previousCap;
+            }
+
             if (shifted)
             {
                 _canvas.Restore();
@@ -874,6 +1600,88 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
             if (ownsPaint)
             {
                 paint.Dispose();
+            }
+        }
+    }
+
+    private void DrawEndpointCaps(
+        SKPaint strokePaint,
+        float startX,
+        float startY,
+        float startDirX,
+        float startDirY,
+        LineCap startCap,
+        float endX,
+        float endY,
+        float endDirX,
+        float endDirY,
+        LineCap endCap)
+    {
+        float halfW = strokePaint.StrokeWidth * 0.5f;
+        if (halfW <= 0f)
+        {
+            return;
+        }
+
+        using var fillPaint = new SKPaint
+        {
+            Color = strokePaint.Color,
+            Shader = strokePaint.Shader,
+            Style = SKPaintStyle.Fill,
+            IsAntialias = strokePaint.IsAntialias,
+            BlendMode = strokePaint.BlendMode,
+        };
+
+        DrawSingleCap(fillPaint, startX, startY, startDirX, startDirY, halfW, startCap);
+        DrawSingleCap(fillPaint, endX, endY, endDirX, endDirY, halfW, endCap);
+    }
+
+    private void DrawSingleCap(
+        SKPaint fillPaint,
+        float x,
+        float y,
+        float dirX,
+        float dirY,
+        float halfW,
+        LineCap cap)
+    {
+        float perpX = -dirY;
+        float perpY = dirX;
+        float overlap = MathF.Min(0.5f, halfW * 0.25f);
+
+        switch (cap)
+        {
+            case LineCap.Round:
+            case LineCap.RoundAnchor:
+            {
+                _canvas.DrawCircle(x, y, halfW, fillPaint);
+                break;
+            }
+
+            case LineCap.Square:
+            case LineCap.SquareAnchor:
+            {
+                using var path = new SKPath();
+                path.MoveTo(x - (dirX * overlap) - (perpX * halfW), y - (dirY * overlap) - (perpY * halfW));
+                path.LineTo(x + (dirX * halfW) - (perpX * halfW), y + (dirY * halfW) - (perpY * halfW));
+                path.LineTo(x + (dirX * halfW) + (perpX * halfW), y + (dirY * halfW) + (perpY * halfW));
+                path.LineTo(x - (dirX * overlap) + (perpX * halfW), y - (dirY * overlap) + (perpY * halfW));
+                path.Close();
+                _canvas.DrawPath(path, fillPaint);
+                break;
+            }
+
+            case LineCap.Triangle:
+            {
+                using var path = new SKPath();
+                path.MoveTo(x - (dirX * overlap) - (perpX * halfW), y - (dirY * overlap) - (perpY * halfW));
+                path.LineTo(x - (perpX * halfW), y - (perpY * halfW));
+                path.LineTo(x + (dirX * halfW), y + (dirY * halfW));
+                path.LineTo(x + (perpX * halfW), y + (perpY * halfW));
+                path.LineTo(x - (dirX * overlap) + (perpX * halfW), y - (dirY * overlap) + (perpY * halfW));
+                path.Close();
+                _canvas.DrawPath(path, fillPaint);
+                break;
             }
         }
     }
@@ -987,6 +1795,130 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
 
     public void DrawBezier(Pen pen, PointF pt1, PointF pt2, PointF pt3, PointF pt4)
         => DrawBezier(pen, pt1.X, pt1.Y, pt2.X, pt2.Y, pt3.X, pt3.Y, pt4.X, pt4.Y);
+
+    public void DrawBeziers(Pen pen, Point[] points)
+    {
+        ArgumentNullException.ThrowIfNull(points);
+        DrawBeziers(pen, points.AsSpan());
+    }
+
+    public void DrawBeziers(Pen pen, PointF[] points)
+    {
+        ArgumentNullException.ThrowIfNull(points);
+        DrawBeziers(pen, points.AsSpan());
+    }
+
+    public void DrawBeziers(Pen pen, ReadOnlySpan<Point> points)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(pen);
+        if (points.Length < 4 || (points.Length - 1) % 3 != 0)
+        {
+            throw new ArgumentException("The number of points must be at least 4 and equal to 3n + 1.", nameof(points));
+        }
+
+        SKPaint paint = AcquireStrokePaint(pen, out bool ownsPaint);
+        bool shifted = BeginStrokeTransform();
+        try
+        {
+            using var path = new SKPath();
+            path.MoveTo(points[0].X, points[0].Y);
+            for (int i = 1; i + 2 < points.Length; i += 3)
+            {
+                path.CubicTo(points[i].X, points[i].Y, points[i + 1].X, points[i + 1].Y, points[i + 2].X, points[i + 2].Y);
+            }
+
+            _canvas.DrawPath(path, paint);
+        }
+        finally
+        {
+            if (shifted)
+            {
+                _canvas.Restore();
+            }
+
+            if (ownsPaint)
+            {
+                paint.Dispose();
+            }
+        }
+    }
+
+    public void DrawBeziers(Pen pen, ReadOnlySpan<PointF> points)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(pen);
+        if (points.Length < 4 || (points.Length - 1) % 3 != 0)
+        {
+            throw new ArgumentException("The number of points must be at least 4 and equal to 3n + 1.", nameof(points));
+        }
+
+        SKPaint paint = AcquireStrokePaint(pen, out bool ownsPaint);
+        bool shifted = BeginStrokeTransform();
+        try
+        {
+            using var path = new SKPath();
+            path.MoveTo(points[0].X, points[0].Y);
+            for (int i = 1; i + 2 < points.Length; i += 3)
+            {
+                path.CubicTo(points[i].X, points[i].Y, points[i + 1].X, points[i + 1].Y, points[i + 2].X, points[i + 2].Y);
+            }
+
+            _canvas.DrawPath(path, paint);
+        }
+        finally
+        {
+            if (shifted)
+            {
+                _canvas.Restore();
+            }
+
+            if (ownsPaint)
+            {
+                paint.Dispose();
+            }
+        }
+    }
+
+    public void DrawLines(Pen pen, ReadOnlySpan<Point> points)
+    {
+        if (points.Length < 2)
+        {
+            return;
+        }
+
+        DrawLines(pen, points.ToArray());
+    }
+
+    public void DrawLines(Pen pen, ReadOnlySpan<PointF> points)
+    {
+        if (points.Length < 2)
+        {
+            return;
+        }
+
+        DrawLines(pen, points.ToArray());
+    }
+
+    public void DrawPolygon(Pen pen, ReadOnlySpan<Point> points)
+    {
+        if (points.Length < 2)
+        {
+            return;
+        }
+
+        DrawPolygon(pen, points.ToArray());
+    }
+
+    public void DrawPolygon(Pen pen, ReadOnlySpan<PointF> points)
+    {
+        if (points.Length < 2)
+        {
+            return;
+        }
+
+        DrawPolygon(pen, points.ToArray());
+    }
 
     public void DrawLines(Pen pen, Point[] points)
     {
@@ -1626,6 +2558,42 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
         }
     }
 
+    public void TransformPoints(CoordinateSpace destSpace, CoordinateSpace srcSpace, Point[] pts)
+    {
+        ArgumentNullException.ThrowIfNull(pts);
+        var floats = new PointF[pts.Length];
+        for (int i = 0; i < pts.Length; i++)
+        {
+            floats[i] = pts[i];
+        }
+
+        TransformPoints(destSpace, srcSpace, floats);
+        for (int i = 0; i < pts.Length; i++)
+        {
+            pts[i] = Point.Round(floats[i]);
+        }
+    }
+
+    public void TransformPoints(CoordinateSpace destSpace, CoordinateSpace srcSpace, ReadOnlySpan<Point> pts)
+    {
+        if (pts.IsEmpty)
+        {
+            return;
+        }
+
+        TransformPoints(destSpace, srcSpace, pts.ToArray());
+    }
+
+    public void TransformPoints(CoordinateSpace destSpace, CoordinateSpace srcSpace, ReadOnlySpan<PointF> pts)
+    {
+        if (pts.IsEmpty)
+        {
+            return;
+        }
+
+        TransformPoints(destSpace, srcSpace, pts.ToArray());
+    }
+
     public void TransformPoints(CoordinateSpace destSpace, CoordinateSpace srcSpace, PointF[] pts)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -1781,6 +2749,10 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
     /// <summary>Measures the specified string when drawn with the specified <see cref="Font"/> and returns the number of characters and lines fitted.</summary>
     public SizeF MeasureString(string? text, Font font, SizeF layoutArea, StringFormat? stringFormat, out int charactersFitted, out int linesFilled)
         => MeasureString(text.AsSpan(), font, layoutArea, stringFormat, out charactersFitted, out linesFilled);
+
+    /// <summary>Measures the specified text span within the given layout rectangle and returns the number of characters and lines fitted.</summary>
+    public SizeF MeasureStringInternal(ReadOnlySpan<char> text, Font font, RectangleF layoutArea, StringFormat? stringFormat, out int charactersFitted, out int linesFilled)
+        => MeasureString(text, font, layoutArea.Size, stringFormat, out charactersFitted, out linesFilled);
 
     /// <summary>Measures the specified text span when drawn with the specified <see cref="Font"/> and returns the number of characters and lines fitted.</summary>
     public SizeF MeasureString(ReadOnlySpan<char> text, Font font, SizeF layoutArea, StringFormat? stringFormat, out int charactersFitted, out int linesFilled)
@@ -2053,6 +3025,48 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
         return pen.CreateSKPaint(antialias, deviceScale);
     }
 
+    /// <summary>Creates a new <see cref="Graphics"/> from the specified handle to a device context.</summary>
+    public static Graphics FromHdc(IntPtr hdc) => FromHdcInternal(hdc);
+
+    /// <summary>Creates a new <see cref="Graphics"/> from the specified handle to a device context and handle to a device.</summary>
+    public static Graphics FromHdc(IntPtr hdc, IntPtr hdevice) => FromHdcInternal(hdc);
+
+    /// <summary>Creates a new <see cref="Graphics"/> from the specified handle to a device context.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static Graphics FromHdcInternal(IntPtr hdc)
+    {
+        (int width, int height, float dpiX, float dpiY) = GdiHandleInterop.GetHdcMetrics(hdc);
+        SKSurface surface = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul), s_defaultSurfaceProperties)
+            ?? throw new InvalidOperationException("Failed to create Skia surface for Graphics.FromHdc.");
+        return new Graphics(surface.Canvas, ownsCanvas: false, ownedSurface: surface, dpiX: dpiX, dpiY: dpiY);
+    }
+
+    /// <summary>Creates a new <see cref="Graphics"/> from the specified handle to a window.</summary>
+    public static Graphics FromHwnd(IntPtr hwnd) => FromHwndInternal(hwnd);
+
+    /// <summary>Creates a new <see cref="Graphics"/> from the specified handle to a window.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static Graphics FromHwndInternal(IntPtr hwnd)
+    {
+        (int width, int height, float dpiX, float dpiY) = GdiHandleInterop.GetHwndMetrics(hwnd);
+        SKSurface surface = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul), s_defaultSurfaceProperties)
+            ?? throw new InvalidOperationException("Failed to create Skia surface for Graphics.FromHwnd.");
+        return new Graphics(surface.Canvas, ownsCanvas: false, ownedSurface: surface, dpiX: dpiX, dpiY: dpiY);
+    }
+
+    /// <summary>Gets a handle to the current Windows halftone palette.</summary>
+    public static IntPtr GetHalftonePalette() => GdiHandleInterop.GetHalftonePalette();
+
+    /// <summary>Releases a device context handle obtained by a previous call to GetHdc.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public void ReleaseHdcInternal(IntPtr hdc)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+    }
+
+    /// <summary>Allows an object to try to free resources and perform other cleanup operations before it is reclaimed by garbage collection.</summary>
+    ~Graphics() => Dispose();
+
     /// <summary>Releases all resources used by this <see cref="Graphics"/>.</summary>
     public void Dispose()
     {
@@ -2070,6 +3084,10 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
         if (_ownsCanvas)
         {
             _canvas.Dispose();
+        }
+        else if (_canvas.SaveCount > _baseSaveCount)
+        {
+            _canvas.RestoreToCount(_baseSaveCount);
         }
         _ownedSurface?.Dispose();
         GC.SuppressFinalize(this);

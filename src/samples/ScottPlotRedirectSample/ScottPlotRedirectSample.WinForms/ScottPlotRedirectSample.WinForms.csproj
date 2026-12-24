@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>$(DotNetWindowsTargetFramework)</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Aliased so System.Drawing.Skia does not conflict with WinForms' System.Drawing.Common at compile time -->
+    <ProjectReference Include="..\..\..\System.Drawing.Skia\System.Drawing.Skia.csproj">
+      <Aliases>SkiaShim</Aliases>
+    </ProjectReference>
+
+    <!-- Build plugin and facade projects without referencing them directly; loaded via custom AssemblyLoadContext -->
+    <ProjectReference Include="..\ScottPlotChartPlugin\ScottPlotChartPlugin.csproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>
+    </ProjectReference>
+
+    <ProjectReference Include="..\System.Drawing.Common.Facade\System.Drawing.Common.Facade.csproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>
+    </ProjectReference>
+  </ItemGroup>
+
+  <Target Name="CopyScottPlotPluginAndFacade" AfterTargets="Build">
+    <PropertyGroup>
+      <_PluginBuildDir>..\ScottPlotChartPlugin\bin\$(Configuration)\$(DotNetTargetFramework)\</_PluginBuildDir>
+      <_PluginDestDir>$(TargetDir)plugin\</_PluginDestDir>
+      <_FacadeDll>..\System.Drawing.Common.Facade\bin\$(Configuration)\$(DotNetTargetFramework)\System.Drawing.Common.dll</_FacadeDll>
+      <_FacadeDestDir>$(TargetDir)facade\</_FacadeDestDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <_PluginFiles Include="$(_PluginBuildDir)**\*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_PluginFiles)" DestinationFiles="@(_PluginFiles->'$(_PluginDestDir)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(_FacadeDll)" DestinationFolder="$(_FacadeDestDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>
