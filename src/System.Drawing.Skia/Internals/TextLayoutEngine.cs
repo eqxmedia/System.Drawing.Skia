@@ -556,7 +556,7 @@ internal static class TextLayoutEngine
 
     private readonly struct DrawLayoutSettings
     {
-        public LayoutResult Layout { get; init; }
+        public LayoutResult LayoutData { get; init; }
         public RenderFontState Fonts { get; init; }
         public Font Font { get; init; }
         public RectangleF LayoutRectangle { get; init; }
@@ -570,7 +570,7 @@ internal static class TextLayoutEngine
 
     private readonly struct RangeMeasureContext
     {
-        public LayoutResult Layout { get; init; }
+        public LayoutResult LayoutData { get; init; }
         public RenderFontState Fonts { get; init; }
         public RectangleF LayoutRectangle { get; init; }
         public StringAlignment Alignment { get; init; }
@@ -634,7 +634,7 @@ internal static class TextLayoutEngine
         bool useFastVdmxBaseline = fonts.UseGridFit && !layout.UsedFullTextLayout && !layout.IsVertical;
         var settings = new DrawLayoutSettings
         {
-            Layout = layout,
+            LayoutData = layout,
             Fonts = fonts,
             Font = font,
             LayoutRectangle = layoutRectangle,
@@ -946,7 +946,7 @@ internal static class TextLayoutEngine
 
     private static void DrawHorizontalLines(in DrawTarget target, in DrawLayoutSettings settings)
     {
-        LayoutResult layout = settings.Layout;
+        LayoutResult layout = settings.LayoutData;
         float blockTop = ComputeSecondaryStart(
             settings.LayoutRectangle.Top,
             settings.LayoutRectangle.Height,
@@ -973,7 +973,7 @@ internal static class TextLayoutEngine
         LayoutLine line,
         float rawBaselineY)
     {
-        LayoutResult layout = settings.Layout;
+        LayoutResult layout = settings.LayoutData;
         RenderFontState fonts = settings.Fonts;
         bool gridFitLine = fonts.UseGridFit && IsSimpleLatin(line.Text);
         ResolveHorizontalLineAdvance(in layout, in fonts, line, gridFitLine, out GridFitAdvanceMode lineAdvanceMode, out float lineDrawWidthFactor);
@@ -1059,7 +1059,7 @@ internal static class TextLayoutEngine
 
     private static void DrawVerticalLines(in DrawTarget target, in DrawLayoutSettings settings)
     {
-        LayoutResult layout = settings.Layout;
+        LayoutResult layout = settings.LayoutData;
         RenderFontState fonts = settings.Fonts;
         float blockLeft = ComputeSecondaryStart(
             settings.LayoutRectangle.Left,
@@ -1142,36 +1142,36 @@ internal static class TextLayoutEngine
         TextRenderingHint textRenderingHint = TextRenderingHint.SystemDefault,
         float dpiY = SkiaExtensions.DefaultDpi)
     {
-        if (text.IsEmpty)
+        if (text.IsEmpty || format is null)
         {
             return [];
         }
 
-        CharacterRange[]? ranges = format?.GetMeasurableCharacterRangesInternal();
+        CharacterRange[]? ranges = format.GetMeasurableCharacterRangesInternal();
         if (ranges is null || ranges.Length == 0)
         {
             return [];
         }
 
         LayoutResult layout = Layout(text, font, layoutRectangle.Size, format, dpiY);
-        StringFormatFlags flags = format?.FormatFlags ?? 0;
-        StringAlignment lineAlignment = format?.LineAlignment ?? StringAlignment.Near;
-        bool isTypographic = format?.IsGenericTypographic ?? false;
+        StringFormatFlags flags = format.FormatFlags;
+        StringAlignment lineAlignment = format.LineAlignment;
+        bool isTypographic = format.IsGenericTypographic;
         RenderFontState fonts = ResolveMeasureRangeFontState(font, textRenderingHint, dpiY, isTypographic);
         float blockSecondarySize = ComputeBlockSecondarySize(in layout, fonts.Metrics, lineAlignment);
         float blockStart = ComputeMeasureRangeBlockStart(in layout, layoutRectangle, blockSecondarySize, lineAlignment);
 
         var ctx = new RangeMeasureContext
         {
-            Layout = layout,
+            LayoutData = layout,
             Fonts = fonts,
             LayoutRectangle = layoutRectangle,
-            Alignment = format?.Alignment ?? StringAlignment.Near,
+            Alignment = format.Alignment,
             FitBlackBox = (flags & StringFormatFlags.FitBlackBox) == 0,
             Measure = new MeasureOptions(
                 measureTrailingSpaces: true,
                 (flags & StringFormatFlags.NoFontFallback) == 0,
-                new TabSpec(format?.FirstTabOffsetInternal ?? 0f, format?.TabStopsInternal)),
+                new TabSpec(format.FirstTabOffsetInternal, format.TabStopsInternal)),
             BlockStart = blockStart,
         };
 
@@ -1267,10 +1267,10 @@ internal static class TextLayoutEngine
 
         if (rangeEnd > rangeStart)
         {
-            int lineCount = ctx.Layout.Lines.Count;
+            int lineCount = ctx.LayoutData.Lines.Count;
             for (int i = 0; i < lineCount; i++)
             {
-                LayoutLine line = ctx.Layout.Lines[i];
+                LayoutLine line = ctx.LayoutData.Lines[i];
                 if (line.Text.Length > 0)
                 {
                     UnionRangeOnLine(region, in ctx, line, i, rangeStart, rangeEnd);
@@ -1294,7 +1294,7 @@ internal static class TextLayoutEngine
         int rangeStart,
         int rangeEnd)
     {
-        LayoutResult layout = ctx.Layout;
+        LayoutResult layout = ctx.LayoutData;
         RenderFontState fonts = ctx.Fonts;
         int lineCount = layout.Lines.Count;
         bool effectiveGridFit = !layout.IsVertical && fonts.UseGridFit && IsSimpleLatin(line.Text);
@@ -1375,7 +1375,7 @@ internal static class TextLayoutEngine
 
     private static float ComputeRangeLinePrimaryStart(in RangeMeasureContext ctx, LayoutLine line, float effectiveDrawWidth)
     {
-        LayoutResult layout = ctx.Layout;
+        LayoutResult layout = ctx.LayoutData;
         float primaryOrigin = layout.IsVertical ? ctx.LayoutRectangle.Top : ctx.LayoutRectangle.Left;
         float primarySpan = layout.IsVertical ? ctx.LayoutRectangle.Height : ctx.LayoutRectangle.Width;
         float linePrimaryStart = ComputePrimaryStart(
@@ -1411,7 +1411,7 @@ internal static class TextLayoutEngine
         float p0,
         float p1)
     {
-        LayoutResult layout = ctx.Layout;
+        LayoutResult layout = ctx.LayoutData;
         float rx0;
         float rx1;
         float ry0;
@@ -3230,13 +3230,18 @@ internal static class TextLayoutEngine
             i++;
         }
 
+        return FinalizePreprocessedText(in state, len);
+    }
+
+    private static PreprocessedText FinalizePreprocessedText(in PreprocessState state, int originalLen)
+    {
         int outLen = state.OutLen;
-        int[] trimmedStarts = outLen == len ? state.Starts : state.Starts[..outLen];
-        int[] trimmedEnds = outLen == len ? state.Ends : state.Ends[..outLen];
+        int[] trimmedStarts = outLen == originalLen ? state.Starts : state.Starts[..outLen];
+        int[] trimmedEnds = outLen == originalLen ? state.Ends : state.Ends[..outLen];
         bool[]? trimmedFlags = null;
         if (state.HasAnyHotkey && state.Flags is not null)
         {
-            trimmedFlags = outLen == len ? state.Flags : state.Flags[..outLen];
+            trimmedFlags = outLen == originalLen ? state.Flags : state.Flags[..outLen];
         }
 
         return new PreprocessedText(new string(state.Chars, 0, outLen), trimmedFlags, trimmedStarts, trimmedEnds, state.Remapped);
@@ -3766,27 +3771,7 @@ internal static class TextLayoutEngine
 
         float targetWidth = useEllipsis ? MathF.Max(0f, maxRawWidth - ellipsisW) : maxRawWidth;
         int fitCount = FindFittingCharCount(ctx.SkFont, s.AsSpan(), line.HotkeyFlags, 0, targetWidth, ctx.Measure);
-
-        if (ctx.Trimming is StringTrimming.Word or StringTrimming.EllipsisWord)
-        {
-            int wordFit = FindWordBoundary(s, fitCount);
-            if (wordFit > 0)
-            {
-                fitCount = wordFit;
-            }
-        }
-
-        int fittedWithTrailingSpace = fitCount;
-        while (fittedWithTrailingSpace < s.Length && IsBreakSpace(s[fittedWithTrailingSpace]))
-        {
-            fittedWithTrailingSpace++;
-        }
-
-        // Trim trailing whitespace before appending ellipsis.
-        while (fitCount > 0 && IsBreakSpace(s[fitCount - 1]) && !ctx.Measure.MeasureTrailingSpaces)
-        {
-            fitCount--;
-        }
+        fitCount = AdjustFitCountForWordAndSpaces(s, fitCount, ctx.Trimming, ctx.Measure.MeasureTrailingSpaces, out int fittedWithTrailingSpace);
 
         string trimmedText = BuildTrimmedText(s, fitCount, useEllipsis, ellipsisStr, ellipsisW, maxRawWidth);
         bool[]? trimmedFlags = BuildTrimmedHotkeyFlags(line.HotkeyFlags, fitCount, trimmedText.Length);
@@ -3802,6 +3787,36 @@ internal static class TextLayoutEngine
             SourceEnd = trimmedSourceEnd,
             IsEllipsisTrimmed = useEllipsis && trimmedText.Length > 0,
         };
+    }
+
+    private static int AdjustFitCountForWordAndSpaces(
+        string s,
+        int fitCount,
+        StringTrimming trimming,
+        bool measureTrailingSpaces,
+        out int fittedWithTrailingSpace)
+    {
+        if (trimming is StringTrimming.Word or StringTrimming.EllipsisWord)
+        {
+            int wordFit = FindWordBoundary(s, fitCount);
+            if (wordFit > 0)
+            {
+                fitCount = wordFit;
+            }
+        }
+
+        fittedWithTrailingSpace = fitCount;
+        while (fittedWithTrailingSpace < s.Length && IsBreakSpace(s[fittedWithTrailingSpace]))
+        {
+            fittedWithTrailingSpace++;
+        }
+
+        while (fitCount > 0 && IsBreakSpace(s[fitCount - 1]) && !measureTrailingSpaces)
+        {
+            fitCount--;
+        }
+
+        return fitCount;
     }
 
     private static string BuildTrimmedText(

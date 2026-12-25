@@ -2,7 +2,9 @@ using System.Buffers.Binary;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Runtime.Serialization;
 using Xunit;
 
 namespace System.Drawing.Skia.Tests.Imaging;
@@ -522,5 +524,49 @@ public sealed class MetafileTests
         Assert.Throws<ArgumentNullException>(() => Metafile.GetMetafileHeader((Stream)null!));
         Assert.Throws<ArgumentNullException>(() => new Metafile((string)null!, IntPtr.Zero));
         Assert.Throws<ArgumentNullException>(() => new Metafile((Stream)null!, IntPtr.Zero));
+    }
+
+    [Fact]
+    public void ISerializable_GetObjectDataAndConstructor_RoundTripAndValidate()
+    {
+        ConstructorInfo? ctor = typeof(Metafile).GetConstructor(
+            BindingFlags.Instance | BindingFlags.NonPublic,
+            null,
+            [typeof(SerializationInfo), typeof(StreamingContext)],
+            null);
+        Assert.NotNull(ctor);
+
+        IntPtr hdc = GetReferenceHdc(out Bitmap refBmp, out Graphics refG);
+        try
+        {
+            using var original = new Metafile(hdc, new Rectangle(0, 0, 28, 22), MetafileFrameUnit.Pixel);
+            using (Graphics g = Graphics.FromImage(original))
+            {
+                g.Clear(Color.SteelBlue);
+            }
+
+            ISerializable serializable = original;
+            Assert.Throws<ArgumentNullException>(() => serializable.GetObjectData(null!, default));
+
+#pragma warning disable SYSLIB0050 // Testing ISerializable binary compatibility contract
+            var info = new SerializationInfo(typeof(Metafile), new FormatterConverter());
+            serializable.GetObjectData(info, default);
+
+            using var restored = (Metafile)ctor.Invoke([info, default(StreamingContext)]);
+            Assert.Equal(28, restored.Width);
+            Assert.Equal(22, restored.Height);
+
+            var emptyInfo = new SerializationInfo(typeof(Metafile), new FormatterConverter());
+            emptyInfo.AddValue("Data", Array.Empty<byte>(), typeof(byte[]));
+            TargetInvocationException emptyEx = Assert.Throws<TargetInvocationException>(() => ctor.Invoke([emptyInfo, default(StreamingContext)]));
+            Assert.IsType<SerializationException>(emptyEx.InnerException);
+#pragma warning restore SYSLIB0050
+        }
+        finally
+        {
+            refG.ReleaseHdc(hdc);
+            refG.Dispose();
+            refBmp.Dispose();
+        }
     }
 }

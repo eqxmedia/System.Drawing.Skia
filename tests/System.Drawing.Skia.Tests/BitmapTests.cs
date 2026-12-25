@@ -1,7 +1,9 @@
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Drawing.Imaging.Effects;
+using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Runtime.Serialization;
 using Xunit;
 
 namespace System.Drawing.Skia.Tests;
@@ -466,5 +468,39 @@ public sealed class BitmapTests
         Assert.Throws<ObjectDisposedException>(() => bitmap.ConvertFormat(PixelFormat.Format32bppArgb));
         Assert.Throws<ObjectDisposedException>(() => bitmap.Clone(new Rectangle(0, 0, 2, 2), PixelFormat.Format32bppArgb));
         Assert.Throws<ObjectDisposedException>(() => bitmap.Clone());
+    }
+
+    [Fact]
+    public void SerializationConstructor_RoundTripsAndValidatesData()
+    {
+        ConstructorInfo? ctor = typeof(Bitmap).GetConstructor(
+            BindingFlags.Instance | BindingFlags.NonPublic,
+            null,
+            [typeof(SerializationInfo), typeof(StreamingContext)],
+            null);
+        Assert.NotNull(ctor);
+
+        using var original = new Bitmap(6, 5);
+        original.SetPixel(2, 3, Color.Crimson);
+
+#pragma warning disable SYSLIB0050 // Testing ISerializable binary compatibility contract
+        var info = new SerializationInfo(typeof(Bitmap), new FormatterConverter());
+        ((ISerializable)original).GetObjectData(info, default);
+
+        using var restored = (Bitmap)ctor.Invoke([info, default(StreamingContext)]);
+        Assert.Equal(6, restored.Width);
+        Assert.Equal(5, restored.Height);
+        Assert.Equal(Color.Crimson.ToArgb(), restored.GetPixel(2, 3).ToArgb());
+
+        var emptyInfo = new SerializationInfo(typeof(Bitmap), new FormatterConverter());
+        emptyInfo.AddValue("Data", Array.Empty<byte>(), typeof(byte[]));
+        TargetInvocationException emptyEx = Assert.Throws<TargetInvocationException>(() => ctor.Invoke([emptyInfo, default(StreamingContext)]));
+        Assert.IsType<SerializationException>(emptyEx.InnerException);
+
+        var corruptInfo = new SerializationInfo(typeof(Bitmap), new FormatterConverter());
+        corruptInfo.AddValue("Data", new byte[] { 1, 2, 3, 4 }, typeof(byte[]));
+        TargetInvocationException corruptEx = Assert.Throws<TargetInvocationException>(() => ctor.Invoke([corruptInfo, default(StreamingContext)]));
+        Assert.IsType<SerializationException>(corruptEx.InnerException);
+#pragma warning restore SYSLIB0050
     }
 }

@@ -175,6 +175,7 @@ jobs:
             /d:sonar.token="${SONAR_TOKEN}" \
             /d:sonar.host.url="https://sonarcloud.io" \
             /d:sonar.scanner.skipJreProvisioning=true \
+            /d:sonar.coverage.exclusions="scripts/**,tools/**,src/samples/**,tests/**" \
             /d:sonar.cs.opencover.reportsPaths="**/coverage.opencover.xml" \
             /d:sonar.cs.vstest.reportsPaths="**/*.trx"
           dotnet build src/System.Drawing.Skia/System.Drawing.Skia.csproj -c Release -f net10.0 -p:DotNetTargetFramework=net10.0 --no-incremental

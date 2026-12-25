@@ -447,6 +447,13 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
     /// <summary>Returns the line spacing, in pixels, of this font.</summary>
     public float GetHeight() => GetHeight(SystemDisplayDpi.DpiY);
 
+    /// <summary>Returns the line spacing, in pixels, of this font in the context of the specified <see cref="Graphics"/>.</summary>
+    public float GetHeight(Graphics graphics)
+    {
+        ArgumentNullException.ThrowIfNull(graphics);
+        return GetHeight(graphics.DpiY);
+    }
+
     /// <summary>Returns the line spacing, in pixels, of this font at the specified DPI.</summary>
     public float GetHeight(float dpi)
     {
@@ -503,13 +510,6 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
         return dm.EmHeight > 0 && dm.LineSpacing > 0
             ? (float)dm.LineSpacing / dm.EmHeight
             : 0f;
-    }
-
-    /// <summary>Returns the line spacing, in pixels, of this font in the context of the specified <see cref="Graphics"/>.</summary>
-    public float GetHeight(Graphics graphics)
-    {
-        ArgumentNullException.ThrowIfNull(graphics);
-        return GetHeight(graphics.DpiY);
     }
 
     internal SKFont GetSKFont() => GetSKFont(SkiaExtensions.DefaultDpi);

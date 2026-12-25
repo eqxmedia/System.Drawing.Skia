@@ -419,6 +419,100 @@ public sealed class TextLayoutEngineTests
         Assert.Empty(ptsEmpty);
     }
 
+    [Fact]
+    public void Layout_PreprocessTextFormatControlsHotkeysAndDigitSubstitution_AppliesExpectedTransformations()
+    {
+        using var font = new Font(DefaultFamily, 12f);
+
+        // DisplayFormatControl keeps vs strips Unicode BiDi/format-control characters.
+        const string withControls = "A\u200EB\u061CC\u200FD";
+        using var stripSf = new StringFormat();
+        using var showControlsSf = new StringFormat(StringFormatFlags.DisplayFormatControl);
+
+        TextLayoutEngine.LayoutResult stripped = TextLayoutEngine.Layout(withControls, font, SizeF.Empty, stripSf);
+        TextLayoutEngine.LayoutResult shown = TextLayoutEngine.Layout(withControls, font, SizeF.Empty, showControlsSf);
+
+        Assert.Equal("ABCD", stripped.Lines[0].Text);
+        Assert.Equal("A\u2192B\u2190C\u2190D", shown.Lines[0].Text);
+
+        // HotkeyPrefix Show/Hide with escaped && and trailing &.
+        using var showHotkeySf = new StringFormat { HotkeyPrefix = HotkeyPrefix.Show };
+        using var hideHotkeySf = new StringFormat { HotkeyPrefix = HotkeyPrefix.Hide };
+
+        TextLayoutEngine.LayoutResult shownHotkey = TextLayoutEngine.Layout("Save && &Exit&", font, SizeF.Empty, showHotkeySf);
+        TextLayoutEngine.LayoutResult hiddenHotkey = TextLayoutEngine.Layout("Save && &Exit&", font, SizeF.Empty, hideHotkeySf);
+
+        Assert.Equal("Save & Exit", shownHotkey.Lines[0].Text);
+        Assert.NotNull(shownHotkey.Lines[0].HotkeyFlags);
+        Assert.Contains(true, shownHotkey.Lines[0].HotkeyFlags!);
+        Assert.Equal("Save & Exit", hiddenHotkey.Lines[0].Text);
+        Assert.Null(hiddenHotkey.Lines[0].HotkeyFlags);
+
+        // National Arabic-Indic digit substitution (0x0401 = ar-SA).
+        using var digitSf = new StringFormat();
+        digitSf.SetDigitSubstitution(0x0401, StringDigitSubstitute.National);
+        TextLayoutEngine.LayoutResult substituted = TextLayoutEngine.Layout("Order 12345", font, SizeF.Empty, digitSf);
+        Assert.Contains('\u0661', substituted.Lines[0].Text);
+        Assert.Contains('\u0665', substituted.Lines[0].Text);
+    }
+
+    [Theory]
+    [InlineData(StringTrimming.Character)]
+    [InlineData(StringTrimming.Word)]
+    [InlineData(StringTrimming.EllipsisCharacter)]
+    [InlineData(StringTrimming.EllipsisWord)]
+    [InlineData(StringTrimming.EllipsisPath)]
+    public void Layout_AllTrimmingModesWithTightBoundsAndTrailingSpaces_TrimsPredictably(StringTrimming trimming)
+    {
+        using var font = new Font(DefaultFamily, 12f);
+        const string text = @"C:\Projects\SystemDrawingSkia\src\Internals\TextLayoutEngine.cs   ";
+
+        using var sf = new StringFormat(StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces)
+        {
+            Trimming = trimming,
+        };
+
+        TextLayoutEngine.LayoutResult res = TextLayoutEngine.Layout(text, font, new SizeF(110f, 30f), sf);
+
+        Assert.Single(res.Lines);
+        Assert.True(res.Lines[0].Text.Length < text.Length);
+        if (trimming is StringTrimming.EllipsisCharacter or StringTrimming.EllipsisWord or StringTrimming.EllipsisPath)
+        {
+            Assert.True(res.Lines[0].IsEllipsisTrimmed);
+            Assert.True(res.Lines[0].Text.Contains("...", StringComparison.Ordinal) || res.Lines[0].Text.Contains('\u2026'));
+        }
+    }
+
+    [Fact]
+    public void MeasureCharacterRanges_MultiLineClippedAndOutOfBoundsRanges_ReturnsExpectedRegionCount()
+    {
+        using var bmp = new Bitmap(220, 120);
+        using Graphics g = Graphics.FromImage(bmp);
+        using var font = new Font(DefaultFamily, 12f);
+
+        const string text = "First line of text\nSecond line of text\nThird line of text";
+        using var sf = new StringFormat(StringFormatFlags.LineLimit)
+        {
+            Alignment = StringAlignment.Center,
+            LineAlignment = StringAlignment.Far,
+        };
+        sf.SetMeasurableCharacterRanges([
+            new CharacterRange(0, 10),
+            new CharacterRange(19, 11),
+            new CharacterRange(0, 0),
+            new CharacterRange(500, 5),
+        ]);
+
+        Region[] regions = g.MeasureCharacterRanges(text, font, new RectangleF(10f, 10f, 180f, 80f), sf);
+        Assert.Equal(4, regions.Length);
+        Assert.True(regions[0].GetBounds(g).Width > 0f);
+        Assert.True(regions[1].GetBounds(g).Width > 0f);
+        foreach (Region r in regions)
+        {
+            r.Dispose();
+        }
+    }
+
     private static int CountNonColorPixels(Bitmap bmp, Color baseline)
     {
         int targetArgb = baseline.ToArgb();

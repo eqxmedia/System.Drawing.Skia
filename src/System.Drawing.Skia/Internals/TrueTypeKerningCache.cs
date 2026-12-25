@@ -56,12 +56,16 @@ internal static class TrueTypeKerningCache
     {
         int unitsPerEm = typeface.UnitsPerEm > 0 ? typeface.UnitsPerEm : 2048;
         byte[]? data = TryReadKernTableData(typeface);
-        if (data is null || !TryReadKernHeader(data, out ushort version, out int nTables, out int offset))
+        return data is null ? KerningMap.Empty : ParseKernTableData(data, unitsPerEm);
+    }
+
+    internal static KerningMap ParseKernTableData(ReadOnlySpan<byte> span, int unitsPerEm)
+    {
+        if (span.Length < 4 || !TryReadKernHeader(span, out ushort version, out int nTables, out int offset))
         {
             return KerningMap.Empty;
         }
 
-        ReadOnlySpan<byte> span = data;
         Dictionary<uint, short>? pairs = null;
 
         for (int t = 0; t < nTables; t++)
