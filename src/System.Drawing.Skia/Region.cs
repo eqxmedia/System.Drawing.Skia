@@ -58,7 +58,7 @@ public sealed class Region : MarshalByRefObject, IDisposable
     public Region(RegionData rgnData)
     {
         ArgumentNullException.ThrowIfNull(rgnData);
-        if (rgnData.Data is { Length: >= 9 })
+        if (rgnData.Data is { Length: >= 5 })
         {
             using var ms = new MemoryStream(rgnData.Data);
             using var br = new BinaryReader(ms);
@@ -66,7 +66,7 @@ public sealed class Region : MarshalByRefObject, IDisposable
             if (magic == PathRegionDataHeaderMagic)
             {
                 _isInfinite = br.ReadBoolean();
-                if (!_isInfinite)
+                if (!_isInfinite && ms.Length - ms.Position >= 8)
                 {
                     var fillType = (SKPathFillType)br.ReadInt32();
                     int verbCount = br.ReadInt32();

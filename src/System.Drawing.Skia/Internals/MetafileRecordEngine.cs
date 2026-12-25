@@ -94,13 +94,19 @@ internal static class MetafileRecordEngine
         }
 
         // If a raster image stream was passed to Metafile, wrap it cleanly into a 1-image EMF record set.
-        SKBitmap? decoded = SKBitmap.Decode(bytes);
-        if (decoded is not null)
+        using (var skData = SKData.CreateCopy(bytes))
+        using (var codec = SKCodec.Create(skData))
         {
-            using var emfStream = new MemoryStream();
-            WriteBitmapAsEmf(emfStream, decoded, SkiaExtensions.DefaultDpi, SkiaExtensions.DefaultDpi, null, null);
-            decoded.Dispose();
-            return LoadFromBytes(emfStream.ToArray());
+            if (codec is not null)
+            {
+                using SKBitmap? decoded = SKBitmap.Decode(codec);
+                if (decoded is not null)
+                {
+                    using var emfStream = new MemoryStream();
+                    WriteBitmapAsEmf(emfStream, decoded, SkiaExtensions.DefaultDpi, SkiaExtensions.DefaultDpi, null, null);
+                    return LoadFromBytes(emfStream.ToArray());
+                }
+            }
         }
 
         var emptyBounds = new Rectangle(0, 0, 1, 1);

@@ -71,6 +71,9 @@ jobs:
       - name: Build System.Drawing.Skia
         run: dotnet build src/System.Drawing.Skia/System.Drawing.Skia.csproj -c Release -p:DotNetTargetFramework=${{ matrix.tfm }} -warnaserror
 
+      - name: Run unit tests
+        run: dotnet test tests/System.Drawing.Skia.Tests/System.Drawing.Skia.Tests.csproj -c Release -p:DotNetTargetFramework=${{ matrix.tfm }}
+
       - name: Verify ScottPlot redirection sample (Windows)
         if: matrix.verify-samples == true
         shell: pwsh
@@ -136,7 +139,7 @@ jobs:
         if: steps.check-token.outputs.configured == 'true' && steps.cache-sonar-scanner.outputs.cache-hit != 'true'
         run: dotnet tool install --global dotnet-sonarscanner
 
-      - name: Build and analyze with SonarQube Cloud
+      - name: Build, test, and analyze with SonarQube Cloud
         if: steps.check-token.outputs.configured == 'true'
         shell: bash
         env:
@@ -150,6 +153,17 @@ jobs:
             /o:"eqxmedianl" \
             /d:sonar.token="${SONAR_TOKEN}" \
             /d:sonar.host.url="https://sonarcloud.io" \
-            /d:sonar.scanner.skipJreProvisioning=true
+            /d:sonar.scanner.skipJreProvisioning=true \
+            /d:sonar.cs.opencover.reportsPaths="**/coverage.opencover.xml" \
+            /d:sonar.cs.vstest.reportsPaths="**/*.trx"
           dotnet build src/System.Drawing.Skia/System.Drawing.Skia.csproj -c Release -f net10.0 -p:DotNetTargetFramework=net10.0 --no-incremental
+          dotnet build tests/System.Drawing.Skia.Tests/System.Drawing.Skia.Tests.csproj -c Release -p:DotNetTargetFramework=net10.0 --no-incremental
+          dotnet test tests/System.Drawing.Skia.Tests/System.Drawing.Skia.Tests.csproj \
+            -c Release \
+            -p:DotNetTargetFramework=net10.0 \
+            --no-build \
+            --logger "trx;LogFileName=test-results.trx" \
+            --results-directory ./TestResults \
+            --collect:"XPlat Code Coverage" \
+            -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
           dotnet sonarscanner end /d:sonar.token="${SONAR_TOKEN}"

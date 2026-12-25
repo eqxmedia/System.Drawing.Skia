@@ -90,20 +90,7 @@ internal static class MultiFrameImageCodec
         using var codec = SKCodec.Create(skData);
         if (codec is null)
         {
-            SKBitmap? fallback = SKBitmap.Decode(bytes);
-            if (fallback is null)
-            {
-                return null;
-            }
-
-            return new DecodedImageResult
-            {
-                PrimaryBitmap = fallback,
-                FrameDimensionGuid = FrameDimension.Time.Guid,
-                RawFormat = ImageFormat.Png,
-                DpiX = resolvedDpiX,
-                DpiY = resolvedDpiY,
-            };
+            return null;
         }
 
         ImageFormat rawFormat = MapEncodedFormat(codec.EncodedFormat);
