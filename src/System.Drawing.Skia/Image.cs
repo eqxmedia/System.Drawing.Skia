@@ -26,6 +26,7 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
     }
 
     private SKImage? _cachedImage;
+    private Dictionary<int, PropertyItem>? _propertyItems;
 
     internal SKBitmap? NativeBitmap { get; set; }
     internal SKPicture? NativePicture { get; set; }
@@ -87,10 +88,10 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
     public ImageFormat RawFormat => ImageFormat.MemoryBmp;
 
     /// <summary>Gets IDs of the property items stored in this <see cref="Image"/>.</summary>
-    public int[] PropertyIdList => [];
+    public int[] PropertyIdList => _propertyItems is null ? [] : [.. _propertyItems.Keys];
 
     /// <summary>Gets all the property items (pieces of metadata) stored in this <see cref="Image"/>.</summary>
-    public PropertyItem[] PropertyItems => [];
+    public PropertyItem[] PropertyItems => _propertyItems is null ? [] : [.. _propertyItems.Values];
 
     /// <summary>Gets or sets the color palette used for this <see cref="Image"/>.</summary>
     public ColorPalette Palette { get; set; } = new([]);
@@ -128,17 +129,189 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
     /// <summary>Saves this image to the specified stream in the specified format.</summary>
     public void Save(Stream stream, ImageFormat format)
     {
+        SaveCore(stream, ToSKEncodedImageFormat(format), DefaultEncodeQuality);
+    }
+
+    /// <summary>Saves this <see cref="Image"/> to the specified file, with the specified encoder and image-encoder parameters.</summary>
+    public void Save(string filename, ImageCodecInfo encoder, EncoderParameters? encoderParams)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(filename);
+        ArgumentNullException.ThrowIfNull(encoder);
+        using FileStream fs = File.Create(filename);
+        Save(fs, encoder, encoderParams);
+    }
+
+    /// <summary>Saves this image to the specified stream, with the specified encoder and image-encoder parameters.</summary>
+    public void Save(Stream stream, ImageCodecInfo encoder, EncoderParameters? encoderParams)
+    {
         ArgumentNullException.ThrowIfNull(stream);
-        ArgumentNullException.ThrowIfNull(format);
+        ArgumentNullException.ThrowIfNull(encoder);
+        int quality = ExtractQuality(encoderParams);
+        SaveCore(stream, ToSKEncodedImageFormat(encoder), quality);
+    }
+
+    /// <summary>Adds a frame to the file or stream specified in a previous call to the <see cref="Save(string, ImageCodecInfo, EncoderParameters?)"/> method.</summary>
+    public void SaveAdd(EncoderParameters? encoderParams)
+    {
+    }
+
+    /// <summary>Adds a frame to the file or stream specified in a previous call to the <see cref="Save(string, ImageCodecInfo, EncoderParameters?)"/> method.</summary>
+    public void SaveAdd(Image image, EncoderParameters? encoderParams)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+    }
+
+    /// <summary>Creates a <see cref="Bitmap"/> from a handle to a GDI bitmap.</summary>
+    public static Bitmap FromHbitmap(IntPtr hbitmap) => FromHbitmap(hbitmap, IntPtr.Zero);
+
+    /// <summary>Creates a <see cref="Bitmap"/> from a handle to a GDI bitmap and a handle to a GDI palette.</summary>
+    public static Bitmap FromHbitmap(IntPtr hbitmap, IntPtr hpalette)
+        => GdiHandleInterop.BitmapFromHbitmap(hbitmap, hpalette);
+
+    /// <summary>Gets the bounds of the image in the specified unit.</summary>
+    public RectangleF GetBounds(ref GraphicsUnit pageUnit)
+    {
+        pageUnit = GraphicsUnit.Pixel;
+        return new RectangleF(0f, 0f, Width, Height);
+    }
+
+    /// <summary>Returns information about the parameters supported by the specified image encoder.</summary>
+    public EncoderParameters GetEncoderParameterList(Guid encoder) => new(0);
+
+    /// <summary>Returns the number of frames of the specified dimension.</summary>
+    public int GetFrameCount(FrameDimension dimension)
+    {
+        ArgumentNullException.ThrowIfNull(dimension);
+        return 1;
+    }
+
+    /// <summary>Selects the frame specified by the dimension and index.</summary>
+    public int SelectActiveFrame(FrameDimension dimension, int frameIndex)
+    {
+        ArgumentNullException.ThrowIfNull(dimension);
+        if (frameIndex != 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(frameIndex));
+        }
+
+        return 0;
+    }
+
+    /// <summary>Gets the specified property item from this <see cref="Image"/>.</summary>
+    public PropertyItem GetPropertyItem(int propid)
+    {
+        if (_propertyItems is not null && _propertyItems.TryGetValue(propid, out PropertyItem? item))
+        {
+            return item;
+        }
+
+        throw new ArgumentException($"Property item {propid} was not found.", nameof(propid));
+    }
+
+    /// <summary>Stores a property item (piece of metadata) in this <see cref="Image"/>.</summary>
+    public void SetPropertyItem(PropertyItem propitem)
+    {
+        ArgumentNullException.ThrowIfNull(propitem);
+        _propertyItems ??= new Dictionary<int, PropertyItem>();
+        _propertyItems[propitem.Id] = propitem;
+    }
+
+    /// <summary>Removes the specified property item from this <see cref="Image"/>.</summary>
+    public void RemovePropertyItem(int propid)
+    {
+        if (_propertyItems is null || !_propertyItems.Remove(propid))
+        {
+            throw new ArgumentException($"Property item {propid} was not found.", nameof(propid));
+        }
+    }
+
+    internal static SKData EncodeFastPng(SKBitmap bitmap)
+    {
+        using SKPixmap? pixmap = bitmap.PeekPixels();
+        if (pixmap is not null)
+        {
+            SKData? fast = pixmap.Encode(new SKPngEncoderOptions(SKPngEncoderFilterFlags.Sub, zLibLevel: 1));
+            if (fast is not null)
+            {
+                return fast;
+            }
+        }
+
+        return bitmap.Encode(SKEncodedImageFormat.Png, DefaultEncodeQuality);
+    }
+
+    private void SaveCore(Stream stream, SKEncodedImageFormat skFormat, int quality)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
         if (NativeBitmap is null)
         {
             throw new InvalidOperationException("No image data available.");
         }
 
-        SKEncodedImageFormat skFormat = ToSKEncodedImageFormat(format);
-        using SKData data = NativeBitmap.Encode(skFormat, DefaultEncodeQuality)
-            ?? NativeBitmap.Encode(SKEncodedImageFormat.Png, DefaultEncodeQuality);
+        if (skFormat == SKEncodedImageFormat.Png)
+        {
+            using SKData pngData = EncodeFastPng(NativeBitmap);
+            pngData.SaveTo(stream);
+            return;
+        }
+
+        int clampedQuality = Math.Clamp(quality, 1, 100);
+        using SKData data = NativeBitmap.Encode(skFormat, clampedQuality)
+            ?? EncodeFastPng(NativeBitmap);
         data.SaveTo(stream);
+    }
+
+    private static int ExtractQuality(EncoderParameters? encoderParams)
+    {
+        if (encoderParams?.Param is null)
+        {
+            return DefaultEncodeQuality;
+        }
+
+        foreach (EncoderParameter? p in encoderParams.Param)
+        {
+            if (p is not null && p.Encoder.Guid == Encoder.Quality.Guid && p.TryGetIntValue() is int q)
+            {
+                return Math.Clamp(q, 1, 100);
+            }
+        }
+
+        return DefaultEncodeQuality;
+    }
+
+    private static SKEncodedImageFormat ToSKEncodedImageFormat(ImageCodecInfo encoder)
+    {
+        if (encoder.FormatID == ImageFormat.Jpeg.Guid ||
+            string.Equals(encoder.MimeType, "image/jpeg", StringComparison.OrdinalIgnoreCase))
+        {
+            return SKEncodedImageFormat.Jpeg;
+        }
+
+        if (encoder.FormatID == ImageFormat.Gif.Guid ||
+            string.Equals(encoder.MimeType, "image/gif", StringComparison.OrdinalIgnoreCase))
+        {
+            return SKEncodedImageFormat.Gif;
+        }
+
+        if (encoder.FormatID == ImageFormat.Bmp.Guid ||
+            string.Equals(encoder.MimeType, "image/bmp", StringComparison.OrdinalIgnoreCase))
+        {
+            return SKEncodedImageFormat.Bmp;
+        }
+
+        if (encoder.FormatID == ImageFormat.Webp.Guid ||
+            string.Equals(encoder.MimeType, "image/webp", StringComparison.OrdinalIgnoreCase))
+        {
+            return SKEncodedImageFormat.Webp;
+        }
+
+        if (encoder.FormatID == ImageFormat.Icon.Guid ||
+            string.Equals(encoder.MimeType, "image/x-icon", StringComparison.OrdinalIgnoreCase))
+        {
+            return SKEncodedImageFormat.Ico;
+        }
+
+        return SKEncodedImageFormat.Png;
     }
 
     /// <summary>Returns a thumbnail for this <see cref="Image"/>.</summary>

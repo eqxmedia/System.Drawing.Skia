@@ -12,7 +12,6 @@ namespace System.Drawing;
 public sealed class Icon : MarshalByRefObject, ICloneable, IDisposable, ISerializable
 {
     private const int DefaultIconSize = 32;
-    private const int PngQuality = 100;
 
     private readonly SKBitmap _bitmap;
     private bool _disposed;
@@ -176,10 +175,12 @@ public sealed class Icon : MarshalByRefObject, ICloneable, IDisposable, ISeriali
     public void Save(Stream outputStream)
     {
         ArgumentNullException.ThrowIfNull(outputStream);
-        using var image = SKImage.FromBitmap(_bitmap);
-        using SKData data = image.Encode(SKEncodedImageFormat.Png, PngQuality);
+        using SKData data = Image.EncodeFastPng(_bitmap);
         data.SaveTo(outputStream);
     }
+
+    /// <summary>Allows an object to try to free resources and perform other cleanup operations before it is reclaimed by garbage collection.</summary>
+    ~Icon() => Dispose();
 
     /// <summary>Converts this <see cref="Icon"/> to a GDI+ <see cref="Bitmap"/>.</summary>
     public Bitmap ToBitmap() => new(_bitmap.Copy());

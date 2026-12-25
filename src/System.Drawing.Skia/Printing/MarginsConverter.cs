@@ -36,7 +36,7 @@ public class MarginsConverter : ExpandableObjectConverter
             string[] tokens = trimmed.Split(sep);
             if (tokens.Length == 4)
             {
-                TypeConverter intConverter = TypeDescriptor.GetConverter(typeof(int));
+                TypeConverter intConverter = new Int32Converter();
                 int left = (int)intConverter.ConvertFromString(context, culture, tokens[0])!;
                 int right = (int)intConverter.ConvertFromString(context, culture, tokens[1])!;
                 int top = (int)intConverter.ConvertFromString(context, culture, tokens[2])!;
@@ -59,7 +59,7 @@ public class MarginsConverter : ExpandableObjectConverter
             {
                 culture ??= CultureInfo.CurrentCulture;
                 string sep = culture.TextInfo.ListSeparator + " ";
-                TypeConverter intConverter = TypeDescriptor.GetConverter(typeof(int));
+                TypeConverter intConverter = new Int32Converter();
                 return string.Join(
                     sep,
                     intConverter.ConvertToString(context, culture, margins.Left),

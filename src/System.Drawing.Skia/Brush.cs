@@ -14,6 +14,9 @@ public abstract class Brush : MarshalByRefObject, ICloneable, IDisposable
 
     internal abstract SKPaint CreateSKPaint();
 
+    /// <summary>Allows an object to try to free resources and perform other cleanup operations before it is reclaimed by garbage collection.</summary>
+    ~Brush() => Dispose(false);
+
     /// <summary>Releases all resources used by this <see cref="Brush"/> object.</summary>
     public void Dispose()
     {
@@ -25,6 +28,11 @@ public abstract class Brush : MarshalByRefObject, ICloneable, IDisposable
     protected virtual void Dispose(bool disposing)
     {
         _disposed = true;
+    }
+
+    /// <summary>In a derived class, sets a reference to a GDI+ brush object.</summary>
+    protected internal void SetNativeBrush(IntPtr brush)
+    {
     }
 
     internal bool IsDisposed => _disposed;

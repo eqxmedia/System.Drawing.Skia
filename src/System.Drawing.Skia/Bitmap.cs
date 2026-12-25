@@ -219,6 +219,30 @@ public sealed class Bitmap : Image
         }
     }
 
+    /// <summary>Creates a <see cref="Bitmap"/> from a Windows handle to an icon.</summary>
+    public static Bitmap FromHicon(IntPtr hicon) => GdiHandleInterop.BitmapFromHicon(hicon);
+
+    /// <summary>Creates a <see cref="Bitmap"/> from the specified Windows resource.</summary>
+    public static Bitmap FromResource(IntPtr hinstance, string bitmapName)
+        => GdiHandleInterop.BitmapFromResource(hinstance, bitmapName);
+
+    /// <summary>Creates a GDI bitmap object from this <see cref="Bitmap"/>.</summary>
+    public IntPtr GetHbitmap() => GetHbitmap(Color.LightGray);
+
+    /// <summary>Creates a GDI bitmap object from this <see cref="Bitmap"/>.</summary>
+    public IntPtr GetHbitmap(Color background)
+    {
+        SKBitmap bmp = NativeBitmap ?? throw new ObjectDisposedException(nameof(Bitmap));
+        return GdiHandleInterop.CreateHbitmap(bmp, background);
+    }
+
+    /// <summary>Returns the handle to an icon.</summary>
+    public IntPtr GetHicon()
+    {
+        SKBitmap bmp = NativeBitmap ?? throw new ObjectDisposedException(nameof(Bitmap));
+        return GdiHandleInterop.CreateHicon(bmp);
+    }
+
     /// <summary>Locks a <see cref="Bitmap"/> into system memory.</summary>
     public BitmapData LockBits(Rectangle rect, ImageLockMode flags, PixelFormat format)
         => LockBits(rect, flags, format, new BitmapData());
@@ -251,6 +275,91 @@ public sealed class Bitmap : Image
         ArgumentNullException.ThrowIfNull(effect);
         InvalidateCachedImage();
         effect.ApplyTo(bmp, area);
+    }
+
+    /// <summary>Converts this <see cref="Bitmap"/> to the specified <see cref="PixelFormat"/>.</summary>
+    public void ConvertFormat(PixelFormat format)
+        => ConvertFormat(format, default, default, null, 0f);
+
+    /// <summary>Converts this <see cref="Bitmap"/> to the specified <see cref="PixelFormat"/> using the specified dithering and palette options.</summary>
+    public void ConvertFormat(
+        PixelFormat format,
+        DitherType ditherType,
+        PaletteType paletteType,
+        ColorPalette? palette,
+        float alphaThresholdPercent)
+    {
+        SKBitmap bmp = NativeBitmap ?? throw new ObjectDisposedException(nameof(Bitmap));
+        InvalidateCachedImage();
+
+        SKColorType targetColorType = format switch
+        {
+            PixelFormat.Format16bppRgb565 => SKColorType.Rgb565,
+            PixelFormat.Format32bppRgb => SKColorType.Bgra8888,
+            PixelFormat.Format32bppPArgb => SKColorType.Bgra8888,
+            PixelFormat.Format32bppArgb => SKColorType.Bgra8888,
+            _ => bmp.ColorType,
+        };
+
+        SKAlphaType targetAlphaType = format switch
+        {
+            PixelFormat.Format24bppRgb or PixelFormat.Format32bppRgb or PixelFormat.Format16bppRgb555 or PixelFormat.Format16bppRgb565 => SKAlphaType.Opaque,
+            PixelFormat.Format32bppPArgb => SKAlphaType.Premul,
+            _ => SKAlphaType.Unpremul,
+        };
+
+        var converted = new SKBitmap(bmp.Width, bmp.Height, targetColorType, targetAlphaType);
+        using (var canvas = new SKCanvas(converted))
+        {
+            canvas.DrawBitmap(bmp, 0, 0);
+        }
+
+        if (palette is not null && palette.Entries.Length > 0)
+        {
+            Palette = palette;
+            QuantizeToPalette(converted, palette.Entries, alphaThresholdPercent);
+        }
+
+        NativeBitmap = converted;
+        bmp.Dispose();
+    }
+
+    private static void QuantizeToPalette(SKBitmap bmp, Color[] entries, float alphaThresholdPercent)
+    {
+        byte alphaThreshold = (byte)Math.Clamp((int)MathF.Round(alphaThresholdPercent * 2.55f), 0, 255);
+        int width = bmp.Width;
+        int height = bmp.Height;
+
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                SKColor src = bmp.GetPixel(x, y);
+                if (src.Alpha < alphaThreshold)
+                {
+                    bmp.SetPixel(x, y, SKColors.Transparent);
+                    continue;
+                }
+
+                Color best = entries[0];
+                int bestDist = int.MaxValue;
+                for (int i = 0; i < entries.Length; i++)
+                {
+                    Color c = entries[i];
+                    int dr = src.Red - c.R;
+                    int dg = src.Green - c.G;
+                    int db = src.Blue - c.B;
+                    int dist = (dr * dr) + (dg * dg) + (db * db);
+                    if (dist < bestDist)
+                    {
+                        bestDist = dist;
+                        best = c;
+                    }
+                }
+
+                bmp.SetPixel(x, y, best.ToSKColor());
+            }
+        }
     }
 
     /// <summary>Creates a copy of the section of this <see cref="Bitmap"/> defined with a specified <see cref="PixelFormat"/> enumeration.</summary>
