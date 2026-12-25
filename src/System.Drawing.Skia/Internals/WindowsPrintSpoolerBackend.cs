@@ -50,9 +50,9 @@ internal sealed unsafe class WindowsPrintSpoolerBackend : IPrintSpoolerBackend
     {
         const uint PrinterEnumLocal = 0x0000_0002;
         const uint PrinterEnumConnections = 0x0000_0004;
-        const uint flags = PrinterEnumLocal | PrinterEnumConnections;
+        const uint Flags = PrinterEnumLocal | PrinterEnumConnections;
 
-        EnumPrintersW(flags, 0, 4, 0, 0, out uint bytesNeeded, out _);
+        EnumPrintersW(Flags, 0, 4, 0, 0, out uint bytesNeeded, out _);
         if (bytesNeeded == 0)
         {
             return [];
@@ -61,7 +61,7 @@ internal sealed unsafe class WindowsPrintSpoolerBackend : IPrintSpoolerBackend
         nint buffer = Marshal.AllocHGlobal((int)bytesNeeded);
         try
         {
-            if (!EnumPrintersW(flags, 0, 4, buffer, bytesNeeded, out _, out uint count) || count == 0)
+            if (!EnumPrintersW(Flags, 0, 4, buffer, bytesNeeded, out _, out uint count) || count == 0)
             {
                 return [];
             }

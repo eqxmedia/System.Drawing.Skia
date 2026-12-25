@@ -201,7 +201,7 @@ internal static unsafe class DevModeInterop
     {
         ArgumentNullException.ThrowIfNull(printer);
 
-        const string driver = "WINSPOOL";
+        const string Driver = "WINSPOOL";
         string device = printer.PrinterName ?? string.Empty;
         string output = printer.PrintToFile
             ? (!string.IsNullOrEmpty(printer.PrintFileName) ? printer.PrintFileName : "FILE:")
@@ -209,7 +209,7 @@ internal static unsafe class DevModeInterop
 
         int headerChars = 4;
         int driverOffset = headerChars;
-        int deviceOffset = driverOffset + driver.Length + 1;
+        int deviceOffset = driverOffset + Driver.Length + 1;
         int outputOffset = deviceOffset + device.Length + 1;
         int totalChars = outputOffset + output.Length + 1;
         int totalBytes = totalChars * sizeof(char);
@@ -221,7 +221,7 @@ internal static unsafe class DevModeInterop
         BinaryPrimitives.WriteUInt16LittleEndian(span.Slice(4, 2), (ushort)outputOffset);
         BinaryPrimitives.WriteUInt16LittleEndian(span.Slice(6, 2), printer.IsDefaultPrinter ? DnDefaultPrn : (ushort)0);
 
-        WriteNullTerminatedUtf16(span[(driverOffset * 2)..], driver);
+        WriteNullTerminatedUtf16(span[(driverOffset * 2)..], Driver);
         WriteNullTerminatedUtf16(span[(deviceOffset * 2)..], device);
         WriteNullTerminatedUtf16(span[(outputOffset * 2)..], output);
 
