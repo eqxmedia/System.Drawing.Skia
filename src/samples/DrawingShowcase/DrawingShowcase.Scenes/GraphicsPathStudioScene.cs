@@ -31,7 +31,8 @@ internal sealed class GraphicsPathStudioScene : IShowcaseScene
 
     public string? Render(Graphics g, int width, int height, SceneParameters p)
     {
-        SceneHelpers.DrawSubtleGrid(g, width, height);
+        bool dark = p.DarkTheme;
+        SceneHelpers.DrawSubtleGrid(g, width, height, dark);
         int pad = 14;
         float cw = (width - pad * 3) / 2f;
         float ch = (height - pad * 3) / 2f;
@@ -39,21 +40,21 @@ internal sealed class GraphicsPathStudioScene : IShowcaseScene
 
         // 1. Alternate vs Winding star
         var c1 = new RectangleF(pad, pad, cw, ch);
-        SceneHelpers.DrawCard(g, c1, $"Pentagram ({fm})", Color.FromArgb(255, 79, 70, 229));
+        SceneHelpers.DrawCard(g, c1, $"Pentagram ({fm})", Color.FromArgb(255, 99, 102, 241), dark);
         using (var starPath = CreateStarPath(c1.X + cw * 0.5f, c1.Y + ch * 0.56f, MathF.Min(cw, ch) * 0.34f, fm))
         {
-            using var b = new SolidBrush(Color.FromArgb(210, 79, 70, 229));
-            using var pen = new Pen(Color.FromArgb(255, 49, 46, 129), 2f);
+            using var b = new SolidBrush(Color.FromArgb(210, 99, 102, 241));
+            using var pen = new Pen(dark ? Color.FromArgb(255, 165, 180, 252) : Color.FromArgb(255, 49, 46, 129), 2f);
             g.FillPath(b, starPath);
             g.DrawPath(pen, starPath);
             var bounds = starPath.GetBounds();
-            using var bp = new Pen(Color.FromArgb(140, 239, 68, 68), 1f) { DashStyle = DashStyle.Dot };
+            using var bp = new Pen(Color.FromArgb(160, 248, 113, 113), 1f) { DashStyle = DashStyle.Dot };
             g.DrawRectangle(bp, bounds.X, bounds.Y, bounds.Width, bounds.Height);
         }
 
         // 2. Multi-figure GraphicsPath + Iterator
         var c2 = new RectangleF(pad * 2 + cw, pad, cw, ch);
-        SceneHelpers.DrawCard(g, c2, "Compound Path + Iterator", Color.FromArgb(255, 16, 185, 129));
+        SceneHelpers.DrawCard(g, c2, "Compound Path + Iterator", Color.FromArgb(255, 16, 185, 129), dark);
         int subpaths;
         using (var compound = new GraphicsPath(fm))
         {
@@ -63,20 +64,20 @@ internal sealed class GraphicsPathStudioScene : IShowcaseScene
             compound.AddEllipse(cx - rOuter * 0.55f, cy - rOuter * 0.55f, rOuter * 1.1f, rOuter * 1.1f);
             compound.AddRectangle(new RectangleF(cx - rOuter * 0.9f, cy - 12, rOuter * 1.8f, 24));
             using var b = new SolidBrush(Color.FromArgb(200, 16, 185, 129));
-            using var pen = new Pen(Color.FromArgb(255, 6, 95, 70), 1.5f);
+            using var pen = new Pen(dark ? Color.FromArgb(255, 110, 231, 183) : Color.FromArgb(255, 6, 95, 70), 1.5f);
             g.FillPath(b, compound);
             g.DrawPath(pen, compound);
 
             using var iter = new GraphicsPathIterator(compound);
             subpaths = iter.SubpathCount;
             using var f = new Font("Arial", 7.5f);
-            using var tb = new SolidBrush(Color.FromArgb(255, 71, 85, 105));
+            using var tb = new SolidBrush(SceneHelpers.TextSecondary(dark));
             g.DrawString($"Subpaths: {subpaths}, Points: {compound.PointCount}", f, tb, c2.X + 10, c2.Bottom - 18);
         }
 
         // 3. Flatten() comparison
         var c3 = new RectangleF(pad, pad * 2 + ch, cw, ch);
-        SceneHelpers.DrawCard(g, c3, "GraphicsPath.Flatten()", Color.FromArgb(255, 245, 158, 11));
+        SceneHelpers.DrawCard(g, c3, "GraphicsPath.Flatten()", Color.FromArgb(255, 245, 158, 11), dark);
         using (var flatPath = new GraphicsPath())
         {
             float cx = c3.X + cw * 0.5f, cy = c3.Y + ch * 0.56f;
@@ -84,19 +85,22 @@ internal sealed class GraphicsPathStudioScene : IShowcaseScene
             flatPath.AddEllipse(cx - rx, cy - ry, rx * 2, ry * 2);
             float flatness = 0.5f + (p.EffectIntensity / 100f) * 8f;
             flatPath.Flatten(null, flatness);
-            using var pen = new Pen(Color.FromArgb(255, 217, 119, 6), 2f);
+            using var pen = new Pen(Color.FromArgb(255, 245, 158, 11), 2f);
             g.DrawPath(pen, flatPath);
-            using var dot = new SolidBrush(Color.FromArgb(255, 15, 23, 42));
+            using var dot = new SolidBrush(SceneHelpers.TextPrimary(dark));
             foreach (var pt in flatPath.PathPoints)
+            {
                 g.FillRectangle(dot, pt.X - 2, pt.Y - 2, 4, 4);
+            }
+
             using var f = new Font("Arial", 7.5f);
-            using var tb = new SolidBrush(Color.FromArgb(255, 71, 85, 105));
+            using var tb = new SolidBrush(SceneHelpers.TextSecondary(dark));
             g.DrawString($"Flatness={flatness:F1}, Vertices={flatPath.PointCount}", f, tb, c3.X + 10, c3.Bottom - 18);
         }
 
         // 4. Perspective Warp()
         var c4 = new RectangleF(pad * 2 + cw, pad * 2 + ch, cw, ch);
-        SceneHelpers.DrawCard(g, c4, "Perspective Warp()", Color.FromArgb(255, 236, 72, 153));
+        SceneHelpers.DrawCard(g, c4, "Perspective Warp()", Color.FromArgb(255, 236, 72, 153), dark);
         using (var gridPath = new GraphicsPath())
         {
             var src = new RectangleF(0, 0, 100, 100);
@@ -118,7 +122,7 @@ internal sealed class GraphicsPathStudioScene : IShowcaseScene
                 new(c4.Right - 18, c4.Bottom - 20),
             ];
             gridPath.Warp(dest, src, null, WarpMode.Perspective);
-            using var pen = new Pen(Color.FromArgb(255, 219, 39, 119), 1.8f);
+            using var pen = new Pen(dark ? Color.FromArgb(255, 244, 114, 182) : Color.FromArgb(255, 219, 39, 119), 1.8f);
             g.DrawPath(pen, gridPath);
         }
 

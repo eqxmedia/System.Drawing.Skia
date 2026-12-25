@@ -1,5 +1,6 @@
 using System.Reflection;
 using Avalonia;
+using RedirectSample.Common;
 
 namespace ScottPlotRedirectSample.Avalonia;
 

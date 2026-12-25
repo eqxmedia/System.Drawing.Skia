@@ -33,14 +33,15 @@ internal sealed class TransformsAndMatrixScene : IShowcaseScene
 
     public string? Render(Graphics g, int width, int height, SceneParameters p)
     {
-        SceneHelpers.DrawSubtleGrid(g, width, height);
+        bool dark = p.DarkTheme;
+        SceneHelpers.DrawSubtleGrid(g, width, height, dark);
         int pad = 14;
         float cw = (width - pad * 3) / 2f;
         float ch = height - pad * 2;
 
         // Left: Rotating geometric rose
         var leftCard = new RectangleF(pad, pad, cw, ch);
-        SceneHelpers.DrawCard(g, leftCard, $"Rotational Symmetry ({p.RotationAngle:F0}°, {p.ScaleFactor:F2}×)", Color.FromArgb(255, 79, 70, 229));
+        SceneHelpers.DrawCard(g, leftCard, $"Rotational Symmetry ({p.RotationAngle:F0}°, {p.ScaleFactor:F2}×)", Color.FromArgb(255, 99, 102, 241), dark);
 
         var st = g.Save();
         g.SetClip(new RectangleF(leftCard.X + 4, leftCard.Y + 28, leftCard.Width - 8, leftCard.Height - 32));
@@ -72,7 +73,7 @@ internal sealed class TransformsAndMatrixScene : IShowcaseScene
 
         // Right: Matrix.Shear & Coordinate Grid Demo
         var rightCard = new RectangleF(pad * 2 + cw, pad, cw, ch);
-        SceneHelpers.DrawCard(g, rightCard, "Matrix.Shear & TransformPoints", Color.FromArgb(255, 16, 185, 129));
+        SceneHelpers.DrawCard(g, rightCard, "Matrix.Shear & TransformPoints", Color.FromArgb(255, 16, 185, 129), dark);
 
         float rcx = rightCard.X + cw * 0.5f;
         float rcy = rightCard.Y + ch * 0.54f;
@@ -103,7 +104,7 @@ internal sealed class TransformsAndMatrixScene : IShowcaseScene
             var st1 = g.Save();
             g.MultiplyTransform(matrix);
             using var fill = new LinearGradientBrush(baseRect, Color.FromArgb(180, 16, 185, 129), Color.FromArgb(180, 14, 165, 233), 45f);
-            using var pen = new Pen(Color.FromArgb(255, 6, 95, 70), 2f);
+            using var pen = new Pen(dark ? Color.FromArgb(255, 110, 231, 183) : Color.FromArgb(255, 6, 95, 70), 2f);
             g.FillRectangle(fill, baseRect);
             g.DrawRectangle(pen, baseRect.X, baseRect.Y, baseRect.Width, baseRect.Height);
             using var f = new Font("Arial", 10f, FontStyle.Bold);

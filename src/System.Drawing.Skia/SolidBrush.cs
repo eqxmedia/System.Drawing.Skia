@@ -19,6 +19,8 @@ public sealed class SolidBrush : Brush
     /// <inheritdoc/>
     protected override void Dispose(bool disposing) => base.Dispose(disposing);
 
+    internal override bool HasTranslucentColors => Color.A is > 0 and < 255;
+
     internal override SKPaint CreateSKPaint() => new()
     {
         Color = Color.ToSKColor(),

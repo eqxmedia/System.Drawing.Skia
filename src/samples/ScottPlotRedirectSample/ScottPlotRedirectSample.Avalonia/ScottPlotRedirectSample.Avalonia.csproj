@@ -16,7 +16,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\..\System.Drawing.Skia\System.Drawing.Skia.csproj" />
+    <ProjectReference Include="..\..\Shared\RedirectSample.Common\RedirectSample.Common.csproj" />
 
     <!-- Build plugin and facade projects without referencing them directly; loaded via custom AssemblyLoadContext -->
     <ProjectReference Include="..\ScottPlotChartPlugin\ScottPlotChartPlugin.csproj">
@@ -24,7 +24,7 @@
       <SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>
     </ProjectReference>
 
-    <ProjectReference Include="..\System.Drawing.Common.Facade\System.Drawing.Common.Facade.csproj">
+    <ProjectReference Include="..\..\Shared\System.Drawing.Common.Facade\System.Drawing.Common.Facade.csproj">
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
       <SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>
     </ProjectReference>
@@ -34,7 +34,7 @@
     <PropertyGroup>
       <_PluginBuildDir>..\ScottPlotChartPlugin\bin\$(Configuration)\$(DotNetTargetFramework)\</_PluginBuildDir>
       <_PluginDestDir>$(TargetDir)plugin\</_PluginDestDir>
-      <_FacadeDll>..\System.Drawing.Common.Facade\bin\$(Configuration)\$(DotNetTargetFramework)\System.Drawing.Common.dll</_FacadeDll>
+      <_FacadeDll>..\..\Shared\System.Drawing.Common.Facade\bin\$(Configuration)\$(DotNetTargetFramework)\System.Drawing.Common.dll</_FacadeDll>
       <_FacadeDestDir>$(TargetDir)facade\</_FacadeDestDir>
     </PropertyGroup>
     <ItemGroup>

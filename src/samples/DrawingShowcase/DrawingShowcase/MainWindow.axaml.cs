@@ -1,6 +1,7 @@
 using System.Text;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -36,10 +37,17 @@ public sealed partial class MainWindow : Window
     private List<SuiteRunRow> _suiteRows = [];
     private bool _isUpdatingControls;
 
+    private bool IsDarkThemeActive
+        => (Application.Current?.RequestedThemeVariant ?? ThemeVariant.Dark) != ThemeVariant.Light;
+
+    private SceneParameters CreateDefaultParameters()
+        => SceneParameters.Default with { DarkTheme = IsDarkThemeActive };
+
     public MainWindow()
     {
         InitializeComponent();
 
+        _parameters = CreateDefaultParameters();
         _skiaEngine = new SkiaDrawingEngine();
 #if HAS_GDIPLUS_REFERENCE
         if (OperatingSystem.IsWindows())
@@ -51,6 +59,8 @@ public sealed partial class MainWindow : Window
 #endif
 
         ConfigureEngineStatus();
+        SearchBox.PlaceholderText = $"Filter {_skiaEngine.Scenes.Count} scenes...";
+        BtnRunSuite.Content = $"▶  Run All {_skiaEngine.Scenes.Count} Parity & Benchmark Tests";
         WireEvents();
         BuildSidebar(filter: null);
         ShowOverviewPage();
@@ -84,7 +94,7 @@ public sealed partial class MainWindow : Window
         BtnToggleCode.Click += (_, _) => CodeDrawer.IsVisible = !CodeDrawer.IsVisible;
         BtnResetParams.Click += (_, _) =>
         {
-            _parameters = SceneParameters.Default;
+            _parameters = CreateDefaultParameters();
             if (_activeScene is not null)
             {
                 BuildParameterInspector(_activeScene);
@@ -132,9 +142,18 @@ public sealed partial class MainWindow : Window
     private void ToggleTheme()
     {
         if (Application.Current is null) return;
-        bool isDark = Application.Current.RequestedThemeVariant == ThemeVariant.Dark;
-        Application.Current.RequestedThemeVariant = isDark ? ThemeVariant.Light : ThemeVariant.Dark;
-        BtnToggleTheme.Content = isDark ? "Dark Theme" : "Light Theme";
+        bool wasDark = IsDarkThemeActive;
+        Application.Current.RequestedThemeVariant = wasDark ? ThemeVariant.Light : ThemeVariant.Dark;
+        BtnToggleTheme.Content = wasDark ? "Dark Theme" : "Light Theme";
+        _parameters = _parameters with { DarkTheme = IsDarkThemeActive };
+        RunFullSuite();
+        if (_activeScene is not null)
+        {
+            PopulateHighlightBadges(_activeScene);
+            RenderActiveScene();
+        }
+
+        InteropCanvas.InvalidateVisual();
     }
 
     private void BuildSidebar(string? filter)
@@ -262,7 +281,7 @@ public sealed partial class MainWindow : Window
     {
         InteropCanvas.IsAnimationRunning = false;
         _activeScene = scene;
-        _parameters = SceneParameters.Default;
+        _parameters = CreateDefaultParameters();
 
         OverviewPage.IsVisible = false;
         InteropPage.IsVisible = false;
@@ -275,6 +294,17 @@ public sealed partial class MainWindow : Window
         SceneDescriptionText.Text = scene.Description;
         SourceCodeText.Text = scene.SourceCode;
 
+        PopulateHighlightBadges(scene);
+
+        BuildParameterInspector(scene);
+        UpdateViewModeButtons();
+        RefreshNavActiveState();
+        RenderActiveScene();
+    }
+
+    private void PopulateHighlightBadges(SceneDescriptor scene)
+    {
+        bool dark = IsDarkThemeActive;
         HighlightsPanel.Children.Clear();
         foreach (var highlight in scene.Highlights)
         {
@@ -283,20 +313,15 @@ public sealed partial class MainWindow : Window
                 Margin = new Thickness(0, 0, 6, 6),
                 Padding = new Thickness(8, 3),
                 CornerRadius = new CornerRadius(6),
-                Background = new SolidColorBrush(Color.FromArgb(40, 99, 102, 241)),
+                Background = new SolidColorBrush(dark ? Color.FromArgb(46, 99, 102, 241) : Color.FromArgb(28, 79, 70, 229)),
                 Child = new TextBlock
                 {
                     Text = highlight,
                     FontSize = 11,
-                    Foreground = new SolidColorBrush(Color.FromRgb(165, 180, 252)),
+                    Foreground = new SolidColorBrush(dark ? Color.FromRgb(165, 180, 252) : Color.FromRgb(67, 56, 202)),
                 },
             });
         }
-
-        BuildParameterInspector(scene);
-        UpdateViewModeButtons();
-        RefreshNavActiveState();
-        RenderActiveScene();
     }
 
     private void BuildParameterInspector(SceneDescriptor scene)
@@ -563,18 +588,19 @@ public sealed partial class MainWindow : Window
         SuiteRowsPanel.Children.Clear();
         CopyFeedbackText.Text = string.Empty;
 
+        SceneParameters suiteParams = CreateDefaultParameters();
         int tol = 12;
         foreach (var scene in _skiaEngine.Scenes)
         {
             // Warm up once, then measure cleanly.
-            _ = _skiaEngine.Render(scene.Id, RenderWidth, RenderHeight, SceneParameters.Default);
-            var skia = _skiaEngine.Render(scene.Id, RenderWidth, RenderHeight, SceneParameters.Default);
+            _ = _skiaEngine.Render(scene.Id, RenderWidth, RenderHeight, suiteParams);
+            var skia = _skiaEngine.Render(scene.Id, RenderWidth, RenderHeight, suiteParams);
 
             RenderedFrame? gdi = null;
             if (_gdiEngine is not null)
             {
-                _ = _gdiEngine.Render(scene.Id, RenderWidth, RenderHeight, SceneParameters.Default);
-                gdi = _gdiEngine.Render(scene.Id, RenderWidth, RenderHeight, SceneParameters.Default);
+                _ = _gdiEngine.Render(scene.Id, RenderWidth, RenderHeight, suiteParams);
+                gdi = _gdiEngine.Render(scene.Id, RenderWidth, RenderHeight, suiteParams);
             }
 
             double match = 0;

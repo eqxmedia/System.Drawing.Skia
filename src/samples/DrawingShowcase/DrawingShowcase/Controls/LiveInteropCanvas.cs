@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Rendering.SceneGraph;
 using Avalonia.Skia;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using DrawingShowcase.Engine.Skia;
 
@@ -28,6 +29,7 @@ public sealed class LiveInteropCanvas : Control
     {
         ClipToBounds = true;
         _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Render, (_, _) => InvalidateVisual());
+        ActualThemeVariantChanged += (_, _) => InvalidateVisual();
     }
 
     public bool IsAnimationRunning
@@ -66,19 +68,22 @@ public sealed class LiveInteropCanvas : Control
         if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
         float t = (float)_clock.Elapsed.TotalSeconds;
         var ptr = _hasPointer ? _pointer : new Point(Bounds.Width * 0.5, Bounds.Height * 0.5);
-        context.Custom(new InteropDrawOperation(new Rect(0, 0, Bounds.Width, Bounds.Height), t, ptr));
+        bool darkTheme = ActualThemeVariant != ThemeVariant.Light;
+        context.Custom(new InteropDrawOperation(new Rect(0, 0, Bounds.Width, Bounds.Height), t, ptr, darkTheme));
     }
 
     private sealed class InteropDrawOperation : ICustomDrawOperation
     {
         private readonly float _time;
         private readonly Point _pointer;
+        private readonly bool _darkTheme;
 
-        public InteropDrawOperation(Rect bounds, float time, Point pointer)
+        public InteropDrawOperation(Rect bounds, float time, Point pointer, bool darkTheme)
         {
             Bounds = bounds;
             _time = time;
             _pointer = pointer;
+            _darkTheme = darkTheme;
         }
 
         public Rect Bounds { get; }
@@ -97,7 +102,7 @@ public sealed class LiveInteropCanvas : Control
             try
             {
                 skCanvas.ClipRect(new SkiaSharp.SKRect(0, 0, (float)Bounds.Width, (float)Bounds.Height));
-                SkiaDrawingEngine.RenderLiveInteropRadar(skCanvas, (float)Bounds.Width, (float)Bounds.Height, _time, (float)_pointer.X, (float)_pointer.Y);
+                SkiaDrawingEngine.RenderLiveInteropRadar(skCanvas, (float)Bounds.Width, (float)Bounds.Height, _time, (float)_pointer.X, (float)_pointer.Y, _darkTheme);
             }
             finally
             {

@@ -32,5 +32,5 @@ Follow Microsoft's official C# Coding Conventions and the `dotnet/runtime` C# co
   - Match exact namespace, type name, accessibility, `sealed`/`abstract`/`static` modifiers, base class hierarchy (`MarshalByRefObject`, `Component`, etc.), and implemented interfaces (`ICloneable`, `IDisposable`, `ISerializable`, etc.).
   - Match exact enum underlying types and numeric member values.
   - Match exact public/protected constructor, method, property, indexer, and event signatures (parameter types, parameter names, return types, modifiers, and virtual/override declarations).
-- **Pure SkiaSharp Implementation**: Use pure SkiaSharp and modern .NET APIs only for all rendering, imaging, and typography—never depend on `gdiplus.dll` or `libgdiplus`.
+- **Pure SkiaSharp Implementation**: Use pure SkiaSharp and modern .NET APIs only for all rendering, imaging, and typography, and never depend on `gdiplus.dll` or `libgdiplus`.
 - **NativeAOT & Trimming Compatibility**: Keep `<IsAotCompatible>true</IsAotCompatible>` enabled in `System.Drawing.Skia.csproj` and maintain 0 trim, AOT, and single-file analyzer warnings (`IL2xxx` / `IL3xxx`) across all target frameworks. Avoid unbounded reflection, `Activator.CreateInstance`, `Expression.Compile`, and dynamic code generation.

@@ -29,20 +29,28 @@ internal sealed class BlueprintCadScene : IShowcaseScene
 
     public string? Render(Graphics g, int width, int height, SceneParameters p)
     {
-        g.Clear(Color.FromArgb(255, 12, 30, 66));
+        bool dark = p.DarkTheme;
+        Color sheetBg = dark ? Color.FromArgb(255, 12, 30, 66) : Color.FromArgb(255, 246, 250, 255);
+        g.Clear(sheetBg);
 
         // Blueprint engineering grid
-        using (var minorGrid = new Pen(Color.FromArgb(35, 147, 197, 253), 1f))
-        using (var majorGrid = new Pen(Color.FromArgb(70, 147, 197, 253), 1f))
+        Color gridRgb = dark ? Color.FromArgb(255, 147, 197, 253) : Color.FromArgb(255, 37, 99, 235);
+        using (var minorGrid = new Pen(Color.FromArgb(dark ? 35 : 24, gridRgb), 1f))
+        using (var majorGrid = new Pen(Color.FromArgb(dark ? 70 : 52, gridRgb), 1f))
         {
             for (int x = 0; x < width; x += 20)
+            {
                 g.DrawLine(x % 100 == 0 ? majorGrid : minorGrid, x, 0, x, height);
+            }
+
             for (int y = 0; y < height; y += 20)
+            {
                 g.DrawLine(y % 100 == 0 ? majorGrid : minorGrid, 0, y, width, y);
+            }
         }
 
         // Outer technical border
-        using var borderPen = new Pen(Color.FromArgb(220, 191, 219, 254), 1.5f);
+        using var borderPen = new Pen(dark ? Color.FromArgb(220, 191, 219, 254) : Color.FromArgb(220, 30, 64, 175), 1.5f);
         g.DrawRectangle(borderPen, 12, 12, width - 24, height - 24);
         g.DrawRectangle(borderPen, 16, 16, width - 32, height - 32);
 
@@ -52,12 +60,12 @@ internal sealed class BlueprintCadScene : IShowcaseScene
         float innerR = outerR * 0.42f;
         float boltR = outerR * 0.72f;
 
-        using var mainPen = new Pen(Color.FromArgb(255, 224, 242, 254), p.PenWidth);
-        using var centerPen = new Pen(Color.FromArgb(200, 56, 189, 248), 1f) { DashStyle = DashStyle.DashDot };
-        using var dimPen = new Pen(Color.FromArgb(220, 250, 204, 21), 1f);
+        using var mainPen = new Pen(dark ? Color.FromArgb(255, 224, 242, 254) : Color.FromArgb(255, 15, 35, 72), p.PenWidth);
+        using var centerPen = new Pen(dark ? Color.FromArgb(200, 56, 189, 248) : Color.FromArgb(220, 2, 132, 199), 1f) { DashStyle = DashStyle.DashDot };
+        using var dimPen = new Pen(dark ? Color.FromArgb(220, 250, 204, 21) : Color.FromArgb(230, 180, 83, 9), 1f);
         using var labelFont = new Font("Arial", 7.5f, FontStyle.Bold);
-        using var dimBrush = new SolidBrush(Color.FromArgb(255, 253, 224, 71));
-        using var whiteBrush = new SolidBrush(Color.FromArgb(255, 224, 242, 254));
+        using var dimBrush = new SolidBrush(dark ? Color.FromArgb(255, 253, 224, 71) : Color.FromArgb(255, 180, 83, 9));
+        using var whiteBrush = new SolidBrush(dark ? Color.FromArgb(255, 224, 242, 254) : Color.FromArgb(255, 15, 35, 72));
 
         // Centerlines
         g.DrawLine(centerPen, cx - outerR - 24, cy, cx + outerR + 24, cy);
@@ -65,11 +73,13 @@ internal sealed class BlueprintCadScene : IShowcaseScene
         g.DrawEllipse(centerPen, cx - boltR, cy - boltR, boltR * 2, boltR * 2);
 
         // Hatched flange ring using FillMode.Alternate
+        Color hatchFg = dark ? Color.FromArgb(130, 147, 197, 253) : Color.FromArgb(150, 37, 99, 235);
+        Color hatchBg = dark ? Color.FromArgb(255, 16, 42, 92) : Color.FromArgb(255, 219, 234, 254);
         using (var ringPath = new GraphicsPath(FillMode.Alternate))
         {
             ringPath.AddEllipse(cx - outerR, cy - outerR, outerR * 2, outerR * 2);
             ringPath.AddEllipse(cx - innerR, cy - innerR, innerR * 2, innerR * 2);
-            using var hatch = new HatchBrush(HatchStyle.ForwardDiagonal, Color.FromArgb(130, 147, 197, 253), Color.FromArgb(255, 16, 42, 92));
+            using var hatch = new HatchBrush(HatchStyle.ForwardDiagonal, hatchFg, hatchBg);
             g.FillPath(hatch, ringPath);
         }
 
@@ -78,7 +88,7 @@ internal sealed class BlueprintCadScene : IShowcaseScene
         g.DrawEllipse(mainPen, cx - innerR, cy - innerR, innerR * 2, innerR * 2);
 
         // 6 radial bolt holes
-        using (var holeBg = new SolidBrush(Color.FromArgb(255, 12, 30, 66)))
+        using (var holeBg = new SolidBrush(sheetBg))
         {
             for (int i = 0; i < 6; i++)
             {
@@ -103,13 +113,14 @@ internal sealed class BlueprintCadScene : IShowcaseScene
         float sx = width * 0.72f;
         float sy = cy - outerR;
         float sh = outerR * 2;
-        using (var secHatch = new HatchBrush(HatchStyle.BackwardDiagonal, Color.FromArgb(140, 147, 197, 253), Color.FromArgb(255, 18, 48, 102)))
+        using (var secHatch = new HatchBrush(HatchStyle.BackwardDiagonal, hatchFg, hatchBg))
         {
-            g.FillRectangle(secHatch, sx, sy, 34, (outerR - innerR));
-            g.FillRectangle(secHatch, sx, cy + innerR, 34, (outerR - innerR));
+            g.FillRectangle(secHatch, sx, sy, 34, outerR - innerR);
+            g.FillRectangle(secHatch, sx, cy + innerR, 34, outerR - innerR);
             g.FillRectangle(secHatch, sx + 34, cy - innerR - 18, 42, 18);
             g.FillRectangle(secHatch, sx + 34, cy + innerR, 42, 18);
         }
+
         g.DrawRectangle(mainPen, sx, sy, 34, sh);
         g.DrawRectangle(mainPen, sx + 34, cy - innerR - 18, 42, (innerR + 18) * 2);
         g.DrawLine(centerPen, sx - 12, cy, sx + 88, cy);
@@ -117,8 +128,10 @@ internal sealed class BlueprintCadScene : IShowcaseScene
 
         // Engineering Title Block
         var tb = new Rectangle(width - 210, height - 66, 190, 46);
-        using (var tbBg = new SolidBrush(Color.FromArgb(255, 16, 40, 84)))
+        using (var tbBg = new SolidBrush(dark ? Color.FromArgb(255, 16, 40, 84) : Color.FromArgb(255, 224, 238, 255)))
+        {
             g.FillRectangle(tbBg, tb);
+        }
         g.DrawRectangle(borderPen, tb);
         g.DrawLine(borderPen, tb.X, tb.Y + 22, tb.Right, tb.Y + 22);
         g.DrawString("FLANGE ASSY · REV 4.2", labelFont, whiteBrush, tb.X + 8, tb.Y + 5);

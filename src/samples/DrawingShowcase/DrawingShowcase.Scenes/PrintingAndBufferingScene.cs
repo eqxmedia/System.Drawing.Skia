@@ -31,8 +31,9 @@ internal sealed class PrintingAndBufferingScene : IShowcaseScene
 
     public string? Render(Graphics g, int width, int height, SceneParameters p)
     {
-        SceneHelpers.DrawSubtleGrid(g, width, height);
-        Color accent = SceneHelpers.GetAccent(p.PaletteIndex);
+        bool dark = p.DarkTheme;
+        SceneHelpers.DrawSubtleGrid(g, width, height, dark);
+        Color accent = SceneHelpers.GetAccent(p.PaletteIndex, dark);
 
         // 1. Render a 2-page PrintDocument using PreviewPrintController
         using var doc = new PrintDocument { DocumentName = "System.Drawing.Skia Report" };
@@ -44,9 +45,13 @@ internal sealed class PrintingAndBufferingScene : IShowcaseScene
         doc.PrintPage += (_, e) =>
         {
             currentPage++;
-            if (e.Graphics is null) return;
+            if (e.Graphics is null)
+            {
+                return;
+            }
+
             e.Graphics.SmoothingMode = p.AntiAlias ? SmoothingMode.AntiAlias : SmoothingMode.None;
-            DrawReportPage(e.Graphics, 260, 340, currentPage, accent);
+            DrawReportPage(e.Graphics, 260, 340, currentPage, accent, dark);
             e.HasMorePages = currentPage < 2;
         };
         doc.Print();
@@ -60,11 +65,11 @@ internal sealed class PrintingAndBufferingScene : IShowcaseScene
         float pageY = 44f;
 
         using var titleFont = new Font("Arial", 9.5f, FontStyle.Bold);
-        using var titleBrush = new SolidBrush(Color.FromArgb(255, 30, 41, 59));
+        using var titleBrush = new SolidBrush(SceneHelpers.TextPrimary(dark));
         g.DrawString($"PrintDocument + PreviewPrintController ({pages.Length} pages rendered)", titleFont, titleBrush, pad, 14);
 
-        using var shadowBrush = new SolidBrush(Color.FromArgb(36, 15, 23, 42));
-        using var pageBorder = new Pen(Color.FromArgb(255, 148, 163, 184), 1f);
+        using var shadowBrush = new SolidBrush(dark ? Color.FromArgb(120, 2, 6, 23) : Color.FromArgb(36, 15, 23, 42));
+        using var pageBorder = new Pen(SceneHelpers.CardBorder(dark), 1f);
 
         for (int i = 0; i < Math.Min(2, pages.Length); i++)
         {
@@ -94,19 +99,34 @@ internal sealed class PrintingAndBufferingScene : IShowcaseScene
         return $"PreviewPrintController pages={pages.Length}";
     }
 
-    private static void DrawReportPage(Graphics g, int w, int h, int pageNum, Color accent)
+    private static void DrawReportPage(Graphics g, int w, int h, int pageNum, Color accent, bool dark)
     {
-        g.Clear(Color.White);
-        using var hdr = new SolidBrush(accent);
+        g.Clear(SceneHelpers.CardBg(dark));
+        Color hdrFill = dark ? Color.FromArgb(255, 79, 70, 229) : accent;
+        if (accent.G > 170 && accent.R < 100)
+        {
+            hdrFill = Color.FromArgb(255, 5, 150, 105);
+        }
+        else if (accent.R > 230 && accent.G > 140)
+        {
+            hdrFill = Color.FromArgb(255, 217, 119, 6);
+        }
+        else if (accent.R > 230 && accent.G < 130)
+        {
+            hdrFill = Color.FromArgb(255, 219, 39, 119);
+        }
+
+        using var hdr = new SolidBrush(hdrFill);
+        using var accentValueBrush = new SolidBrush(accent);
         g.FillRectangle(hdr, 0, 0, w, 46);
 
         using var hdrFont = new Font("Arial", 10f, FontStyle.Bold);
         using var subFont = new Font("Arial", 7.5f);
         using var bodyFont = new Font("Arial", 8f);
         using var white = new SolidBrush(Color.White);
-        using var dark = new SolidBrush(Color.FromArgb(255, 30, 41, 59));
-        using var muted = new SolidBrush(Color.FromArgb(255, 100, 116, 139));
-        using var linePen = new Pen(Color.FromArgb(255, 226, 232, 240), 1f);
+        using var primaryText = new SolidBrush(SceneHelpers.TextPrimary(dark));
+        using var muted = new SolidBrush(SceneHelpers.TextSecondary(dark));
+        using var linePen = new Pen(SceneHelpers.CardBorder(dark), 1f);
 
         g.DrawString(pageNum == 1 ? "EXECUTIVE SUMMARY" : "PERFORMANCE BREAKDOWN", hdrFont, white, 14, 10);
         g.DrawString($"Page {pageNum} of 2 · System.Drawing.Printing", subFont, white, 14, 28);
@@ -118,8 +138,8 @@ internal sealed class PrintingAndBufferingScene : IShowcaseScene
             for (int i = 0; i < items.Length; i++)
             {
                 float y = 66 + i * 28;
-                g.DrawString(items[i], bodyFont, dark, 16, y);
-                g.DrawString(values[i], bodyFont, hdr, w - 50, y);
+                g.DrawString(items[i], bodyFont, primaryText, 16, y);
+                g.DrawString(values[i], bodyFont, accentValueBrush, w - 50, y);
                 g.DrawLine(linePen, 16, y + 20, w - 16, y + 20);
             }
 
@@ -140,11 +160,11 @@ internal sealed class PrintingAndBufferingScene : IShowcaseScene
             for (int i = 0; i < bars.Length; i++)
             {
                 float y = 72 + i * 44;
-                g.DrawString(cats[i], bodyFont, dark, 16, y);
+                g.DrawString(cats[i], bodyFont, primaryText, 16, y);
                 float maxW = w - 84;
-                using var bg = new SolidBrush(Color.FromArgb(255, 241, 245, 249));
+                using var bg = new SolidBrush(SceneHelpers.SurfaceElevated(dark));
                 g.FillRectangle(bg, 68, y + 1, maxW, 14);
-                g.FillRectangle(hdr, 68, y + 1, maxW * bars[i], 14);
+                g.FillRectangle(accentValueBrush, 68, y + 1, maxW * bars[i], 14);
             }
         }
     }

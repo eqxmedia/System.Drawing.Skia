@@ -5,6 +5,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using RedirectSample.Common;
 
 namespace ScottPlotRedirectSample.Avalonia;
 

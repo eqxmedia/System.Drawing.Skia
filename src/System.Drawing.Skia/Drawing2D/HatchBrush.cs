@@ -37,6 +37,8 @@ public sealed class HatchBrush : Brush
     /// <inheritdoc/>
     public override object Clone() => new HatchBrush(HatchStyle, ForegroundColor, BackgroundColor);
 
+    internal override bool HasTranslucentColors => ForegroundColor.A < 255 || BackgroundColor.A < 255;
+
     internal override SKPaint CreateSKPaint() => CreateSKPaint(compensateHalfPixel: false);
 
     internal SKPaint CreateSKPaint(bool compensateHalfPixel)

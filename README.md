@@ -4,16 +4,16 @@
 
 **`System.Drawing.Skia`** is a fast, cross-platform, drop-in replacement for `System.Drawing.Common`, powered entirely by [SkiaSharp](https://github.com/mono/SkiaSharp).
 
-Since .NET 6, Microsoft's `System.Drawing.Common` package is only supported on Windows. `System.Drawing.Skia` brings the familiar `System.Drawing` API surface to every modern .NET platform—with **no code changes**, no native `libgdiplus` installation on Linux or macOS, and no platform-specific workarounds.
+Since .NET 6, Microsoft's `System.Drawing.Common` package is only supported on Windows. `System.Drawing.Skia` brings the familiar `System.Drawing` API surface to every modern .NET platform with **no code changes**, no native `libgdiplus` installation on Linux or macOS, and no platform-specific workarounds.
 
 ---
 
 ## Why System.Drawing.Skia?
 
-- **Zero-Rewrite Migration** — Uses the exact `System.Drawing` namespaces, types, and method signatures your application or library already relies on. Simply replace the package reference and keep your existing drawing code.
-- **Truly Cross-Platform** — Runs consistently across **Windows**, **Linux**, **macOS**, **Android** (phones, tablets, and Android TV / Google TV), **iOS**, and **Browser / WebAssembly**.
-- **High Visual Fidelity** — Carefully engineered to match Windows GDI+ layout, anti-aliasing, gradients, pens, and text metrics (**97.5%+ average pixel parity** across 36 graphics, typography, and real-time 2D scenes) so charts, reports, custom UI controls, and games look right everywhere.
-- **Modern Performance & NativeAOT Ready** — Built for .NET 8, .NET 9, .NET 10, and .NET 11 with `<IsAotCompatible>true</IsAotCompatible>` (0 trim/AOT/single-file warnings) on top of the Skia 2D graphics engine, rendering **1.5× to 4.3× faster** than native Windows GDI+ across vector, imaging, typography, and 1080p real-time workloads.
+- **Zero-Rewrite Migration:** Uses the exact `System.Drawing` namespaces, types, and method signatures your application or library already relies on. Simply replace the package reference and keep your existing drawing code.
+- **Truly Cross-Platform:** Runs consistently across **Windows**, **Linux**, **FreeBSD**, **macOS**, **Android** (phones, tablets, and Android TV / Google TV), **iOS**, **Mac Catalyst**, **tvOS**, and **Browser / WebAssembly**.
+- **High Visual Fidelity:** Carefully engineered to match Windows GDI+ layout, anti-aliasing, gradients, pens, and text metrics (**97.3%+ average pixel parity** across 40 graphics, typography, and real-time 2D scenes) so charts, reports, custom UI controls, and games look right everywhere.
+- **Modern Performance & NativeAOT Ready:** Built for .NET 8, .NET 9, .NET 10, and .NET 11 with `<IsAotCompatible>true</IsAotCompatible>` (0 trim/AOT/single-file warnings) on top of the Skia 2D graphics engine, rendering **1.5× to 4.3× faster** than native Windows GDI+ across vector, imaging, typography, and 1080p real-time workloads.
 
 ---
 
@@ -24,8 +24,8 @@ Since .NET 6, Microsoft's `System.Drawing.Common` package is only supported on W
 | **Core Drawing & Images** | `System.Drawing` | `Graphics` (including cross-platform [Screen Capture](docs/screen-capture.md) and [GDI Handle Interop](docs/gdi-handle-interop.md)), `Bitmap`, `Image`, `Icon`, `Pen`, `Brushes`, `Color`, `Region`, `Font`, `FontFamily`, `StringFormat`, `SystemColors`, `SystemFonts`, `SystemIcons`, `BufferedGraphics` |
 | **2D Vector Graphics** | `System.Drawing.Drawing2D` | `GraphicsPath`, `Matrix`, `LinearGradientBrush`, `PathGradientBrush`, `HatchBrush`, `TextureBrush`, custom dash caps, line joins, cardinal splines, Bézier curves, path warping & flattening |
 | **Typography & Layout** | `System.Drawing.Text` | `PrivateFontCollection`, `InstalledFontCollection`, all `TextRenderingHint` modes, word wrapping, alignment, ellipsis trimming, tab stops, hotkey prefixes, character range measurement, right-to-left (BiDi), and vertical text |
-| **Imaging & Formats** | `System.Drawing.Imaging` | PNG, JPEG, BMP, GIF, TIFF, WebP, and ICO encoding/decoding, `ImageAttributes`, `ColorMatrix`, pixel format conversions, and direct `LockBits` bitmap access |
-| **Printing & Previews** | `System.Drawing.Printing` | `PrintDocument`, `PageSettings`, `PrinterSettings`, and cross-platform `PreviewPrintController` page rendering |
+| **Imaging & Formats** | `System.Drawing.Imaging` | PNG, JPEG, BMP, multi-frame animated GIF & WebP, multi-page TIFF (`SaveAdd`), EMF & WMF `Metafile` recording/playback, ICO, `ImageAnimator`, full `ImageAttributes` pipeline, and `LockBits` |
+| **Printing & Previews** | `System.Drawing.Printing` | `PrintDocument`, `PageSettings`, `PrinterSettings` (`InstalledPrinters`, `DEVMODE`/`DEVNAMES`), `StandardPrintController` ([WinSpool, CUPS, PrintManager, AirPrint, Browser & Vector PDF](docs/printing.md)), and `PreviewPrintController` |
 
 ---
 
@@ -39,10 +39,10 @@ Since .NET 6, Microsoft's `System.Drawing.Common` package is only supported on W
 
 | Benchmark Suite | Scenes | Avg. Pixel Match (±12) | Peak Scene Match | Mean RGB Δ (0–255) | Speedup vs. Windows GDI+ |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **2D Graphics, Vector & Imaging Showcase** | 15 | **97.48%** | 99.68% | 2.07 | **2.07× – 4.31× faster** *(15/15 faster)* |
+| **2D Graphics, Vector & Imaging Showcase** | 19 | **97.11%** | 99.68% | 2.24 | **1.14× – 4.74× faster** *(19/19 faster)* |
 | **Typography & Text Layout Studio** | 10 | **96.13%** | 98.63% | 3.62 | **1.52× – 3.21× faster** *(10/10 faster)* |
 | **Real-Time 2D Game Rendering (1152×680 & 1080p)** | 11 | **98.90%** *(99.25% @ ±24)* | 99.61% | 0.92 | **1.72× – 2.09× faster** *(~289 FPS @ 1080p)* |
-| **Combined Total** | **36** | **97.54%** | **99.68%** | **2.15** | **Faster across every suite** |
+| **Combined Total** | **40** | **97.36%** | **99.68%** | **2.22** | **Faster across every suite** |
 
 ### 1. 2D Graphics, Vector & Imaging Parity (620×440, 96 DPI)
 
@@ -52,18 +52,22 @@ Since .NET 6, Microsoft's `System.Drawing.Common` package is only supported on W
 | Precision Telemetry Dial & Clock | **98.89%** | 0.46 | 3.65 | 1.51 | **2.42×** |
 | Cardinal Splines & Bézier Curves | **98.85%** | 0.52 | 4.34 | 1.28 | **3.40×** |
 | 2D Primitives, Pens & Strokes | **98.66%** | 0.54 | 3.60 | 0.93 | **3.86×** |
-| Region Boolean Ops & Clipping | **98.53%** | 0.70 | 5.23 | 1.21 | **4.31×** |
-| CAD Mechanical Blueprint | **98.52%** | 0.68 | 4.55 | 1.29 | **3.53×** |
-| Transforms & Matrix | **98.01%** | 0.76 | 6.49 | 2.02 | **3.21×** |
-| Image Effects & `ColorMatrix` | **97.80%** | 1.48 | 20.54 | 7.22 | **2.85×** |
-| Hatch & Texture Brushes | **97.37%** | 1.81 | 4.90 | 1.58 | **3.10×** |
-| RTL BiDi & Vertical Text | **97.29%** | 3.10 | 5.23 | 1.55 | **3.38×** |
-| `GraphicsPath`, Warp & Flatten | **97.23%** | 1.80 | 5.47 | 1.53 | **3.57×** |
-| Enterprise Financial Analytics | **96.29%** | 3.60 | 5.19 | 2.34 | **2.21×** |
-| Bitmap & Pixel Operations (`LockBits`) | **96.06%** | 2.26 | 9.18 | 2.68 | **3.43×** |
-| Typography & Multi-Line Layout | **96.05%** | 5.30 | 5.62 | 2.01 | **2.79×** |
-| Print Preview & `BufferedGraphics` | **92.97%** | 7.56 | 738.17 | 1.60 | **461.30×**¹ |
-| **Average (15 Scenes)** | **97.48%** | **2.07** | — | — | **0 / 15 slower** |
+| Region Boolean Ops & Clipping | **98.53%** | 0.70 | 3.25 | 0.80 | **4.08×** |
+| CAD Mechanical Blueprint | **98.52%** | 0.68 | 2.99 | 0.85 | **3.52×** |
+| `HDC`, `HRGN`, `DEVMODE` & Buffer Pooling | **98.32%** | 2.15 | 828.88 | 2.83 | **293.04×**¹ |
+| Transforms & Matrix | **98.01%** | 0.76 | 4.00 | 1.21 | **3.29×** |
+| Image Effects & `ColorMatrix` | **97.80%** | 1.48 | 11.05 | 3.63 | **3.04×** |
+| Hatch & Texture Brushes | **97.37%** | 1.81 | 3.25 | 1.04 | **3.11×** |
+| RTL BiDi & Vertical Text | **97.29%** | 3.10 | 2.69 | 0.87 | **3.09×** |
+| `GraphicsPath`, Warp & Flatten | **97.23%** | 1.80 | 2.91 | 0.72 | **4.03×** |
+| Multi-Frame GIF, `ImageAnimator` & TIFF `SaveAdd` | **96.60%** | 2.95 | 7.68 | 6.75 | **1.14×** |
+| Enterprise Financial Analytics | **96.29%** | 3.60 | 3.56 | 1.64 | **2.17×** |
+| Bitmap & Pixel Operations (`LockBits`) | **96.06%** | 2.26 | 5.20 | 1.33 | **3.91×** |
+| Typography & Multi-Line Layout | **96.05%** | 5.30 | 2.60 | 0.99 | **2.61×** |
+| EMF & WMF `Metafile` Recording & Playback | **94.82%** | 3.66 | 6.04 | 3.63 | **1.67×** |
+| `ImageAttributes` Filter & Wrap Studio | **93.17%** | 2.69 | 9.48 | 5.16 | **1.84×** |
+| Print Preview & `BufferedGraphics` | **92.97%** | 7.53 | 477.86 | 1.04 | **458.73×**¹ |
+| **Average (19 Scenes)** | **97.11%** | **2.24** | N/A | N/A | **0 / 19 slower** |
 
 ¹ *`PreviewPrintController` in `System.Drawing.Skia` rasterizes print pages directly in-memory without querying the Windows print spooler.*
 
@@ -81,7 +85,7 @@ Since .NET 6, Microsoft's `System.Drawing.Common` package is only supported on W
 | International, BiDi RTL & Vertical Scripts | **95.29%** | 8.90 | 5.19 | 2.52 | **2.06×** |
 | `MeasureCharacterRanges` & Highlights | **95.16%** | 3.38 | 4.30 | 1.95 | **2.21×** |
 | `TextRenderingHint` & Subpixel Hinting | **94.08%** | 6.56 | 4.43 | 2.91 | **1.52×** |
-| **Average (10 Specimens)** | **96.13%** | **3.62** | — | — | **0 / 10 slower** |
+| **Average (10 Specimens)** | **96.13%** | **3.62** | N/A | N/A | **0 / 10 slower** |
 
 ### 3. Real-Time 2D Rendering Throughput & Parity
 
@@ -135,7 +139,7 @@ using var subtitleFont = new Font("Arial", 12, FontStyle.Regular);
 
 g.DrawString("System.Drawing.Skia", titleFont, Brushes.White, new PointF(48, 56));
 g.DrawString(
-    "Familiar System.Drawing code — running everywhere .NET runs.",
+    "Familiar System.Drawing code, running everywhere .NET runs.",
     subtitleFont,
     Brushes.LightSkyBlue,
     new PointF(48, 102));
@@ -147,7 +151,7 @@ bitmap.Save("banner.png", ImageFormat.Png);
 
 ## SkiaSharp Interoperability (`SkiaExtensions`)
 
-Because `System.Drawing.Skia` is built directly on SkiaSharp, `System.Drawing.SkiaExtensions` provides bidirectional extension methods to convert seamlessly between `System.Drawing` and `SkiaSharp` types—enabling zero-copy rendering onto live `SKCanvas` surfaces (such as Avalonia UI's `ISkiaSharpApiLease`, `SKSurface`, or `SKCanvasView`) and mixing native Skia shaders or filters into existing `System.Drawing` code.
+Because `System.Drawing.Skia` is built directly on SkiaSharp, `System.Drawing.SkiaExtensions` provides bidirectional extension methods to convert seamlessly between `System.Drawing` and `SkiaSharp` types. This enables zero-copy rendering onto live `SKCanvas` surfaces (such as Avalonia UI's `ISkiaSharpApiLease`, `SKSurface`, or `SKCanvasView`) and makes it easy to mix native Skia shaders or filters into existing `System.Drawing` code.
 
 ### Conversion Reference
 
@@ -388,16 +392,28 @@ internal sealed class SkiaDrawingLoadContext : AssemblyLoadContext
 | **2. `AssemblyLoadContext.Default.Resolving` + Facade** | Low | No | No | No (app-wide) | Dynamic resolution without placing the facade in the root output folder |
 | **3. Custom `AssemblyLoadContext` + Facade** | Medium | No | Yes | Yes | Hybrid Windows Forms apps and isolated plugin hosts |
 
+### Verified Third-Party Redirection Showcase (GDI+ vs. `System.Drawing.Skia`)
+
+Full working redirection samples and 19 side-by-side GDI+ vs. Skia comparison cards (with parity %, match levels, and Release frame timings) are included in [`SAMPLES.md`](SAMPLES.md):
+
+| Precompiled NuGet Package | Sample | Scenes | Avg. Parity (±12) | Match Level | Speed vs. Windows GDI+ |
+| --- | --- | ---: | ---: | --- | --- |
+| **`ScottPlot 4.1.74`** | [`ScottPlotRedirectSample`](SAMPLES.md#4-scottplotredirectsample) | 8 charts | **97.08%** *(peak 98.77%)* | Near-Identical / Excellent | **Up to 2.38× faster** |
+| **`Svg.NET 3.4.8`** | [`SvgRedirectSample`](SAMPLES.md#5-svgredirectsample) | 4 vector scenes | **97.58%** *(peak 98.17%)* | Near-Identical / Excellent | **1.02× – 2.61× faster** |
+| **`HtmlRenderer.WinForms 1.6.1`** | [`HtmlRendererRedirectSample`](SAMPLES.md#6-htmlrendererredirectsample) | 3 HTML+CSS docs | **92.05%** *(peak 93.14%)* | High Parity | **~1.0× native throughput** |
+| **`QRCoder 1.10.0`** | [`QrCoderRedirectSample`](SAMPLES.md#7-qrcoderredirectsample) | 4 QR styles | **98.12%** *(peak 100.00%)* | Bit-Exact / Near-Identical | **1.50× – 4.87× faster** |
+
 ---
 
 ## Supported Platforms & Frameworks
 
-- **.NET 8, .NET 9, .NET 10 & .NET 11** (`net8.0`, `net9.0`, `net10.0`, `net11.0`) — Windows, Linux (x64, ARM64, musl/Alpine), FreeBSD, and macOS (Intel & Apple Silicon)
-- **Mobile & Apple UIKit** (`netX.0-android`, `netX.0-ios`, `netX.0-maccatalyst`, `netX.0-tvos`) — Android phones, tablets, Android TV / Google TV, iOS, Mac Catalyst, and tvOS
-- **.NET WebAssembly** (`net8.0-browser`, `net9.0-browser`, `net10.0-browser`, `net11.0-browser`) — Blazor WebAssembly, Avalonia Browser, and standalone WASM apps
+- **.NET 8, .NET 9, .NET 10 & .NET 11** (`net8.0`, `net9.0`, `net10.0`, `net11.0`): Windows, Linux (x64, ARM64, musl/Alpine), FreeBSD, and macOS (Intel & Apple Silicon)
+- **Mobile & Apple UIKit** (`netX.0-android`, `netX.0-ios`, `netX.0-maccatalyst`, `netX.0-tvos`): Android phones, tablets, Android TV / Google TV, iOS, Mac Catalyst, and tvOS
+- **.NET WebAssembly** (`net8.0-browser`, `net9.0-browser`, `net10.0-browser`, `net11.0-browser`): Blazor WebAssembly, Avalonia Browser, and standalone WASM apps
 
 For platform-specific guides and code examples, see:
 - [Cross-Platform & TFM Support Guide](docs/platform-support.md) (TFM matrix, OS particularities, workloads & source builds)
+- [Cross-Platform Printing & Print Preview Guide](docs/printing.md) (`PrintDocument`, WinSpool, CUPS, `PrintManager`, AirPrint, Browser & Vector PDF)
 - [Cross-Platform Screen Capture Guide](docs/screen-capture.md) (`Graphics.CopyFromScreen`)
 - [Cross-Platform GDI Handle Interop Guide](docs/gdi-handle-interop.md) (`HBITMAP`, `HICON`, `HFONT`, `HDC`, `HWND`, `HPALETTE`)
 
@@ -405,8 +421,8 @@ For platform-specific guides and code examples, see:
 
 ## Ideal Use Cases
 
-- **Server-Side Image & Document Generation** — Generate thumbnails, dynamic social cards, barcodes, invoices, and print previews inside Linux Docker containers without `libgdiplus`.
-- **Cross-Platform UI & 2D Games** — Pair seamlessly with cross-platform frameworks such as Avalonia UI.
+- **Server-Side Image & Document Generation:** Generate thumbnails, dynamic social cards, barcodes, invoices, and print previews inside Linux Docker containers without `libgdiplus`.
+- **Cross-Platform UI & 2D Games:** Pair seamlessly with cross-platform frameworks such as Avalonia UI.
 
 ---
 

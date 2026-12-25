@@ -17,7 +17,14 @@ internal static partial class BrowserScreenCapture
     public static SKBitmap Capture(int sourceX, int sourceY, int width, int height)
     {
         // Tier 1: Host-registered frame provider via AppContext.SetData.
-        if (TryCaptureFromFrameProvider(sourceX, sourceY, width, height, out SKBitmap? providedBitmap))
+        if (ScreenCaptureBufferHelper.TryCaptureFromFrameProvider(
+            ScreenFrameProviderDataKey,
+            SKColorType.Rgba8888,
+            sourceX,
+            sourceY,
+            width,
+            height,
+            out SKBitmap? providedBitmap))
         {
             return providedBitmap!;
         }
@@ -39,58 +46,6 @@ internal static partial class BrowserScreenCapture
             + "Register an active getDisplayMedia() <video> on globalThis.__systemDrawingSkiaScreenVideo, "
             + "set AppContext.SetData(\"System.Drawing.Skia.Browser.ScreenFrameProvider\", provider), "
             + "or ensure a visible readable <canvas> element is present in the DOM.");
-    }
-
-    private static bool TryCaptureFromFrameProvider(
-        int sourceX,
-        int sourceY,
-        int width,
-        int height,
-        out SKBitmap? bitmap)
-    {
-        bitmap = null;
-        object? provider = AppContext.GetData(ScreenFrameProviderDataKey);
-        if (provider is null)
-        {
-            return false;
-        }
-
-        try
-        {
-            if (provider is Func<SKBitmap?> bitmapProvider)
-            {
-                using SKBitmap? fullFrame = bitmapProvider();
-                if (fullFrame is null || fullFrame.Width <= 0 || fullFrame.Height <= 0)
-                {
-                    return false;
-                }
-
-                var cropped = new SKBitmap(width, height, SKColorType.Rgba8888, SKAlphaType.Premul);
-                using var canvas = new SKCanvas(cropped);
-                canvas.Clear(SKColors.Transparent);
-                canvas.DrawBitmap(fullFrame, -sourceX, -sourceY);
-                bitmap = cropped;
-                return true;
-            }
-
-            if (provider is Func<(byte[] RgbaPixels, int Width, int Height, int RowBytes)?> rawProvider)
-            {
-                (byte[] RgbaPixels, int Width, int Height, int RowBytes)? frame = rawProvider();
-                if (frame is not { } f || f.RgbaPixels is null || f.Width <= 0 || f.Height <= 0 || f.RowBytes <= 0)
-                {
-                    return false;
-                }
-
-                bitmap = CropRgbaBuffer(f.RgbaPixels, f.Width, f.Height, f.RowBytes, sourceX, sourceY, width, height);
-                return true;
-            }
-        }
-        catch
-        {
-            return false;
-        }
-
-        return false;
     }
 
     private static bool TryCaptureFromDisplayVideo(
@@ -371,55 +326,6 @@ internal static partial class BrowserScreenCapture
         }
 
         return bitmap;
-    }
-
-    private static unsafe SKBitmap CropRgbaBuffer(
-        byte[] sourcePixels,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceRowBytes,
-        int sourceX,
-        int sourceY,
-        int width,
-        int height)
-    {
-        var result = new SKBitmap(width, height, SKColorType.Rgba8888, SKAlphaType.Premul);
-        result.Erase(SKColors.Transparent);
-
-        int srcStartX = Math.Max(0, sourceX);
-        int srcStartY = Math.Max(0, sourceY);
-        int srcEndX = Math.Min(sourceWidth, sourceX + width);
-        int srcEndY = Math.Min(sourceHeight, sourceY + height);
-
-        int copyWidth = srcEndX - srcStartX;
-        int copyHeight = srcEndY - srcStartY;
-        if (copyWidth <= 0 || copyHeight <= 0)
-        {
-            return result;
-        }
-
-        int dstStartX = srcStartX - sourceX;
-        int dstStartY = srcStartY - sourceY;
-        int dstRowBytes = result.RowBytes;
-        int copyBytes = copyWidth * 4;
-        byte* dstBase = (byte*)result.GetPixels();
-
-        fixed (byte* srcBase = sourcePixels)
-        {
-            for (int row = 0; row < copyHeight; row++)
-            {
-                int srcOffset = ((srcStartY + row) * sourceRowBytes) + (srcStartX * 4);
-                if (srcOffset < 0 || srcOffset + copyBytes > sourcePixels.Length)
-                {
-                    break;
-                }
-
-                byte* dstRow = dstBase + ((dstStartY + row) * dstRowBytes) + (dstStartX * 4);
-                Buffer.MemoryCopy(srcBase + srcOffset, dstRow, copyBytes, copyBytes);
-            }
-        }
-
-        return result;
     }
 
     [JSImport("globalThis.document.createElement")]

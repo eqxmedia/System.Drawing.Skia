@@ -85,7 +85,9 @@ public sealed class Bitmap : Image
     public Bitmap(string filename, bool useIcm)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filename);
-        NativeBitmap = SKBitmap.Decode(filename) ?? throw new FileNotFoundException("Unable to decode image file.", filename);
+        DecodedImageResult decoded = MultiFrameImageCodec.DecodeFromFile(filename)
+            ?? throw new FileNotFoundException("Unable to decode image file.", filename);
+        ApplyDecodedResult(decoded);
     }
 
     /// <summary>Initializes a new instance of the <see cref="Bitmap"/> class from the specified data stream.</summary>
@@ -98,7 +100,9 @@ public sealed class Bitmap : Image
     public Bitmap(Stream stream, bool useIcm)
     {
         ArgumentNullException.ThrowIfNull(stream);
-        NativeBitmap = SKBitmap.Decode(stream) ?? throw new ArgumentException("Unable to decode image stream.", nameof(stream));
+        DecodedImageResult decoded = MultiFrameImageCodec.DecodeFromStream(stream)
+            ?? throw new ArgumentException("Unable to decode image stream.", nameof(stream));
+        ApplyDecodedResult(decoded);
     }
 
     /// <summary>Initializes a new instance of the <see cref="Bitmap"/> class from a specified resource.</summary>
@@ -110,7 +114,9 @@ public sealed class Bitmap : Image
         using Stream stream = type.Assembly.GetManifestResourceStream(fullName)
             ?? type.Assembly.GetManifestResourceStream(resource)
             ?? throw new ArgumentException($"Resource '{resource}' cannot be found in class '{type}'.", nameof(resource));
-        NativeBitmap = SKBitmap.Decode(stream) ?? throw new ArgumentException("Unable to decode resource stream.", nameof(resource));
+        DecodedImageResult decoded = MultiFrameImageCodec.DecodeFromStream(stream)
+            ?? throw new ArgumentException("Unable to decode resource stream.", nameof(resource));
+        ApplyDecodedResult(decoded);
     }
 
     /// <summary>Initializes a new instance of the <see cref="Bitmap"/> class from the specified existing image.</summary>
@@ -369,7 +375,11 @@ public sealed class Bitmap : Image
         SKBitmap subset = NativeBitmapBufferPool.CreateBitmap(rect.Width, rect.Height);
         using var canvas = new SKCanvas(subset);
         canvas.DrawBitmap(bmp, new SKRect(rect.Left, rect.Top, rect.Right, rect.Bottom), new SKRect(0, 0, rect.Width, rect.Height));
-        return new Bitmap(subset);
+        return new Bitmap(subset)
+        {
+            DpiXValue = DpiXValue,
+            DpiYValue = DpiYValue,
+        };
     }
 
     /// <summary>Creates a copy of the section of this <see cref="Bitmap"/> defined with a specified <see cref="PixelFormat"/> enumeration.</summary>
@@ -386,6 +396,8 @@ public sealed class Bitmap : Image
     public override object Clone()
     {
         SKBitmap bmp = NativeBitmap ?? throw new ObjectDisposedException(nameof(Bitmap));
-        return new Bitmap(bmp.Copy());
+        var clone = new Bitmap(bmp.Copy());
+        CopyMetadataAndFramesTo(clone);
+        return clone;
     }
 }

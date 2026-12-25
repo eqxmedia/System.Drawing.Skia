@@ -59,6 +59,9 @@ public sealed class Pen : MarshalByRefObject, ICloneable, IDisposable
     /// <summary>Gets or sets the color of this <see cref="Pen"/>.</summary>
     public Color Color { get; set; }
 
+    internal bool HasTranslucentColors
+        => Brush is not null ? Brush.HasTranslucentColors : Color.A is > 0 and < 255;
+
     /// <summary>Gets or sets the <see cref="Brush"/> that determines attributes of this <see cref="Pen"/>.</summary>
     public Brush? Brush { get; set; }
 

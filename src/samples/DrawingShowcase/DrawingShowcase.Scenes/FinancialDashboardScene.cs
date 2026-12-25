@@ -34,21 +34,29 @@ internal sealed class FinancialDashboardScene : IShowcaseScene
 
     public string? Render(Graphics g, int width, int height, SceneParameters p)
     {
-        Color accent = SceneHelpers.GetAccent(p.PaletteIndex);
-        g.Clear(Color.FromArgb(255, 15, 23, 42));
+        bool dark = p.DarkTheme;
+        Color accent = SceneHelpers.GetAccent(p.PaletteIndex, dark);
+        g.Clear(dark ? Color.FromArgb(255, 11, 17, 32) : Color.FromArgb(255, 248, 250, 252));
 
         // Header bar
-        using (var hdrBrush = new LinearGradientBrush(new Rectangle(0, 0, width, 54), Color.FromArgb(255, 30, 41, 59), Color.FromArgb(255, 15, 23, 42), LinearGradientMode.Horizontal))
+        Color hdrStart = dark ? Color.FromArgb(255, 24, 34, 54) : Color.FromArgb(255, 238, 242, 249);
+        Color hdrEnd = dark ? Color.FromArgb(255, 15, 23, 42) : Color.FromArgb(255, 255, 255, 255);
+        using (var hdrBrush = new LinearGradientBrush(new Rectangle(0, 0, width, 54), hdrStart, hdrEnd, LinearGradientMode.Horizontal))
+        {
             g.FillRectangle(hdrBrush, 0, 0, width, 54);
+        }
+
         using (var accentStrip = new SolidBrush(accent))
+        {
             g.FillRectangle(accentStrip, 0, 0, width, 3);
+        }
 
         using var titleFont = new Font("Arial", 12f, FontStyle.Bold);
         using var subFont = new Font("Arial", 8f, FontStyle.Regular);
         using var kpiValFont = new Font("Arial", 13f, FontStyle.Bold);
-        using var whiteBrush = new SolidBrush(Color.FromArgb(255, 241, 245, 249));
-        using var mutedBrush = new SolidBrush(Color.FromArgb(255, 148, 163, 184));
-        using var greenBrush = new SolidBrush(Color.FromArgb(255, 52, 211, 153));
+        using var whiteBrush = new SolidBrush(SceneHelpers.TextPrimary(dark));
+        using var mutedBrush = new SolidBrush(SceneHelpers.TextSecondary(dark));
+        using var greenBrush = new SolidBrush(dark ? Color.FromArgb(255, 52, 211, 153) : Color.FromArgb(255, 5, 150, 105));
 
         g.DrawString("PORTFOLIO PERFORMANCE · Q4 TELEMETRY", titleFont, whiteBrush, 18, 12);
         g.DrawString("Pure System.Drawing rendering pipeline (zero platform-specific APIs)", subFont, mutedBrush, 18, 33);
@@ -65,8 +73,8 @@ internal sealed class FinancialDashboardScene : IShowcaseScene
         for (int i = 0; i < 3; i++)
         {
             int cx = 18 + i * (cardW + cardGap);
-            using var cardBg = new SolidBrush(Color.FromArgb(255, 30, 41, 59));
-            using var cardBorder = new Pen(Color.FromArgb(255, 51, 65, 85), 1f);
+            using var cardBg = new SolidBrush(SceneHelpers.CardBg(dark));
+            using var cardBorder = new Pen(SceneHelpers.CardBorder(dark), 1f);
             g.FillRectangle(cardBg, cx, cardY, cardW, cardH);
             g.DrawRectangle(cardBorder, cx, cardY, cardW, cardH);
             using var topBar = new SolidBrush(i == 0 ? accent : (i == 1 ? Color.FromArgb(255, 56, 189, 248) : Color.FromArgb(255, 52, 211, 153)));
@@ -79,8 +87,8 @@ internal sealed class FinancialDashboardScene : IShowcaseScene
 
         // Main chart panel
         var chartPanel = new Rectangle(18, 146, width - 36, height - 164);
-        using (var panelBg = new SolidBrush(Color.FromArgb(255, 22, 31, 48)))
-        using (var panelBorder = new Pen(Color.FromArgb(255, 51, 65, 85), 1f))
+        using (var panelBg = new SolidBrush(dark ? Color.FromArgb(255, 18, 27, 44) : Color.White))
+        using (var panelBorder = new Pen(SceneHelpers.CardBorder(dark), 1f))
         {
             g.FillRectangle(panelBg, chartPanel);
             g.DrawRectangle(panelBorder, chartPanel);
@@ -138,7 +146,7 @@ internal sealed class FinancialDashboardScene : IShowcaseScene
             g.DrawCurve(curvePen, pts, p.Tension);
         }
 
-        using (var dotFill = new SolidBrush(Color.FromArgb(255, 15, 23, 42)))
+        using (var dotFill = new SolidBrush(dark ? Color.FromArgb(255, 15, 23, 42) : Color.White))
         using (var dotRing = new Pen(accent, 2f))
         {
             foreach (var pt in pts)

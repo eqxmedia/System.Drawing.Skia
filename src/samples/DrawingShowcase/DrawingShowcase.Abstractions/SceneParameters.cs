@@ -2,6 +2,7 @@ namespace DrawingShowcase.Abstractions;
 
 public sealed record SceneParameters
 {
+    public bool DarkTheme { get; init; } = true;
     public bool AntiAlias { get; init; } = true;
     public float PenWidth { get; init; } = 2.0f;
     public float Tension { get; init; } = 0.5f;

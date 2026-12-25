@@ -46,7 +46,8 @@ internal sealed class ImageEffectsStudioScene : IShowcaseScene
 
     public string? Render(Graphics g, int width, int height, SceneParameters p)
     {
-        SceneHelpers.DrawSubtleGrid(g, width, height);
+        bool dark = p.DarkTheme;
+        SceneHelpers.DrawSubtleGrid(g, width, height, dark);
         int idx = p.EffectIndex % EffectNames.Length;
         string name = EffectNames[idx];
 
@@ -58,12 +59,12 @@ internal sealed class ImageEffectsStudioScene : IShowcaseScene
 
         // Left: Original
         var c1 = new RectangleF(pad, pad, cw, topH - pad);
-        SceneHelpers.DrawCard(g, c1, "Original Artwork", Color.FromArgb(255, 100, 116, 139));
+        SceneHelpers.DrawCard(g, c1, "Original Artwork", Color.FromArgb(255, 100, 116, 139), dark);
         g.DrawImage(source, new RectangleF(c1.X + 12, c1.Y + 34, cw - 24, c1.Height - 46));
 
         // Right: Selected Effect
         var c2 = new RectangleF(pad * 2 + cw, pad, cw, topH - pad);
-        SceneHelpers.DrawCard(g, c2, $"{name} ({p.EffectIntensity:F0}%)", Color.FromArgb(255, 79, 70, 229));
+        SceneHelpers.DrawCard(g, c2, $"{name} ({p.EffectIntensity:F0}%)", Color.FromArgb(255, 99, 102, 241), dark);
         using (var processed = (Bitmap)source.Clone())
         using (var effect = CreateEffect(idx, p.EffectIntensity))
         {
@@ -86,7 +87,7 @@ internal sealed class ImageEffectsStudioScene : IShowcaseScene
         for (int i = 0; i < strip.Length; i++)
         {
             var card = new RectangleF(pad + i * (sw + pad), botY, sw, botH);
-            SceneHelpers.DrawCard(g, card, strip[i].Title, Color.FromArgb(255, 14, 165, 233));
+            SceneHelpers.DrawCard(g, card, strip[i].Title, Color.FromArgb(255, 14, 165, 233), dark);
             using var thumb = (Bitmap)source.Clone();
             using var eff = strip[i].Factory();
             thumb.ApplyEffect(eff, new Rectangle(0, 0, thumb.Width, thumb.Height));

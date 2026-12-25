@@ -1,28 +1,35 @@
-extern alias SkiaShim;
-
 using System.Reflection;
 using System.Runtime.Loader;
 
-namespace ScottPlotRedirectSample.WinForms;
+namespace RedirectSample.Common;
 
 /// <summary>
 /// Custom <see cref="AssemblyLoadContext"/> that loads a precompiled third-party library
 /// (built against <c>System.Drawing.Common</c>) and redirects its <c>System.Drawing.Common</c>
-/// references to <c>System.Drawing.Skia</c> via a type-forwarding <c>System.Drawing.Common.dll</c> facade
-/// (satisfying .NET's simple-name validation rule in <see cref="AssemblyLoadContext"/>).
+/// references to <c>System.Drawing.Skia</c> via a type-forwarding <c>System.Drawing.Common.dll</c> facade.
 /// </summary>
-internal sealed class SkiaDrawingLoadContext : AssemblyLoadContext
+public sealed class SkiaDrawingLoadContext : AssemblyLoadContext
 {
-    private static readonly Assembly s_skiaAssembly = typeof(SkiaShim::System.Drawing.Bitmap).Assembly;
+    private static readonly Assembly s_skiaAssembly = typeof(System.Drawing.Bitmap).Assembly;
     private readonly AssemblyDependencyResolver _resolver;
     private readonly string _facadeAssemblyPath;
     private Assembly? _facadeAssembly;
 
-    public SkiaDrawingLoadContext(string pluginAssemblyPath, string facadeAssemblyPath)
+    public SkiaDrawingLoadContext(
+        string pluginAssemblyPath,
+        string facadeAssemblyPath,
+        bool hookDefaultContextForLegacyNetFramework = false)
         : base(nameof(SkiaDrawingLoadContext), isCollectible: false)
     {
         _resolver = new AssemblyDependencyResolver(pluginAssemblyPath);
         _facadeAssemblyPath = facadeAssemblyPath;
+
+        if (hookDefaultContextForLegacyNetFramework)
+        {
+            // Legacy .NET Framework assemblies reference System.Drawing v4.0,
+            // which forwards to System.Drawing.Common inside AssemblyLoadContext.Default.
+            Default.Resolving += OnDefaultResolving;
+        }
     }
 
     protected override Assembly? Load(AssemblyName assemblyName)
@@ -39,5 +46,15 @@ internal sealed class SkiaDrawingLoadContext : AssemblyLoadContext
 
         string? assemblyPath = _resolver.ResolveAssemblyToPath(assemblyName);
         return assemblyPath is not null ? LoadFromAssemblyPath(assemblyPath) : null;
+    }
+
+    private Assembly? OnDefaultResolving(AssemblyLoadContext context, AssemblyName assemblyName)
+    {
+        if (string.Equals(assemblyName.Name, "System.Drawing.Common", StringComparison.OrdinalIgnoreCase))
+        {
+            return _facadeAssembly ??= context.LoadFromAssemblyPath(_facadeAssemblyPath);
+        }
+
+        return null;
     }
 }

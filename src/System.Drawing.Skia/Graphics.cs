@@ -27,29 +27,57 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
 
     private static readonly SKSurfaceProperties s_defaultSurfaceProperties = new(SKPixelGeometry.RgbHorizontal);
     private static readonly SKPaint s_sourceCopyPaint = new() { BlendMode = SKBlendMode.Src };
+    private const float DeviceInfiniteClipBound = 65_536f;
+
+    private readonly struct SavedGraphicsFrame
+    {
+        public required int StateId { get; init; }
+        public required bool IsContainer { get; init; }
+        public required SKMatrix TotalMatrix { get; init; }
+        public required SKMatrix ContainerRootMatrix { get; init; }
+        public required SKMatrix ContainerBaseMatrix { get; init; }
+        public required SKPath? ContainerClipPath { get; init; }
+        public required SKPath? OwnDeviceClipPath { get; init; }
+        public required SmoothingMode SmoothingMode { get; init; }
+        public required CompositingMode CompositingMode { get; init; }
+        public required CompositingQuality CompositingQuality { get; init; }
+        public required InterpolationMode InterpolationMode { get; init; }
+        public required PixelOffsetMode PixelOffsetMode { get; init; }
+        public required TextRenderingHint TextRenderingHint { get; init; }
+        public required int TextContrast { get; init; }
+        public required GraphicsUnit PageUnit { get; init; }
+        public required float PageScale { get; init; }
+        public required Point RenderingOrigin { get; init; }
+
+        public void DisposePaths()
+        {
+            ContainerClipPath?.Dispose();
+            OwnDeviceClipPath?.Dispose();
+        }
+    }
 
     private readonly SKSurface? _ownedSurface;
     private readonly Image? _targetImage;
+    private readonly nint _externalHdc;
     private readonly SKCanvas _canvas;
     private readonly bool _ownsCanvas;
     private readonly int _baseSaveCount;
     private readonly SKMatrix _baseMatrix;
     private readonly float _dpiX;
     private readonly float _dpiY;
-    private SKPaint? _reusableFillPaint;
-    private SKColor _reusableFillColor;
-    private bool _reusableFillAntialias;
-    private SKPaint? _reusableStrokePaint;
-    private SKColor _reusableStrokeColor;
-    private float _reusableStrokeWidth;
-    private bool _reusableStrokeAntialias;
-    private SKStrokeCap _reusableStrokeCap;
-    private SKStrokeJoin _reusableStrokeJoin;
-    private float _reusableStrokeMiter;
-    private SKPathEffect? _reusableStrokePathEffect;
+    private SKMatrix _containerRootMatrix;
+    private SKMatrix _containerBaseMatrix;
+    private GraphicsUnit _pageUnit = GraphicsUnit.Display;
+    private float _pageScale = 1f;
+    private SKPath? _containerClipPath;
+    private SKPath? _ownDeviceClipPath;
+    private Stack<SavedGraphicsFrame>? _stateStack;
+    private int _nextStateId;
+    private readonly GraphicsPaintCache _paintCache = new();
     private bool _matrixDirty;
     private bool _isPureTranslation;
     private float _cachedDeviceScale;
+    private nint _activeHdc;
     private bool _disposed;
 
     private Graphics(
@@ -58,14 +86,18 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
         SKSurface? ownedSurface = null,
         float dpiX = SkiaExtensions.DefaultDpi,
         float dpiY = SkiaExtensions.DefaultDpi,
-        Image? targetImage = null)
+        Image? targetImage = null,
+        nint externalHdc = 0)
     {
         _ownedSurface = ownedSurface;
         _targetImage = targetImage;
+        _externalHdc = externalHdc;
         _canvas = canvas;
         _ownsCanvas = ownsCanvas;
         _baseSaveCount = canvas.SaveCount;
         _baseMatrix = canvas.TotalMatrix;
+        _containerRootMatrix = _baseMatrix;
+        _containerBaseMatrix = _baseMatrix;
         UpdateMatrixMetrics(_baseMatrix);
         _dpiX = dpiX > 0f ? dpiX : SkiaExtensions.DefaultDpi;
         _dpiY = dpiY > 0f ? dpiY : SkiaExtensions.DefaultDpi;
@@ -85,8 +117,53 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
     public InterpolationMode InterpolationMode { get; set; } = InterpolationMode.Default;
     public PixelOffsetMode PixelOffsetMode { get; set; } = PixelOffsetMode.Default;
     public TextRenderingHint TextRenderingHint { get; set; } = TextRenderingHint.SystemDefault;
-    public GraphicsUnit PageUnit { get; set; } = GraphicsUnit.Display;
-    public float PageScale { get; set; } = 1f;
+
+    public GraphicsUnit PageUnit
+    {
+        get => _pageUnit;
+        set
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (value == GraphicsUnit.World)
+            {
+                throw new ArgumentException("PageUnit cannot be set to GraphicsUnit.World.", nameof(value));
+            }
+
+            if (_pageUnit == value)
+            {
+                return;
+            }
+
+            using Matrix world = Transform;
+            _pageUnit = value;
+            _containerBaseMatrix = ComputeEffectiveContainerBase();
+            Transform = world;
+        }
+    }
+
+    public float PageScale
+    {
+        get => _pageScale;
+        set
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (value <= 0f || float.IsNaN(value) || float.IsInfinity(value))
+            {
+                throw new ArgumentException("PageScale must be a positive finite number.", nameof(value));
+            }
+
+            if (_pageScale == value)
+            {
+                return;
+            }
+
+            using Matrix world = Transform;
+            _pageScale = value;
+            _containerBaseMatrix = ComputeEffectiveContainerBase();
+            Transform = world;
+        }
+    }
+
     public Point RenderingOrigin { get; set; }
     public int TextContrast { get; set; } = 4;
 
@@ -95,7 +172,7 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
         get
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_baseMatrix.TryInvert(out SKMatrix invBase))
+            if (_containerBaseMatrix.TryInvert(out SKMatrix invBase))
             {
                 return Matrix.FromSKMatrix(invBase.PreConcat(_canvas.TotalMatrix));
             }
@@ -106,7 +183,7 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             ArgumentNullException.ThrowIfNull(value);
-            SKMatrix combined = _baseMatrix.PreConcat(value.ToSKMatrix());
+            SKMatrix combined = _containerBaseMatrix.PreConcat(value.ToSKMatrix());
             _canvas.SetMatrix(combined);
             UpdateMatrixMetrics(combined);
         }
@@ -115,8 +192,8 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
     public void ResetTransform()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        _canvas.SetMatrix(_baseMatrix);
-        UpdateMatrixMetrics(_baseMatrix);
+        _canvas.SetMatrix(_containerBaseMatrix);
+        UpdateMatrixMetrics(_containerBaseMatrix);
     }
 
     public void MultiplyTransform(Matrix matrix) => MultiplyTransform(matrix, MatrixOrder.Prepend);
@@ -199,8 +276,24 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
         get
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            SKRect b = _canvas.LocalClipBounds;
-            return new Region(new RectangleF(b.Left, b.Top, b.Width, b.Height));
+            if (_ownDeviceClipPath is null)
+            {
+                return new Region();
+            }
+
+            if (_ownDeviceClipPath.IsEmpty)
+            {
+                return Region.FromSKPath(path: null, takeOwnership: false);
+            }
+
+            var worldPath = new SKPath(_ownDeviceClipPath);
+            SKMatrix total = _canvas.TotalMatrix;
+            if (!total.IsIdentity && total.TryInvert(out SKMatrix invTotal))
+            {
+                worldPath.Transform(invTotal);
+            }
+
+            return Region.FromSKPath(worldPath, takeOwnership: true);
         }
         set
         {
@@ -215,64 +308,176 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
         get
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_ownDeviceClipPath is null)
+            {
+                return new RectangleF(-Region.InfiniteBound, -Region.InfiniteBound, Region.InfiniteBound * 2f, Region.InfiniteBound * 2f);
+            }
+
+            if (_ownDeviceClipPath.IsEmpty)
+            {
+                return RectangleF.Empty;
+            }
+
+            using Region clip = Clip;
+            return clip.GetBounds(this);
+        }
+    }
+
+    public RectangleF VisibleClipBounds
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_canvas.IsClipEmpty)
+            {
+                return RectangleF.Empty;
+            }
+
             SKRect b = _canvas.LocalClipBounds;
             return new RectangleF(b.Left, b.Top, b.Width, b.Height);
         }
     }
 
-    public RectangleF VisibleClipBounds => ClipBounds;
-    public bool IsClipEmpty => _canvas.IsClipEmpty;
-    public bool IsVisibleClipEmpty => _canvas.IsClipEmpty;
-
-    public IntPtr GetHdc() => IntPtr.Zero;
-    public void ReleaseHdc() { }
-    public void ReleaseHdc(IntPtr hdc) { }
-    public void Flush() => _canvas.Flush();
-    public void Flush(FlushIntention intention) => _canvas.Flush();
-
-    public GraphicsState Save() => new(_canvas.Save());
-    public void Restore(GraphicsState gstate)
+    public bool IsClipEmpty
     {
-        ArgumentNullException.ThrowIfNull(gstate);
-        _canvas.RestoreToCount(gstate.NativeState);
-        _matrixDirty = true;
+        get
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _ownDeviceClipPath is not null && _ownDeviceClipPath.IsEmpty;
+        }
     }
 
-    public GraphicsContainer BeginContainer() => new(_canvas.Save());
-    public GraphicsContainer BeginContainer(RectangleF dstrect, RectangleF srcrect, GraphicsUnit unit) => new(_canvas.Save());
-    public GraphicsContainer BeginContainer(Rectangle dstrect, Rectangle srcrect, GraphicsUnit unit) => new(_canvas.Save());
+    public bool IsVisibleClipEmpty
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _canvas.IsClipEmpty;
+        }
+    }
+
+    public IntPtr GetHdc()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_activeHdc != 0)
+        {
+            throw new InvalidOperationException("Device context handle is already in use; call ReleaseHdc before calling GetHdc again.");
+        }
+
+        _canvas.Flush();
+        _activeHdc = GdiHandleInterop.AcquireHdc(_canvas, _ownedSurface, _targetImage, _dpiX, _dpiY);
+        return _activeHdc;
+    }
+
+    public void ReleaseHdc()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_activeHdc == 0)
+        {
+            throw new InvalidOperationException("No active device context handle to release.");
+        }
+
+        nint hdc = _activeHdc;
+        _activeHdc = 0;
+        GdiHandleInterop.ReleaseHdc(hdc);
+    }
+
+    public void ReleaseHdc(IntPtr hdc)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ReleaseHdcInternal(hdc);
+    }
+
+    public void Flush()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _canvas.Flush();
+        if (_externalHdc != 0 && _ownedSurface is not null)
+        {
+            GdiHandleInterop.BlitSurfaceToHdc(_ownedSurface, _externalHdc);
+        }
+
+        if (_targetImage is Metafile mf)
+        {
+            mf.FlushRecordingIfNeeded();
+        }
+    }
+
+    public void Flush(FlushIntention intention) => Flush();
+
+    public GraphicsState Save()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        int id = PushStateFrame(isContainer: false);
+        return new GraphicsState(id);
+    }
+
+    public void Restore(GraphicsState gstate)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(gstate);
+        PopStateFrame(gstate.NativeState, expectContainer: false);
+    }
+
+    public GraphicsContainer BeginContainer()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        int id = PushContainerFrame(SKMatrix.Identity);
+        return new GraphicsContainer(id);
+    }
+
+    public GraphicsContainer BeginContainer(RectangleF dstrect, RectangleF srcrect, GraphicsUnit unit)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        SKMatrix containerMapping = SKMatrix.Identity;
+        if (srcrect.Width != 0f && srcrect.Height != 0f)
+        {
+            float unitScaleX = GetUnitToDeviceScale(unit, _dpiX);
+            float unitScaleY = GetUnitToDeviceScale(unit, _dpiY);
+            float sx = (dstrect.Width / srcrect.Width) * unitScaleX;
+            float sy = (dstrect.Height / srcrect.Height) * unitScaleY;
+            containerMapping = SKMatrix.CreateTranslation(dstrect.X, dstrect.Y)
+                .PreConcat(SKMatrix.CreateScale(sx, sy))
+                .PreConcat(SKMatrix.CreateTranslation(-srcrect.X, -srcrect.Y));
+        }
+
+        int id = PushContainerFrame(containerMapping);
+        return new GraphicsContainer(id);
+    }
+
+    public GraphicsContainer BeginContainer(Rectangle dstrect, Rectangle srcrect, GraphicsUnit unit)
+        => BeginContainer((RectangleF)dstrect, (RectangleF)srcrect, unit);
+
     public void EndContainer(GraphicsContainer container)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(container);
-        _canvas.RestoreToCount(container.NativeGraphicsContainer);
-        _matrixDirty = true;
+        PopStateFrame(container.NativeGraphicsContainer, expectContainer: true);
     }
 
     public void SetClip(Region region, CombineMode combineMode)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(region);
-        EnsureClipSaveLevel();
-        if (!region.IsInfiniteRegion)
+        if (region.IsInfiniteRegion)
         {
-            SKClipOperation op = combineMode == CombineMode.Exclude ? SKClipOperation.Difference : SKClipOperation.Intersect;
-            _canvas.ClipRegion(region.NativeRegion, op);
+            ApplyDeviceClipPath(devNew: null, isNewInfinite: true, combineMode);
+            return;
         }
+
+        if (region.IsEmptyRegion || region.InternalPath is null)
+        {
+            ApplyDeviceClipPath(devNew: null, isNewInfinite: false, combineMode);
+            return;
+        }
+
+        SKPath devPath = TransformWorldPathToDevice(region.InternalPath);
+        ApplyDeviceClipPath(devPath, isNewInfinite: false, combineMode);
     }
 
-    public void SetClip(Rectangle rect)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        EnsureClipSaveLevel();
-        _canvas.ClipRect(rect.ToSKRect());
-    }
+    public void SetClip(Rectangle rect) => SetClip((RectangleF)rect, CombineMode.Replace);
 
-    public void SetClip(RectangleF rect)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        EnsureClipSaveLevel();
-        _canvas.ClipRect(rect.ToSKRect());
-    }
+    public void SetClip(RectangleF rect) => SetClip(rect, CombineMode.Replace);
 
     public void SetClip(GraphicsPath path) => SetClip(path, CombineMode.Replace);
 
@@ -280,50 +485,42 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(path);
-        EnsureClipSaveLevel();
-        SKClipOperation op = combineMode == CombineMode.Exclude ? SKClipOperation.Difference : SKClipOperation.Intersect;
-        _canvas.ClipPath(path.GetSKPath(), op, IsAntialiasEnabled());
+        SKPath skPath = path.GetSKPath();
+        if (skPath.IsEmpty)
+        {
+            ApplyDeviceClipPath(devNew: null, isNewInfinite: false, combineMode);
+            return;
+        }
+
+        SKPath devPath = TransformWorldPathToDevice(skPath);
+        ApplyDeviceClipPath(devPath, isNewInfinite: false, combineMode);
     }
 
     /// <summary>Resets the clip region of this <see cref="Graphics"/> to an infinite region.</summary>
     public void ResetClip()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        SKMatrix currentMatrix = _canvas.TotalMatrix;
-        if (_canvas.SaveCount > _baseSaveCount)
+        if (_ownDeviceClipPath is null)
         {
-            _canvas.RestoreToCount(_baseSaveCount);
+            return;
         }
 
-        _canvas.SetMatrix(currentMatrix);
+        _ownDeviceClipPath.Dispose();
+        _ownDeviceClipPath = null;
+        SyncCanvasClipAndMatrix(_canvas.TotalMatrix);
     }
 
     /// <summary>Updates the clip region of this <see cref="Graphics"/> to exclude the area specified by a <see cref="Rectangle"/>.</summary>
-    public void ExcludeClip(Rectangle rect)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        EnsureClipSaveLevel();
-        _canvas.ClipRect(rect.ToSKRect(), SKClipOperation.Difference);
-    }
+    public void ExcludeClip(Rectangle rect) => SetClip((RectangleF)rect, CombineMode.Exclude);
 
     /// <summary>Updates the clip region of this <see cref="Graphics"/> to exclude the area specified by a <see cref="Region"/>.</summary>
     public void ExcludeClip(Region region) => SetClip(region, CombineMode.Exclude);
 
     /// <summary>Updates the clip region of this <see cref="Graphics"/> to the intersection of the current clip region and the specified <see cref="Rectangle"/>.</summary>
-    public void IntersectClip(Rectangle rect)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        EnsureClipSaveLevel();
-        _canvas.ClipRect(rect.ToSKRect(), SKClipOperation.Intersect);
-    }
+    public void IntersectClip(Rectangle rect) => SetClip((RectangleF)rect, CombineMode.Intersect);
 
     /// <summary>Updates the clip region of this <see cref="Graphics"/> to the intersection of the current clip region and the specified <see cref="RectangleF"/>.</summary>
-    public void IntersectClip(RectangleF rect)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        EnsureClipSaveLevel();
-        _canvas.ClipRect(rect.ToSKRect(), SKClipOperation.Intersect);
-    }
+    public void IntersectClip(RectangleF rect) => SetClip(rect, CombineMode.Intersect);
 
     /// <summary>Updates the clip region of this <see cref="Graphics"/> to the intersection of the current clip region and the specified <see cref="Region"/>.</summary>
     public void IntersectClip(Region region) => SetClip(region, CombineMode.Intersect);
@@ -339,38 +536,42 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
     }
 
     public void SetClip(Rectangle rect, CombineMode combineMode)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        if (combineMode == CombineMode.Replace)
-        {
-            ResetClip();
-        }
-
-        EnsureClipSaveLevel();
-        SKClipOperation op = combineMode == CombineMode.Exclude ? SKClipOperation.Difference : SKClipOperation.Intersect;
-        _canvas.ClipRect(rect.ToSKRect(), op);
-    }
+        => SetClip((RectangleF)rect, combineMode);
 
     public void SetClip(RectangleF rect, CombineMode combineMode)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (combineMode == CombineMode.Replace)
+        if (rect.Width <= 0f || rect.Height <= 0f)
         {
-            ResetClip();
+            ApplyDeviceClipPath(devNew: null, isNewInfinite: false, combineMode);
+            return;
         }
 
-        EnsureClipSaveLevel();
-        SKClipOperation op = combineMode == CombineMode.Exclude ? SKClipOperation.Difference : SKClipOperation.Intersect;
-        _canvas.ClipRect(rect.ToSKRect(), op);
+        var worldRectPath = new SKPath { FillType = SKPathFillType.EvenOdd };
+        worldRectPath.AddRect(rect.ToSKRect());
+        SKMatrix total = _canvas.TotalMatrix;
+        if (!total.IsIdentity)
+        {
+            worldRectPath.Transform(total);
+        }
+
+        ApplyDeviceClipPath(worldRectPath, isNewInfinite: false, combineMode);
     }
 
     /// <summary>Translates the clipping region of this <see cref="Graphics"/> by the specified amounts.</summary>
     public void TranslateClip(float dx, float dy)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        RectangleF bounds = ClipBounds;
-        bounds.Offset(dx, dy);
-        SetClip(bounds, CombineMode.Replace);
+        if (_ownDeviceClipPath is null || _ownDeviceClipPath.IsEmpty || (dx == 0f && dy == 0f))
+        {
+            return;
+        }
+
+        SKMatrix m = _canvas.TotalMatrix;
+        float devDx = (m.ScaleX * dx) + (m.SkewX * dy);
+        float devDy = (m.SkewY * dx) + (m.ScaleY * dy);
+        _ownDeviceClipPath.Offset(devDx, devDy);
+        SyncCanvasClipAndMatrix(m);
     }
 
     /// <summary>Translates the clipping region of this <see cref="Graphics"/> by the specified amounts.</summary>
@@ -460,12 +661,467 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
         clip = _canvas.IsClipEmpty ? null : Clip;
     }
 
-    private void EnsureClipSaveLevel()
+    private static float GetUnitToDeviceScale(GraphicsUnit unit, float dpi) => unit switch
     {
-        if (_canvas.SaveCount == _baseSaveCount)
+        GraphicsUnit.Point => dpi / 72f,
+        GraphicsUnit.Inch => dpi,
+        GraphicsUnit.Document => dpi / 300f,
+        GraphicsUnit.Millimeter => dpi / 25.4f,
+        _ => 1f,
+    };
+
+    private static SKPath CreateDeviceInfinitePath()
+    {
+        var path = new SKPath { FillType = SKPathFillType.EvenOdd };
+        path.AddRect(new SKRect(-DeviceInfiniteClipBound, -DeviceInfiniteClipBound, DeviceInfiniteClipBound, DeviceInfiniteClipBound));
+        return path;
+    }
+
+    private SKPath TransformWorldPathToDevice(SKPath worldPath)
+    {
+        var devPath = new SKPath(worldPath);
+        SKMatrix total = _canvas.TotalMatrix;
+        if (!total.IsIdentity)
+        {
+            devPath.Transform(total);
+        }
+
+        return devPath;
+    }
+
+    private void SetOwnClipEmpty()
+    {
+        if (_ownDeviceClipPath is null)
+        {
+            _ownDeviceClipPath = new SKPath();
+        }
+        else
+        {
+            _ownDeviceClipPath.Reset();
+        }
+    }
+
+    private void CombineOwnClipWith(SKPath other, SKPathOp op)
+    {
+        SKPath? combined = _ownDeviceClipPath!.Op(other, op);
+        if (combined is null)
+        {
+            return;
+        }
+
+        _ownDeviceClipPath.Dispose();
+        _ownDeviceClipPath = combined;
+    }
+
+    private void ApplyDeviceClipPath(SKPath? devNew, bool isNewInfinite, CombineMode combineMode)
+    {
+        bool isNewEmpty = !isNewInfinite && (devNew is null || devNew.IsEmpty);
+        bool isCurInfinite = _ownDeviceClipPath is null;
+        bool isCurEmpty = !isCurInfinite && _ownDeviceClipPath!.IsEmpty;
+
+        switch (combineMode)
+        {
+            case CombineMode.Replace:
+                {
+                    if (isNewInfinite)
+                    {
+                        devNew?.Dispose();
+                        if (_ownDeviceClipPath is null)
+                        {
+                            return;
+                        }
+
+                        _ownDeviceClipPath.Dispose();
+                        _ownDeviceClipPath = null;
+                    }
+                    else if (isNewEmpty)
+                    {
+                        devNew?.Dispose();
+                        SetOwnClipEmpty();
+                    }
+                    else
+                    {
+                        _ownDeviceClipPath?.Dispose();
+                        _ownDeviceClipPath = devNew;
+                    }
+
+                    break;
+                }
+
+            case CombineMode.Intersect:
+                {
+                    if (isNewInfinite)
+                    {
+                        devNew?.Dispose();
+                        return;
+                    }
+
+                    if (isNewEmpty)
+                    {
+                        devNew?.Dispose();
+                        SetOwnClipEmpty();
+                    }
+                    else if (isCurInfinite)
+                    {
+                        _ownDeviceClipPath = devNew;
+                    }
+                    else if (isCurEmpty)
+                    {
+                        devNew!.Dispose();
+                        return;
+                    }
+                    else
+                    {
+                        CombineOwnClipWith(devNew!, SKPathOp.Intersect);
+                        devNew!.Dispose();
+                    }
+
+                    break;
+                }
+
+            case CombineMode.Union:
+                {
+                    if (isCurInfinite)
+                    {
+                        devNew?.Dispose();
+                        return;
+                    }
+
+                    if (isNewInfinite)
+                    {
+                        devNew?.Dispose();
+                        _ownDeviceClipPath?.Dispose();
+                        _ownDeviceClipPath = null;
+                    }
+                    else if (isNewEmpty)
+                    {
+                        devNew?.Dispose();
+                        return;
+                    }
+                    else if (isCurEmpty)
+                    {
+                        _ownDeviceClipPath!.Dispose();
+                        _ownDeviceClipPath = devNew;
+                    }
+                    else
+                    {
+                        CombineOwnClipWith(devNew!, SKPathOp.Union);
+                        devNew!.Dispose();
+                    }
+
+                    break;
+                }
+
+            case CombineMode.Exclude:
+                {
+                    if (isNewEmpty || isCurEmpty)
+                    {
+                        devNew?.Dispose();
+                        return;
+                    }
+
+                    if (isNewInfinite)
+                    {
+                        devNew?.Dispose();
+                        SetOwnClipEmpty();
+                    }
+                    else
+                    {
+                        if (isCurInfinite)
+                        {
+                            _ownDeviceClipPath = CreateDeviceInfinitePath();
+                        }
+
+                        CombineOwnClipWith(devNew!, SKPathOp.Difference);
+                        devNew!.Dispose();
+                    }
+
+                    break;
+                }
+
+            case CombineMode.Complement:
+                {
+                    if (isCurInfinite || isNewEmpty)
+                    {
+                        devNew?.Dispose();
+                        SetOwnClipEmpty();
+                    }
+                    else if (isCurEmpty)
+                    {
+                        if (isNewInfinite)
+                        {
+                            devNew?.Dispose();
+                            _ownDeviceClipPath!.Dispose();
+                            _ownDeviceClipPath = null;
+                        }
+                        else
+                        {
+                            _ownDeviceClipPath!.Dispose();
+                            _ownDeviceClipPath = devNew;
+                        }
+                    }
+                    else if (isNewInfinite)
+                    {
+                        devNew?.Dispose();
+                        using SKPath infDev = CreateDeviceInfinitePath();
+                        CombineOwnClipWith(infDev, SKPathOp.ReverseDifference);
+                    }
+                    else
+                    {
+                        CombineOwnClipWith(devNew!, SKPathOp.ReverseDifference);
+                        devNew!.Dispose();
+                    }
+
+                    break;
+                }
+
+            case CombineMode.Xor:
+                {
+                    if (isNewEmpty)
+                    {
+                        devNew?.Dispose();
+                        return;
+                    }
+
+                    if (isCurEmpty)
+                    {
+                        if (isNewInfinite)
+                        {
+                            devNew?.Dispose();
+                            _ownDeviceClipPath!.Dispose();
+                            _ownDeviceClipPath = null;
+                        }
+                        else
+                        {
+                            _ownDeviceClipPath!.Dispose();
+                            _ownDeviceClipPath = devNew;
+                        }
+                    }
+                    else if (isCurInfinite && isNewInfinite)
+                    {
+                        devNew?.Dispose();
+                        SetOwnClipEmpty();
+                    }
+                    else
+                    {
+                        if (isCurInfinite)
+                        {
+                            _ownDeviceClipPath = CreateDeviceInfinitePath();
+                        }
+
+                        if (isNewInfinite)
+                        {
+                            devNew?.Dispose();
+                            using SKPath infDev = CreateDeviceInfinitePath();
+                            CombineOwnClipWith(infDev, SKPathOp.Xor);
+                        }
+                        else
+                        {
+                            CombineOwnClipWith(devNew!, SKPathOp.Xor);
+                            devNew!.Dispose();
+                        }
+                    }
+
+                    break;
+                }
+        }
+
+        SyncCanvasClipAndMatrix(_canvas.TotalMatrix);
+    }
+
+    private SKPath? CloneEffectiveDeviceClipPath()
+    {
+        if (_containerClipPath is null && _ownDeviceClipPath is null)
+        {
+            return null;
+        }
+
+        if (_containerClipPath is null)
+        {
+            return new SKPath(_ownDeviceClipPath!);
+        }
+
+        if (_ownDeviceClipPath is null)
+        {
+            return new SKPath(_containerClipPath);
+        }
+
+        if (_containerClipPath.IsEmpty || _ownDeviceClipPath.IsEmpty)
+        {
+            return new SKPath();
+        }
+
+        return _containerClipPath.Op(_ownDeviceClipPath, SKPathOp.Intersect) ?? new SKPath(_ownDeviceClipPath);
+    }
+
+    private void SyncCanvasClipAndMatrix(SKMatrix targetTotalMatrix)
+    {
+        if (_canvas.SaveCount > _baseSaveCount)
+        {
+            _canvas.RestoreToCount(_baseSaveCount);
+        }
+
+        if (_containerClipPath is not null || _ownDeviceClipPath is not null)
         {
             _canvas.Save();
+            _canvas.ResetMatrix();
+            ApplySingleDeviceClipToCanvas(_containerClipPath);
+            ApplySingleDeviceClipToCanvas(_ownDeviceClipPath);
         }
+
+        _canvas.SetMatrix(targetTotalMatrix);
+        UpdateMatrixMetrics(targetTotalMatrix);
+    }
+
+    private void ApplySingleDeviceClipToCanvas(SKPath? deviceClip)
+    {
+        if (deviceClip is null)
+        {
+            return;
+        }
+
+        if (deviceClip.IsEmpty)
+        {
+            _canvas.ClipRect(SKRect.Empty, SKClipOperation.Intersect, antialias: false);
+            return;
+        }
+
+        if (Region.TryExtractAxisAlignedRect(deviceClip, out SKRect rect))
+        {
+            _canvas.ClipRect(rect, SKClipOperation.Intersect, antialias: false);
+            return;
+        }
+
+        _canvas.ClipPath(deviceClip, SKClipOperation.Intersect, antialias: IsAntialiasEnabled());
+    }
+
+    private int PushStateFrame(bool isContainer)
+    {
+        int id = ++_nextStateId;
+        (_stateStack ??= new Stack<SavedGraphicsFrame>()).Push(new SavedGraphicsFrame
+        {
+            StateId = id,
+            IsContainer = isContainer,
+            TotalMatrix = _canvas.TotalMatrix,
+            ContainerRootMatrix = _containerRootMatrix,
+            ContainerBaseMatrix = _containerBaseMatrix,
+            ContainerClipPath = _containerClipPath is not null ? new SKPath(_containerClipPath) : null,
+            OwnDeviceClipPath = _ownDeviceClipPath is not null ? new SKPath(_ownDeviceClipPath) : null,
+            SmoothingMode = SmoothingMode,
+            CompositingMode = CompositingMode,
+            CompositingQuality = CompositingQuality,
+            InterpolationMode = InterpolationMode,
+            PixelOffsetMode = PixelOffsetMode,
+            TextRenderingHint = TextRenderingHint,
+            TextContrast = TextContrast,
+            PageUnit = _pageUnit,
+            PageScale = _pageScale,
+            RenderingOrigin = RenderingOrigin,
+        });
+        return id;
+    }
+
+    private int PushContainerFrame(SKMatrix relativeMapping)
+    {
+        int id = PushStateFrame(isContainer: true);
+        SKPath? effectiveClip = CloneEffectiveDeviceClipPath();
+        _containerClipPath?.Dispose();
+        _containerClipPath = effectiveClip;
+        _ownDeviceClipPath?.Dispose();
+        _ownDeviceClipPath = null;
+
+        SKMatrix newBase = _canvas.TotalMatrix.PreConcat(relativeMapping);
+        _containerRootMatrix = newBase;
+        _pageUnit = GraphicsUnit.Display;
+        _pageScale = 1f;
+        _containerBaseMatrix = newBase;
+        SyncCanvasClipAndMatrix(newBase);
+        return id;
+    }
+
+    private void PopStateFrame(int targetStateId, bool expectContainer)
+    {
+        if (_stateStack is null || _stateStack.Count == 0)
+        {
+            return;
+        }
+
+        bool found = false;
+        foreach (SavedGraphicsFrame candidate in _stateStack)
+        {
+            if (candidate.StateId == targetStateId && candidate.IsContainer == expectContainer)
+            {
+                found = true;
+                break;
+            }
+        }
+
+        if (!found)
+        {
+            return;
+        }
+
+        SavedGraphicsFrame restored = default;
+        while (_stateStack.Count > 0)
+        {
+            SavedGraphicsFrame popped = _stateStack.Pop();
+            if (popped.StateId == targetStateId && popped.IsContainer == expectContainer)
+            {
+                restored = popped;
+                break;
+            }
+
+            popped.DisposePaths();
+        }
+
+        _containerClipPath?.Dispose();
+        _containerClipPath = restored.ContainerClipPath;
+        _ownDeviceClipPath?.Dispose();
+        _ownDeviceClipPath = restored.OwnDeviceClipPath;
+        _containerRootMatrix = restored.ContainerRootMatrix;
+        _containerBaseMatrix = restored.ContainerBaseMatrix;
+        SmoothingMode = restored.SmoothingMode;
+        CompositingMode = restored.CompositingMode;
+        CompositingQuality = restored.CompositingQuality;
+        InterpolationMode = restored.InterpolationMode;
+        PixelOffsetMode = restored.PixelOffsetMode;
+        TextRenderingHint = restored.TextRenderingHint;
+        TextContrast = restored.TextContrast;
+        _pageUnit = restored.PageUnit;
+        _pageScale = restored.PageScale;
+        RenderingOrigin = restored.RenderingOrigin;
+        SyncCanvasClipAndMatrix(restored.TotalMatrix);
+    }
+
+    private (float ScaleX, float ScaleY) GetPageToDeviceScale()
+    {
+        if (_pageUnit is GraphicsUnit.Display or GraphicsUnit.World)
+        {
+            return (1f, 1f);
+        }
+
+        return (GetUnitToDeviceScale(_pageUnit, _dpiX) * _pageScale, GetUnitToDeviceScale(_pageUnit, _dpiY) * _pageScale);
+    }
+
+    private SizeF GetPhysicalImageWorldSize(Image image, float srcPixelWidth, float srcPixelHeight)
+    {
+        float imgDpiX = image.HorizontalResolution > 0f ? image.HorizontalResolution : _dpiX;
+        float imgDpiY = image.VerticalResolution > 0f ? image.VerticalResolution : _dpiY;
+        (float pageScaleX, float pageScaleY) = GetPageToDeviceScale();
+        return new SizeF(
+            srcPixelWidth * (_dpiX / imgDpiX) / pageScaleX,
+            srcPixelHeight * (_dpiY / imgDpiY) / pageScaleY);
+    }
+
+    private SKMatrix ComputeEffectiveContainerBase()
+    {
+        (float sx, float sy) = GetPageToDeviceScale();
+        if (sx == 1f && sy == 1f)
+        {
+            return _containerRootMatrix;
+        }
+
+        return _containerRootMatrix.PreConcat(SKMatrix.CreateScale(sx, sy));
     }
 
     public void DrawPath(Pen pen, GraphicsPath path)
@@ -523,16 +1179,21 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(brush);
         ArgumentNullException.ThrowIfNull(region);
-        SKPaint paint = AcquireFillPaint(brush, IsAntialiasEnabled(), out bool ownsPaint);
+        if (region.IsEmptyRegion)
+        {
+            return;
+        }
+
+        SKPaint paint = AcquireFillPaint(brush, isAntialias: false, out bool ownsPaint);
         try
         {
             if (region.IsInfiniteRegion)
             {
                 _canvas.DrawPaint(paint);
             }
-            else
+            else if (region.InternalPath is { } regionPath)
             {
-                _canvas.DrawRegion(region.NativeRegion, paint);
+                _canvas.DrawPath(regionPath, paint);
             }
         }
         finally
@@ -548,27 +1209,8 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(image);
-        if (image.NativePicture is { } pic)
-        {
-            _canvas.Save();
-            _canvas.Translate(x, y);
-            _canvas.DrawPicture(pic);
-            _canvas.Restore();
-            return;
-        }
-
-        if (image.GetCachedSKImage() is { } skImg)
-        {
-            SKSamplingOptions sampling = GetSamplingOptions();
-            if (CompositingMode == CompositingMode.SourceCopy)
-            {
-                _canvas.DrawImage(skImg, x, y, sampling, s_sourceCopyPaint);
-            }
-            else
-            {
-                _canvas.DrawImage(skImg, x, y, sampling);
-            }
-        }
+        SizeF destSize = GetPhysicalImageWorldSize(image, image.Width, image.Height);
+        DrawImage(image, new RectangleF(x, y, destSize.Width, destSize.Height));
     }
 
     public void DrawImage(Image image, int x, int y) => DrawImage(image, (float)x, y);
@@ -595,7 +1237,9 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
         if (image.GetCachedSKImage() is { } skImg)
         {
             var dest = rect.ToSKRect();
-            SKPaint? blitPaint = CompositingMode == CompositingMode.SourceCopy ? s_sourceCopyPaint : null;
+            SKPaint? blitPaint = CompositingMode == CompositingMode.SourceCopy
+                ? s_sourceCopyPaint
+                : (skImg.AlphaType != SKAlphaType.Opaque && IsGammaCompositingEnabled() ? GammaCompositingHelper.BlitPaint : null);
             EnsureMatrixMetrics();
             if (_isPureTranslation
                 && MathF.Abs(dest.Width - skImg.Width) < 0.01f
@@ -667,41 +1311,132 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(image);
+        if (image.NativePicture is { } pic && image.NativeBitmap is null)
+        {
+            if (srcWidth <= 0f || srcHeight <= 0f || destRect.Width <= 0f || destRect.Height <= 0f)
+            {
+                return;
+            }
+
+            _canvas.Save();
+            _canvas.ClipRect(destRect.ToSKRect());
+            _canvas.Translate(destRect.X, destRect.Y);
+            _canvas.Scale(destRect.Width / srcWidth, destRect.Height / srcHeight);
+            _canvas.Translate(-srcX, -srcY);
+            _canvas.DrawPicture(pic);
+            _canvas.Restore();
+            return;
+        }
+
         if (image.NativeBitmap is not { } bmp)
         {
             return;
         }
 
-        var srcRect = new SKRect(srcX, srcY, srcX + srcWidth, srcY + srcHeight);
+        float unitScaleX = GetUnitToDeviceScale(srcUnit, image.HorizontalResolution);
+        float unitScaleY = GetUnitToDeviceScale(srcUnit, image.VerticalResolution);
+        var srcRect = new SKRect(
+            srcX * unitScaleX,
+            srcY * unitScaleY,
+            (srcX + srcWidth) * unitScaleX,
+            (srcY + srcHeight) * unitScaleY);
         SKRect dstRect = destRect.ToSKRect();
         SKSamplingOptions sampling = GetSamplingOptions();
 
-        using SKColorFilter? colorFilter = imageAttr?.CreateSKColorFilter();
+        bool preFilterTexels = imageAttr is not null && imageAttr.RequiresPreSamplingFilter();
+        using SKColorFilter? colorFilter = preFilterTexels ? null : imageAttr?.CreateSKColorFilter();
+        SKBitmap? preFilteredBmp = preFilterTexels ? imageAttr!.PreFilterBitmapCpu(bmp) : null;
+
+        SKBitmap sourceBmp = preFilteredBmp ?? bmp;
+        SKColorFilter? activePostFilter = colorFilter;
+        bool isSourceCopy = CompositingMode == CompositingMode.SourceCopy;
+        SKBlender? gammaBlender = !isSourceCopy && (imageAttr is not null || sourceBmp.AlphaType != SKAlphaType.Opaque) && IsGammaCompositingEnabled()
+            ? GammaCompositingHelper.SrcOverBlender
+            : null;
+        bool useTiledWrap = imageAttr is not null
+            && imageAttr.WrapMode != WrapMode.Clamp
+            && srcRect.Width > 0f
+            && srcRect.Height > 0f
+            && dstRect.Width > 0f
+            && dstRect.Height > 0f;
+
         SKPaint? paint = null;
+        bool ownsPaint = false;
         try
         {
-            if (colorFilter is not null || CompositingMode == CompositingMode.SourceCopy)
+            if (useTiledWrap)
+            {
+                SKImage? tileImg = preFilteredBmp is null ? image.GetCachedSKImage() : null;
+                using SKImage? tempImg = tileImg is null ? SKImage.FromBitmap(sourceBmp) : null;
+                SKImage activeImg = tileImg ?? tempImg!;
+                (SKShaderTileMode tileX, SKShaderTileMode tileY) = GradientShaderHelper.ToSKShaderTileModes(imageAttr!.WrapMode);
+                SKMatrix shaderMatrix = SKMatrix.CreateTranslation(dstRect.Left, dstRect.Top)
+                    .PreConcat(SKMatrix.CreateScale(dstRect.Width / srcRect.Width, dstRect.Height / srcRect.Height))
+                    .PreConcat(SKMatrix.CreateTranslation(-srcRect.Left, -srcRect.Top));
+                using SKShader shader = activeImg.ToShader(tileX, tileY, sampling, shaderMatrix);
+                using var shaderPaint = new SKPaint
+                {
+                    Shader = shader,
+                    ColorFilter = activePostFilter,
+                    IsAntialias = IsAntialiasEnabled(),
+                };
+                if (isSourceCopy)
+                {
+                    shaderPaint.BlendMode = SKBlendMode.Src;
+                }
+                else if (gammaBlender is not null)
+                {
+                    shaderPaint.Blender = gammaBlender;
+                }
+
+                _canvas.DrawRect(dstRect, shaderPaint);
+                return;
+            }
+
+            if (activePostFilter is not null)
             {
                 paint = new SKPaint
                 {
-                    ColorFilter = colorFilter,
-                    BlendMode = CompositingMode == CompositingMode.SourceCopy ? SKBlendMode.Src : SKBlendMode.SrcOver,
+                    ColorFilter = activePostFilter,
                 };
+                if (isSourceCopy)
+                {
+                    paint.BlendMode = SKBlendMode.Src;
+                }
+                else if (gammaBlender is not null)
+                {
+                    paint.Blender = gammaBlender;
+                }
+
+                ownsPaint = true;
+            }
+            else if (isSourceCopy)
+            {
+                paint = s_sourceCopyPaint;
+            }
+            else if (gammaBlender is not null)
+            {
+                paint = GammaCompositingHelper.BlitPaint;
             }
 
-            if (image.GetCachedSKImage() is { } cachedImg)
+            if (preFilteredBmp is null && image.GetCachedSKImage() is { } cachedImg)
             {
                 _canvas.DrawImage(cachedImg, srcRect, dstRect, sampling, paint);
             }
             else
             {
-                using var skImg = SKImage.FromBitmap(bmp);
+                using var skImg = SKImage.FromBitmap(sourceBmp);
                 _canvas.DrawImage(skImg, srcRect, dstRect, sampling, paint);
             }
         }
         finally
         {
-            paint?.Dispose();
+            if (ownsPaint)
+            {
+                paint?.Dispose();
+            }
+
+            preFilteredBmp?.Dispose();
         }
     }
 
@@ -778,10 +1513,17 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
     }
 
     public void DrawImage(Image image, float x, float y, RectangleF srcRect, GraphicsUnit srcUnit)
-        => DrawImage(image, new RectangleF(x, y, srcRect.Width, srcRect.Height), srcRect.X, srcRect.Y, srcRect.Width, srcRect.Height, srcUnit, null);
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(image);
+        float srcPixelW = srcRect.Width * GetUnitToDeviceScale(srcUnit, image.HorizontalResolution);
+        float srcPixelH = srcRect.Height * GetUnitToDeviceScale(srcUnit, image.VerticalResolution);
+        SizeF destSize = GetPhysicalImageWorldSize(image, srcPixelW, srcPixelH);
+        DrawImage(image, new RectangleF(x, y, destSize.Width, destSize.Height), srcRect.X, srcRect.Y, srcRect.Width, srcRect.Height, srcUnit, null);
+    }
 
     public void DrawImage(Image image, int x, int y, Rectangle srcRect, GraphicsUnit srcUnit)
-        => DrawImage(image, new RectangleF(x, y, srcRect.Width, srcRect.Height), srcRect.X, srcRect.Y, srcRect.Width, srcRect.Height, srcUnit, null);
+        => DrawImage(image, (float)x, y, (RectangleF)srcRect, srcUnit);
 
     public void DrawImage(Image image, Rectangle destRect, float srcX, float srcY, float srcWidth, float srcHeight, GraphicsUnit srcUnit)
         => DrawImage(image, (RectangleF)destRect, srcX, srcY, srcWidth, srcHeight, srcUnit, null);
@@ -887,10 +1629,9 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(image);
-        _canvas.Save();
-        _canvas.ClipRect(rect.ToSKRect());
-        DrawImage(image, (float)rect.X, rect.Y);
-        _canvas.Restore();
+        int width = Math.Min(rect.Width, image.Width);
+        int height = Math.Min(rect.Height, image.Height);
+        DrawImage(image, rect, 0, 0, width, height, GraphicsUnit.Pixel);
     }
 
     public void DrawIconUnstretched(Icon icon, Rectangle targetRect)
@@ -908,6 +1649,10 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(data);
+        if (_targetImage is Metafile mf)
+        {
+            mf.AddCommentInternal(data);
+        }
     }
 
     public void EnumerateMetafile(Metafile metafile, Point destPoint, EnumerateMetafileProc callback)
@@ -930,7 +1675,9 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(metafile);
         ArgumentNullException.ThrowIfNull(callback);
-        DrawImage(metafile, destPoint);
+        var destRect = new RectangleF(destPoint.X, destPoint.Y, Math.Max(1, metafile.Width), Math.Max(1, metafile.Height));
+        var srcRect = new RectangleF(0f, 0f, Math.Max(1, metafile.Width), Math.Max(1, metafile.Height));
+        EnumerateMetafileCore(metafile, destRect, destParallelogram: null, srcRect, GraphicsUnit.Pixel, callback, imageAttr);
     }
 
     public void EnumerateMetafile(Metafile metafile, Rectangle destRect, EnumerateMetafileProc callback)
@@ -953,7 +1700,8 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(metafile);
         ArgumentNullException.ThrowIfNull(callback);
-        DrawImage(metafile, destRect);
+        var srcRect = new RectangleF(0f, 0f, Math.Max(1, metafile.Width), Math.Max(1, metafile.Height));
+        EnumerateMetafileCore(metafile, destRect, destParallelogram: null, srcRect, GraphicsUnit.Pixel, callback, imageAttr);
     }
 
     public void EnumerateMetafile(Metafile metafile, Point[] destPoints, EnumerateMetafileProc callback)
@@ -974,7 +1722,8 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
         ArgumentNullException.ThrowIfNull(metafile);
         ArgumentNullException.ThrowIfNull(destPoints);
         ArgumentNullException.ThrowIfNull(callback);
-        DrawImage(metafile, destPoints);
+        var srcRect = new Rectangle(0, 0, Math.Max(1, metafile.Width), Math.Max(1, metafile.Height));
+        EnumerateMetafile(metafile, destPoints, srcRect, GraphicsUnit.Pixel, callback, callbackData, imageAttr);
     }
 
     public void EnumerateMetafile(Metafile metafile, PointF[] destPoints, EnumerateMetafileProc callback, IntPtr callbackData, ImageAttributes? imageAttr)
@@ -983,7 +1732,8 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
         ArgumentNullException.ThrowIfNull(metafile);
         ArgumentNullException.ThrowIfNull(destPoints);
         ArgumentNullException.ThrowIfNull(callback);
-        DrawImage(metafile, destPoints);
+        var srcRect = new RectangleF(0f, 0f, Math.Max(1, metafile.Width), Math.Max(1, metafile.Height));
+        EnumerateMetafile(metafile, destPoints, srcRect, GraphicsUnit.Pixel, callback, callbackData, imageAttr);
     }
 
     public void EnumerateMetafile(Metafile metafile, Point destPoint, Rectangle srcRect, GraphicsUnit srcUnit, EnumerateMetafileProc callback)
@@ -1006,7 +1756,8 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(metafile);
         ArgumentNullException.ThrowIfNull(callback);
-        DrawImage(metafile, destPoint.X, destPoint.Y, srcRect, unit);
+        var destRect = new RectangleF(destPoint.X, destPoint.Y, srcRect.Width, srcRect.Height);
+        EnumerateMetafileCore(metafile, destRect, destParallelogram: null, srcRect, unit, callback, imageAttr);
     }
 
     public void EnumerateMetafile(Metafile metafile, Rectangle destRect, Rectangle srcRect, GraphicsUnit srcUnit, EnumerateMetafileProc callback)
@@ -1029,7 +1780,7 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(metafile);
         ArgumentNullException.ThrowIfNull(callback);
-        DrawImage(metafile, destRect, srcRect.X, srcRect.Y, srcRect.Width, srcRect.Height, unit, imageAttr);
+        EnumerateMetafileCore(metafile, destRect, destParallelogram: null, srcRect, unit, callback, imageAttr);
     }
 
     public void EnumerateMetafile(Metafile metafile, Point[] destPoints, Rectangle srcRect, GraphicsUnit srcUnit, EnumerateMetafileProc callback)
@@ -1050,7 +1801,13 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
         ArgumentNullException.ThrowIfNull(metafile);
         ArgumentNullException.ThrowIfNull(destPoints);
         ArgumentNullException.ThrowIfNull(callback);
-        DrawImage(metafile, destPoints, srcRect, unit, imageAttr);
+        var pts = new PointF[destPoints.Length];
+        for (int i = 0; i < destPoints.Length; i++)
+        {
+            pts[i] = destPoints[i];
+        }
+
+        EnumerateMetafile(metafile, pts, (RectangleF)srcRect, unit, callback, callbackData, imageAttr);
     }
 
     public void EnumerateMetafile(Metafile metafile, PointF[] destPoints, RectangleF srcRect, GraphicsUnit unit, EnumerateMetafileProc callback, IntPtr callbackData, ImageAttributes? imageAttr)
@@ -1059,7 +1816,99 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
         ArgumentNullException.ThrowIfNull(metafile);
         ArgumentNullException.ThrowIfNull(destPoints);
         ArgumentNullException.ThrowIfNull(callback);
-        DrawImage(metafile, destPoints, srcRect, unit, imageAttr);
+        if (destPoints.Length != 3)
+        {
+            throw new ArgumentException("destPoints must contain exactly 3 points defining a parallelogram.", nameof(destPoints));
+        }
+
+        EnumerateMetafileCore(metafile, default, destPoints, srcRect, unit, callback, imageAttr);
+    }
+
+    private unsafe void EnumerateMetafileCore(
+        Metafile metafile,
+        RectangleF destRect,
+        PointF[]? destParallelogram,
+        RectangleF srcRect,
+        GraphicsUnit srcUnit,
+        EnumerateMetafileProc callback,
+        ImageAttributes? imageAttr)
+    {
+        IReadOnlyList<MetafileRecordEntry> records = metafile.EnsureRecords();
+        if (records.Count == 0)
+        {
+            return;
+        }
+
+        float unitScaleX = GetUnitToDeviceScale(srcUnit, metafile.HorizontalResolution);
+        float unitScaleY = GetUnitToDeviceScale(srcUnit, metafile.VerticalResolution);
+        float effSrcX = srcRect.X * unitScaleX;
+        float effSrcY = srcRect.Y * unitScaleY;
+        float effSrcW = Math.Max(1f, srcRect.Width * unitScaleX);
+        float effSrcH = Math.Max(1f, srcRect.Height * unitScaleY);
+
+        SKMatrix mapping;
+        if (destParallelogram is { Length: 3 })
+        {
+            PointF p0 = destParallelogram[0];
+            PointF p1 = destParallelogram[1];
+            PointF p2 = destParallelogram[2];
+            var affine = new SKMatrix(
+                (p1.X - p0.X) / effSrcW,
+                (p2.X - p0.X) / effSrcH,
+                p0.X,
+                (p1.Y - p0.Y) / effSrcW,
+                (p2.Y - p0.Y) / effSrcH,
+                p0.Y,
+                0f,
+                0f,
+                1f);
+            mapping = affine.PreConcat(SKMatrix.CreateTranslation(-effSrcX, -effSrcY));
+        }
+        else
+        {
+            if (destRect.Width <= 0f || destRect.Height <= 0f)
+            {
+                return;
+            }
+
+            mapping = SKMatrix.CreateTranslation(destRect.X, destRect.Y)
+                .PreConcat(SKMatrix.CreateScale(destRect.Width / effSrcW, destRect.Height / effSrcH))
+                .PreConcat(SKMatrix.CreateTranslation(-effSrcX, -effSrcY));
+        }
+
+        using SKColorFilter? filter = imageAttr?.CreateSKColorFilter();
+        using SKPaint? layerPaint = filter is not null ? new SKPaint { ColorFilter = filter } : null;
+
+        int savedCount = layerPaint is not null ? _canvas.SaveLayer(layerPaint) : _canvas.Save();
+        SKMatrix targetBase = _canvas.TotalMatrix.PreConcat(mapping);
+        MetafilePlaybackContext? previousCtx = Metafile.ActivePlaybackContext;
+        using var playbackCtx = new MetafilePlaybackContext(_canvas, targetBase, metafile.GetMetafileHeader().Bounds);
+        Metafile.ActivePlaybackContext = playbackCtx;
+        try
+        {
+            foreach (MetafileRecordEntry entry in records)
+            {
+                fixed (byte* pData = entry.Data)
+                {
+                    bool keepGoing = callback(
+                        entry.RecordType,
+                        entry.Flags,
+                        entry.Data.Length,
+                        (IntPtr)pData,
+                        callbackData: null);
+                    if (!keepGoing)
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            Metafile.ActivePlaybackContext = previousCtx;
+            _canvas.RestoreToCount(savedCount);
+            _matrixDirty = true;
+        }
     }
 
     public void DrawCachedBitmap(CachedBitmap cachedBitmap, int x, int y)
@@ -1199,15 +2048,7 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
 
             if (explicitCaps)
             {
-                float dx = x2 - x1;
-                float dy = y2 - y1;
-                float len = MathF.Sqrt((dx * dx) + (dy * dy));
-                if (len > 1e-6f)
-                {
-                    float ux = dx / len;
-                    float uy = dy / len;
-                    DrawEndpointCaps(paint, x1, y1, -ux, -uy, pen.StartCap, x2, y2, ux, uy, pen.EndCap);
-                }
+                LineCapRenderer.DrawLineEndpointCaps(_canvas, paint, pen, x1, y1, x2, y2);
             }
         }
         finally
@@ -1546,43 +2387,9 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
 
             _canvas.DrawPath(path, paint);
 
-            if (explicitCaps && width > 0f && height > 0f)
+            if (explicitCaps)
             {
-                float cx = x + (width * 0.5f);
-                float cy = y + (height * 0.5f);
-                float rx = width * 0.5f;
-                float ry = height * 0.5f;
-                float sign = sweepAngle > 0f ? 1f : -1f;
-
-                float startRad = startAngle * (MathF.PI / 180f);
-                float sx = cx + (rx * MathF.Cos(startRad));
-                float sy = cy + (ry * MathF.Sin(startRad));
-                float sdx = -rx * MathF.Sin(startRad) * -sign;
-                float sdy = ry * MathF.Cos(startRad) * -sign;
-                float sLen = MathF.Sqrt((sdx * sdx) + (sdy * sdy));
-
-                float endRad = (startAngle + sweepAngle) * (MathF.PI / 180f);
-                float ex = cx + (rx * MathF.Cos(endRad));
-                float ey = cy + (ry * MathF.Sin(endRad));
-                float edx = -rx * MathF.Sin(endRad) * sign;
-                float edy = ry * MathF.Cos(endRad) * sign;
-                float eLen = MathF.Sqrt((edx * edx) + (edy * edy));
-
-                if (sLen > 1e-6f && eLen > 1e-6f)
-                {
-                    DrawEndpointCaps(
-                        paint,
-                        sx,
-                        sy,
-                        sdx / sLen,
-                        sdy / sLen,
-                        pen.StartCap,
-                        ex,
-                        ey,
-                        edx / eLen,
-                        edy / eLen,
-                        pen.EndCap);
-                }
+                LineCapRenderer.DrawArcEndpointCaps(_canvas, paint, pen, x, y, width, height, startAngle, sweepAngle);
             }
         }
         finally
@@ -1601,88 +2408,6 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
             {
                 paint.Dispose();
             }
-        }
-    }
-
-    private void DrawEndpointCaps(
-        SKPaint strokePaint,
-        float startX,
-        float startY,
-        float startDirX,
-        float startDirY,
-        LineCap startCap,
-        float endX,
-        float endY,
-        float endDirX,
-        float endDirY,
-        LineCap endCap)
-    {
-        float halfW = strokePaint.StrokeWidth * 0.5f;
-        if (halfW <= 0f)
-        {
-            return;
-        }
-
-        using var fillPaint = new SKPaint
-        {
-            Color = strokePaint.Color,
-            Shader = strokePaint.Shader,
-            Style = SKPaintStyle.Fill,
-            IsAntialias = strokePaint.IsAntialias,
-            BlendMode = strokePaint.BlendMode,
-        };
-
-        DrawSingleCap(fillPaint, startX, startY, startDirX, startDirY, halfW, startCap);
-        DrawSingleCap(fillPaint, endX, endY, endDirX, endDirY, halfW, endCap);
-    }
-
-    private void DrawSingleCap(
-        SKPaint fillPaint,
-        float x,
-        float y,
-        float dirX,
-        float dirY,
-        float halfW,
-        LineCap cap)
-    {
-        float perpX = -dirY;
-        float perpY = dirX;
-        float overlap = MathF.Min(0.5f, halfW * 0.25f);
-
-        switch (cap)
-        {
-            case LineCap.Round:
-            case LineCap.RoundAnchor:
-                {
-                    _canvas.DrawCircle(x, y, halfW, fillPaint);
-                    break;
-                }
-
-            case LineCap.Square:
-            case LineCap.SquareAnchor:
-                {
-                    using var path = new SKPath();
-                    path.MoveTo(x - (dirX * overlap) - (perpX * halfW), y - (dirY * overlap) - (perpY * halfW));
-                    path.LineTo(x + (dirX * halfW) - (perpX * halfW), y + (dirY * halfW) - (perpY * halfW));
-                    path.LineTo(x + (dirX * halfW) + (perpX * halfW), y + (dirY * halfW) + (perpY * halfW));
-                    path.LineTo(x - (dirX * overlap) + (perpX * halfW), y - (dirY * overlap) + (perpY * halfW));
-                    path.Close();
-                    _canvas.DrawPath(path, fillPaint);
-                    break;
-                }
-
-            case LineCap.Triangle:
-                {
-                    using var path = new SKPath();
-                    path.MoveTo(x - (dirX * overlap) - (perpX * halfW), y - (dirY * overlap) - (perpY * halfW));
-                    path.LineTo(x - (perpX * halfW), y - (perpY * halfW));
-                    path.LineTo(x + (dirX * halfW), y + (dirY * halfW));
-                    path.LineTo(x + (perpX * halfW), y + (perpY * halfW));
-                    path.LineTo(x - (dirX * overlap) + (perpX * halfW), y - (dirY * overlap) + (perpY * halfW));
-                    path.Close();
-                    _canvas.DrawPath(path, fillPaint);
-                    break;
-                }
         }
     }
 
@@ -2684,7 +3409,7 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
             return;
         }
 
-        SKPaint paint = AcquireFillPaint(brush, isAntialias: true, out bool ownsPaint);
+        SKPaint paint = AcquireFillPaint(brush, isAntialias: true, compensateHalfPixel: false, out bool ownsPaint, allowGammaCompositing: false);
         try
         {
             TextLayoutEngine.Draw(_canvas, s, font, paint, layoutRectangle, format, TextRenderingHint, _dpiY, _ownedSurface, TextContrast);
@@ -2834,6 +3559,10 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
     private bool IsAntialiasEnabled()
         => SmoothingMode is SmoothingMode.AntiAlias or SmoothingMode.HighQuality;
 
+    private bool IsGammaCompositingEnabled()
+        => CompositingMode == CompositingMode.SourceOver
+            && CompositingQuality is CompositingQuality.HighQuality or CompositingQuality.GammaCorrected;
+
     private bool ShouldApplyHalfPixelShift()
         => IsAntialiasEnabled() && PixelOffsetMode is not (PixelOffsetMode.Half or PixelOffsetMode.HighQuality);
 
@@ -2890,139 +3619,28 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
     }
 
     private SKPaint AcquireFillPaint(Brush brush, bool isAntialias, out bool ownsPaint)
-        => AcquireFillPaint(brush, isAntialias, compensateHalfPixel: false, out ownsPaint);
+        => AcquireFillPaint(brush, isAntialias, compensateHalfPixel: false, out ownsPaint, allowGammaCompositing: true);
 
-    private SKPaint AcquireFillPaint(Brush brush, bool isAntialias, bool compensateHalfPixel, out bool ownsPaint)
-    {
-        if (brush is SolidBrush solidBrush)
-        {
-            SKColor color = solidBrush.Color.ToSKColor();
-            SKPaint? paint = _reusableFillPaint;
-            if (paint is null)
-            {
-                paint = new SKPaint
-                {
-                    Style = SKPaintStyle.Fill,
-                    Color = color,
-                    IsAntialias = isAntialias,
-                };
-                _reusableFillPaint = paint;
-                _reusableFillColor = color;
-                _reusableFillAntialias = isAntialias;
-            }
-            else
-            {
-                if (_reusableFillColor != color)
-                {
-                    paint.Color = color;
-                    _reusableFillColor = color;
-                }
-                if (_reusableFillAntialias != isAntialias)
-                {
-                    paint.IsAntialias = isAntialias;
-                    _reusableFillAntialias = isAntialias;
-                }
-            }
-
-            ownsPaint = false;
-            return paint;
-        }
-
-        SKPaint created = brush switch
-        {
-            HatchBrush hatchBrush => hatchBrush.CreateSKPaint(compensateHalfPixel),
-            TextureBrush textureBrush => textureBrush.CreateSKPaint(compensateHalfPixel),
-            _ => brush.CreateSKPaint(),
-        };
-        created.IsAntialias = isAntialias;
-        ownsPaint = true;
-        return created;
-    }
+    private SKPaint AcquireFillPaint(Brush brush, bool isAntialias, bool compensateHalfPixel, out bool ownsPaint, bool allowGammaCompositing = true)
+        => _paintCache.AcquireFillPaint(
+            brush,
+            isAntialias,
+            compensateHalfPixel,
+            CompositingMode,
+            IsGammaCompositingEnabled(),
+            allowGammaCompositing,
+            out ownsPaint);
 
     private SKPaint AcquireStrokePaint(Pen pen, out bool ownsPaint)
     {
-        bool antialias = IsAntialiasEnabled();
         EnsureMatrixMetrics();
-        float deviceScale = _cachedDeviceScale;
-
-        if (pen.TryGetReusableStrokeSettings(
-                antialias,
-                deviceScale,
-                out SKColor color,
-                out float strokeWidth,
-                out SKStrokeCap cap,
-                out SKStrokeJoin join,
-                out float miterLimit,
-                out SKPathEffect? pathEffect))
-        {
-            SKPaint? paint = _reusableStrokePaint;
-            if (paint is null)
-            {
-                paint = new SKPaint
-                {
-                    Style = SKPaintStyle.Stroke,
-                    Color = color,
-                    StrokeWidth = strokeWidth,
-                    IsAntialias = antialias,
-                    StrokeCap = cap,
-                    StrokeJoin = join,
-                    StrokeMiter = miterLimit,
-                    PathEffect = pathEffect,
-                };
-                _reusableStrokePaint = paint;
-                _reusableStrokeColor = color;
-                _reusableStrokeWidth = strokeWidth;
-                _reusableStrokeAntialias = antialias;
-                _reusableStrokeCap = cap;
-                _reusableStrokeJoin = join;
-                _reusableStrokeMiter = miterLimit;
-                _reusableStrokePathEffect = pathEffect;
-            }
-            else
-            {
-                if (_reusableStrokeColor != color)
-                {
-                    paint.Color = color;
-                    _reusableStrokeColor = color;
-                }
-                if (_reusableStrokeWidth != strokeWidth)
-                {
-                    paint.StrokeWidth = strokeWidth;
-                    _reusableStrokeWidth = strokeWidth;
-                }
-                if (_reusableStrokeAntialias != antialias)
-                {
-                    paint.IsAntialias = antialias;
-                    _reusableStrokeAntialias = antialias;
-                }
-                if (_reusableStrokeCap != cap)
-                {
-                    paint.StrokeCap = cap;
-                    _reusableStrokeCap = cap;
-                }
-                if (_reusableStrokeJoin != join)
-                {
-                    paint.StrokeJoin = join;
-                    _reusableStrokeJoin = join;
-                }
-                if (_reusableStrokeMiter != miterLimit)
-                {
-                    paint.StrokeMiter = miterLimit;
-                    _reusableStrokeMiter = miterLimit;
-                }
-                if (!ReferenceEquals(_reusableStrokePathEffect, pathEffect))
-                {
-                    paint.PathEffect = pathEffect;
-                    _reusableStrokePathEffect = pathEffect;
-                }
-            }
-
-            ownsPaint = false;
-            return paint;
-        }
-
-        ownsPaint = true;
-        return pen.CreateSKPaint(antialias, deviceScale);
+        return _paintCache.AcquireStrokePaint(
+            pen,
+            IsAntialiasEnabled(),
+            _cachedDeviceScale,
+            CompositingMode,
+            IsGammaCompositingEnabled(),
+            out ownsPaint);
     }
 
     /// <summary>Creates a new <see cref="Graphics"/> from the specified handle to a device context.</summary>
@@ -3038,7 +3656,8 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
         (int width, int height, float dpiX, float dpiY) = GdiHandleInterop.GetHdcMetrics(hdc);
         SKSurface surface = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul), s_defaultSurfaceProperties)
             ?? throw new InvalidOperationException("Failed to create Skia surface for Graphics.FromHdc.");
-        return new Graphics(surface.Canvas, ownsCanvas: false, ownedSurface: surface, dpiX: dpiX, dpiY: dpiY);
+        GdiHandleInterop.CopyLeasedHdcToSurface(hdc, surface);
+        return new Graphics(surface.Canvas, ownsCanvas: false, ownedSurface: surface, dpiX: dpiX, dpiY: dpiY, externalHdc: hdc);
     }
 
     /// <summary>Creates a new <see cref="Graphics"/> from the specified handle to a window.</summary>
@@ -3062,6 +3681,17 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
     public void ReleaseHdcInternal(IntPtr hdc)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (hdc == IntPtr.Zero)
+        {
+            return;
+        }
+
+        if (_activeHdc == hdc)
+        {
+            _activeHdc = 0;
+        }
+
+        GdiHandleInterop.ReleaseHdc(hdc);
     }
 
     /// <summary>Allows an object to try to free resources and perform other cleanup operations before it is reclaimed by garbage collection.</summary>
@@ -3075,12 +3705,39 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
             return;
         }
         _disposed = true;
+        if (_activeHdc != 0)
+        {
+            nint hdc = _activeHdc;
+            _activeHdc = 0;
+            GdiHandleInterop.ReleaseHdc(hdc);
+        }
+
+        if (_externalHdc != 0 && _ownedSurface is not null)
+        {
+            _canvas.Flush();
+            GdiHandleInterop.BlitSurfaceToHdc(_ownedSurface, _externalHdc);
+        }
+
+        if (_targetImage is Metafile mf)
+        {
+            mf.FlushRecordingIfNeeded();
+        }
+
         _targetImage?.InvalidateCachedImage();
-        _reusableFillPaint?.Dispose();
-        _reusableFillPaint = null;
-        _reusableStrokePaint?.Dispose();
-        _reusableStrokePaint = null;
-        _reusableStrokePathEffect = null;
+        _paintCache.Dispose();
+        _ownDeviceClipPath?.Dispose();
+        _ownDeviceClipPath = null;
+        _containerClipPath?.Dispose();
+        _containerClipPath = null;
+        if (_stateStack is not null)
+        {
+            while (_stateStack.Count > 0)
+            {
+                _stateStack.Pop().DisposePaths();
+            }
+
+            _stateStack = null;
+        }
         if (_ownsCanvas)
         {
             _canvas.Dispose();

@@ -145,57 +145,17 @@ internal sealed class AndroidMediaProjectionSession : IDisposable
         byte[] srcBytes = new byte[remaining];
         buffer.Get(srcBytes);
 
-        var result = new SKBitmap(width, height, SKColorType.Rgba8888, SKAlphaType.Premul);
-        result.Erase(SKColors.Transparent);
-
-        int srcStartX = Math.Max(0, sourceX);
-        int srcStartY = Math.Max(0, sourceY);
-        int srcEndX = Math.Min(imgWidth, sourceX + width);
-        int srcEndY = Math.Min(imgHeight, sourceY + height);
-
-        int copyWidth = srcEndX - srcStartX;
-        int copyHeight = srcEndY - srcStartY;
-        if (copyWidth <= 0 || copyHeight <= 0)
-        {
-            return result;
-        }
-
-        int dstStartX = srcStartX - sourceX;
-        int dstStartY = srcStartY - sourceY;
-        int dstRowBytes = result.RowBytes;
-        byte* dstBase = (byte*)result.GetPixels();
-
-        fixed (byte* srcBase = srcBytes)
-        {
-            for (int row = 0; row < copyHeight; row++)
-            {
-                int srcOffset = ((srcStartY + row) * rowStride) + (srcStartX * pixelStride);
-                if (srcOffset < 0 || srcOffset + (copyWidth * pixelStride) > remaining)
-                {
-                    break;
-                }
-
-                byte* dstRow = dstBase + ((dstStartY + row) * dstRowBytes) + (dstStartX * 4);
-                if (pixelStride == 4)
-                {
-                    Buffer.MemoryCopy(srcBase + srcOffset, dstRow, copyWidth * 4L, copyWidth * 4L);
-                }
-                else
-                {
-                    byte* srcPixel = srcBase + srcOffset;
-                    for (int col = 0; col < copyWidth; col++)
-                    {
-                        dstRow[col * 4] = srcPixel[0];
-                        dstRow[(col * 4) + 1] = srcPixel[1];
-                        dstRow[(col * 4) + 2] = srcPixel[2];
-                        dstRow[(col * 4) + 3] = srcPixel[3];
-                        srcPixel += pixelStride;
-                    }
-                }
-            }
-        }
-
-        return result;
+        return ScreenCaptureBufferHelper.CropPixels(
+            srcBytes,
+            imgWidth,
+            imgHeight,
+            rowStride,
+            pixelStride,
+            SKColorType.Rgba8888,
+            sourceX,
+            sourceY,
+            width,
+            height);
     }
 
     private void OnProjectionStopped()

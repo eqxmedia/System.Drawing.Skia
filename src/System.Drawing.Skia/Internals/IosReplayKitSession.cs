@@ -63,7 +63,17 @@ internal sealed class IosReplayKitSession : IDisposable
             rowBytes = _latestRowBytes;
         }
 
-        bitmap = IosScreenCapture.CropBgraBuffer(pixels, frameWidth, frameHeight, rowBytes, sourceX, sourceY, width, height);
+        bitmap = ScreenCaptureBufferHelper.CropPixels(
+            pixels,
+            frameWidth,
+            frameHeight,
+            rowBytes,
+            pixelStride: 4,
+            SKColorType.Bgra8888,
+            sourceX,
+            sourceY,
+            width,
+            height);
         return true;
     }
 
