@@ -29,6 +29,8 @@
     <IsAotCompatible>true</IsAotCompatible>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <DebugType>portable</DebugType>
+    <EmbedAllSources>true</EmbedAllSources>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <RootNamespace>System.Drawing</RootNamespace>
     <AssemblyName>System.Drawing.Skia</AssemblyName>
