@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Drawing.Imaging;
+using System.Drawing.Internals;
 
 namespace System.Drawing.Printing;
 
@@ -61,11 +62,25 @@ public class PrinterSettings : ICloneable
         }
     }
 
-    public static StringCollection InstalledPrinters => new([]);
+    public static StringCollection InstalledPrinters => new(NativePrintSpooler.Current.GetInstalledPrinters());
 
-    public bool IsDefaultPrinter => string.IsNullOrEmpty(_printerName);
+    public bool IsDefaultPrinter
+    {
+        get
+        {
+            if (string.IsNullOrEmpty(_printerName))
+            {
+                return true;
+            }
+
+            string defaultPrinter = NativePrintSpooler.Current.GetDefaultPrinterName();
+            return !string.IsNullOrEmpty(defaultPrinter)
+                && string.Equals(_printerName, defaultPrinter, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
     public bool IsPlotter => false;
-    public bool IsValid => true;
+    public bool IsValid => NativePrintSpooler.Current.IsPrinterValid(PrinterName);
     public int LandscapeAngle => DefaultLandscapeAngle;
     public int MaximumCopies => DefaultMaximumCopies;
 
@@ -116,7 +131,7 @@ public class PrinterSettings : ICloneable
 
     public string PrinterName
     {
-        get => _printerName;
+        get => string.IsNullOrEmpty(_printerName) ? NativePrintSpooler.Current.GetDefaultPrinterName() : _printerName;
         set => _printerName = value ?? string.Empty;
     }
 
@@ -178,11 +193,19 @@ public class PrinterSettings : ICloneable
         return Graphics.FromImage(bmp);
     }
 
-    public IntPtr GetHdevmode() => IntPtr.Zero;
-    public IntPtr GetHdevmode(PageSettings pageSettings) => IntPtr.Zero;
-    public IntPtr GetHdevnames() => IntPtr.Zero;
-    public void SetHdevmode(IntPtr hdevmode) { }
-    public void SetHdevnames(IntPtr hdevnames) { }
+    public IntPtr GetHdevmode() => DevModeInterop.CreateHdevmode(this, DefaultPageSettings);
+
+    public IntPtr GetHdevmode(PageSettings pageSettings)
+    {
+        ArgumentNullException.ThrowIfNull(pageSettings);
+        return DevModeInterop.CreateHdevmode(this, pageSettings);
+    }
+
+    public IntPtr GetHdevnames() => DevModeInterop.CreateHdevnames(this);
+
+    public void SetHdevmode(IntPtr hdevmode) => DevModeInterop.ApplyHdevmodeToPrinterSettings(hdevmode, this);
+
+    public void SetHdevnames(IntPtr hdevnames) => DevModeInterop.ApplyHdevnamesToPrinterSettings(hdevnames, this);
 
     /// <inheritdoc/>
     public override string ToString()

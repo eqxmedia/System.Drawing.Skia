@@ -124,7 +124,7 @@ public sealed class Icon : MarshalByRefObject, ICloneable, IDisposable, ISeriali
     {
         if (!_disposed)
         {
-            _bitmap.Dispose();
+            _bitmap?.Dispose();
             _disposed = true;
         }
         GC.SuppressFinalize(this);

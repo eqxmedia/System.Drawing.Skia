@@ -1,3 +1,5 @@
+using System.Drawing.Internals;
+
 namespace System.Drawing.Printing;
 
 /// <summary>
@@ -79,12 +81,10 @@ public class PageSettings : ICloneable
     }
 
     public void CopyToHdevmode(IntPtr hdevmode)
-    {
-    }
+        => DevModeInterop.CopyPageSettingsToHdevmode(this, hdevmode);
 
     public void SetHdevmode(IntPtr hdevmode)
-    {
-    }
+        => DevModeInterop.ApplyHdevmodeToPageSettings(hdevmode, this);
 
     /// <inheritdoc/>
     public override string ToString()

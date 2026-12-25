@@ -3,6 +3,7 @@
 `System.Drawing.Skia` is designed as a 100% API-compatible, cross-platform drop-in replacement for `System.Drawing.Common` powered by SkiaSharp. This guide documents every supported Target Framework Moniker (TFM), platform-specific behavior, native dependencies, and source-build requirements.
 
 For feature-specific deep dives, see:
+- [Cross-Platform Printing & Print Preview Guide](printing.md) (`PrintDocument`, `StandardPrintController`, `PreviewPrintController`, WinSpool & CUPS)
 - [Cross-Platform Screen Capture Guide](screen-capture.md) (`Graphics.CopyFromScreen`)
 - [Cross-Platform GDI Handle Interop Guide](gdi-handle-interop.md) (`HBITMAP`, `HICON`, `HFONT`, `HDC`, `HWND`, `HPALETTE`)
 
@@ -92,7 +93,7 @@ The `EQXMedia.System.Drawing.Skia` NuGet package ships `.NET 8`, `.NET 9`, `.NET
 ## Known Platform Exceptions
 
 - **`Bitmap.FromResource(IntPtr hinstance, string bitmapName)`:** Loads a native Win32 PE bitmap resource via `user32.dll` `LoadBitmapW`. Because non-Windows platforms do not have Win32 PE module resource tables, this method throws `PlatformNotSupportedException` outside Windows.
-- **Printing (`System.Drawing.Printing`):** `PreviewPrintController` renders print pages directly into in-memory `Bitmap` images across all platforms without querying a native OS print spooler.
+- **Printing (`System.Drawing.Printing`):** `StandardPrintController` prints natively via WinSpool on Windows, CUPS (`libcups.so.2`, `libcups.so.3`, or `lp`) on Linux, FreeBSD, and macOS, `Android.Print.PrintManager` on Android, Apple AirPrint (`UIPrintInteractionController`) on iOS and Mac Catalyst, a CSP-safe hidden print `<iframe>` (`window.print()`) on Browser/WebAssembly, and optional vector-PDF `PrintHandler` hooks across Android, iOS/Mac Catalyst/tvOS, and Browser, while exporting multi-page vector PDFs or multi-page TIFFs on every platform via `PrintToFile = true`. `PreviewPrintController` records vector-backed `Metafile` preview pages directly in memory across all platforms without querying an OS print spooler. See [docs/printing.md](printing.md).
 - **Off-screen `Graphics.FromHdc` / `Graphics.FromHwnd`:** Returns an off-screen Skia-backed `Graphics` calibrated to the target DPI/dimensions rather than painting directly onto a live Win32 device context. To present rendered output to a native window, draw to a `Bitmap` and blit via `LockBits` or `GetHbitmap`.
 
 ---

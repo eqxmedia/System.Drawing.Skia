@@ -48,7 +48,8 @@ internal sealed class TypographyLayoutScene : IShowcaseScene
 
     public string? Render(Graphics g, int width, int height, SceneParameters p)
     {
-        SceneHelpers.DrawSubtleGrid(g, width, height);
+        bool dark = p.DarkTheme;
+        SceneHelpers.DrawSubtleGrid(g, width, height, dark);
         var trimming = Trimmings[p.TrimmingIndex % Trimmings.Length];
         var hotkey = Hotkeys[p.HotkeyModeIndex % Hotkeys.Length];
 
@@ -58,13 +59,13 @@ internal sealed class TypographyLayoutScene : IShowcaseScene
 
         using var bodyFont = new Font("Arial", 8.5f);
         using var smallFont = new Font("Arial", 7.5f);
-        using var darkBrush = new SolidBrush(Color.FromArgb(255, 15, 23, 42));
-        using var accentBrush = new SolidBrush(Color.FromArgb(255, 79, 70, 229));
-        using var boxPen = new Pen(Color.FromArgb(255, 203, 213, 225), 1f);
+        using var darkBrush = new SolidBrush(SceneHelpers.TextPrimary(dark));
+        using var accentBrush = new SolidBrush(dark ? Color.FromArgb(255, 129, 140, 248) : Color.FromArgb(255, 79, 70, 229));
+        using var boxPen = new Pen(SceneHelpers.InnerBorder(dark), 1f);
 
         // 1. 3x3 Alignment x LineAlignment matrix
         var c1 = new RectangleF(pad, pad, cw, ch);
-        SceneHelpers.DrawCard(g, c1, "Alignment × LineAlignment", Color.FromArgb(255, 79, 70, 229));
+        SceneHelpers.DrawCard(g, c1, "Alignment × LineAlignment", Color.FromArgb(255, 99, 102, 241), dark);
         var inner1 = new RectangleF(c1.X + 12, c1.Y + 32, cw - 24, ch - 44);
         g.DrawRectangle(boxPen, inner1.X, inner1.Y, inner1.Width, inner1.Height);
         StringAlignment[] aligns = [StringAlignment.Near, StringAlignment.Center, StringAlignment.Far];
@@ -78,7 +79,7 @@ internal sealed class TypographyLayoutScene : IShowcaseScene
 
         // 2. Multi-line MeasureString + HotkeyPrefix
         var c2 = new RectangleF(pad * 2 + cw, pad, cw, ch);
-        SceneHelpers.DrawCard(g, c2, $"MeasureString + Hotkey ({hotkey})", Color.FromArgb(255, 16, 185, 129));
+        SceneHelpers.DrawCard(g, c2, $"MeasureString + Hotkey ({hotkey})", Color.FromArgb(255, 16, 185, 129), dark);
         var inner2 = new RectangleF(c2.X + 12, c2.Y + 32, cw - 24, ch - 60);
         g.DrawRectangle(boxPen, inner2.X, inner2.Y, inner2.Width, inner2.Height);
         string hotkeySample = "&File &Open\r\nSave && &Exit\r\nCross-platform &SkiaSharp text layout engine";
@@ -94,7 +95,7 @@ internal sealed class TypographyLayoutScene : IShowcaseScene
 
         // 3. Trimming & Ellipsis showcase
         var c3 = new RectangleF(pad, pad * 2 + ch, cw, ch);
-        SceneHelpers.DrawCard(g, c3, $"StringTrimming.{trimming}", Color.FromArgb(255, 245, 158, 11));
+        SceneHelpers.DrawCard(g, c3, $"StringTrimming.{trimming}", Color.FromArgb(255, 245, 158, 11), dark);
         string longPath = @"C:\Projects\System.Drawing.Skia\Samples\DrawingShowcase\Report.pdf";
         string longPara = "System.Drawing.Skia implements full GDI+ text wrapping, clipping, and ellipsis trimming.";
 
@@ -110,7 +111,7 @@ internal sealed class TypographyLayoutScene : IShowcaseScene
 
         // 4. FontStyle variants
         var c4 = new RectangleF(pad * 2 + cw, pad * 2 + ch, cw, ch);
-        SceneHelpers.DrawCard(g, c4, "FontStyle Variants", Color.FromArgb(255, 236, 72, 153));
+        SceneHelpers.DrawCard(g, c4, "FontStyle Variants", Color.FromArgb(255, 236, 72, 153), dark);
         (string Name, FontStyle Style)[] styles =
         [
             ("Regular 9.5pt Arial", FontStyle.Regular),

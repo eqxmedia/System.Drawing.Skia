@@ -251,7 +251,7 @@ internal static class AndroidScreenCapture
         return skBitmap;
     }
 
-    private static Activity? GetCurrentActivity()
+    internal static Activity? GetCurrentActivity()
     {
         lock (s_activityLock)
         {

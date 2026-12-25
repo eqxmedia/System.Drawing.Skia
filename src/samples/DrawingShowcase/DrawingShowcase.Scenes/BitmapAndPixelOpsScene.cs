@@ -28,7 +28,8 @@ internal sealed class BitmapAndPixelOpsScene : IShowcaseScene
 
     public string? Render(Graphics g, int width, int height, SceneParameters p)
     {
-        SceneHelpers.DrawSubtleGrid(g, width, height);
+        bool dark = p.DarkTheme;
+        SceneHelpers.DrawSubtleGrid(g, width, height, dark);
         int pad = 12;
         float topH = height * 0.66f;
         float cw = (width - pad * 4) / 3f;
@@ -37,12 +38,12 @@ internal sealed class BitmapAndPixelOpsScene : IShowcaseScene
 
         // Card 1: Original Bitmap scaled via DrawImage
         var c1 = new RectangleF(pad, pad, cw, topH - pad);
-        SceneHelpers.DrawCard(g, c1, "Source Bitmap", Color.FromArgb(255, 79, 70, 229));
+        SceneHelpers.DrawCard(g, c1, "Source Bitmap", Color.FromArgb(255, 99, 102, 241), dark);
         g.DrawImage(artwork, new RectangleF(c1.X + 12, c1.Y + 34, c1.Width - 24, c1.Height - 46));
 
         // Card 2: RotateFlip(RotateNoneFlipX)
         var c2 = new RectangleF(pad * 2 + cw, pad, cw, topH - pad);
-        SceneHelpers.DrawCard(g, c2, "RotateFlip (FlipX)", Color.FromArgb(255, 16, 185, 129));
+        SceneHelpers.DrawCard(g, c2, "RotateFlip (FlipX)", Color.FromArgb(255, 16, 185, 129), dark);
         using (var flipped = (Bitmap)artwork.Clone())
         {
             flipped.RotateFlip(RotateFlipType.RotateNoneFlipX);
@@ -51,7 +52,7 @@ internal sealed class BitmapAndPixelOpsScene : IShowcaseScene
 
         // Card 3: Clone sub-rect + MakeTransparent
         var c3 = new RectangleF(pad * 3 + cw * 2, pad, cw, topH - pad);
-        SceneHelpers.DrawCard(g, c3, "Clone Crop + Rotate90", Color.FromArgb(255, 245, 158, 11));
+        SceneHelpers.DrawCard(g, c3, "Clone Crop + Rotate90", Color.FromArgb(255, 245, 158, 11), dark);
         using (var crop = artwork.Clone(new Rectangle(40, 12, 110, 95), PixelFormat.Format32bppArgb))
         {
             crop.RotateFlip(RotateFlipType.Rotate90FlipNone);
@@ -60,7 +61,7 @@ internal sealed class BitmapAndPixelOpsScene : IShowcaseScene
 
         // Bottom Card: SystemIcons gallery
         var bot = new RectangleF(pad, topH + 6, width - pad * 2, height - topH - pad - 6);
-        SceneHelpers.DrawCard(g, bot, "SystemIcons Gallery (DrawIcon)", Color.FromArgb(255, 14, 165, 233));
+        SceneHelpers.DrawCard(g, bot, "SystemIcons Gallery (DrawIcon)", Color.FromArgb(255, 14, 165, 233), dark);
 
         (string Label, Icon Icon)[] icons =
         [
@@ -73,7 +74,7 @@ internal sealed class BitmapAndPixelOpsScene : IShowcaseScene
         ];
 
         using var lblFont = new Font("Arial", 7.5f);
-        using var lblBrush = new SolidBrush(Color.FromArgb(255, 51, 65, 85));
+        using var lblBrush = new SolidBrush(SceneHelpers.TextSecondary(dark));
         using var centerFmt = new StringFormat { Alignment = StringAlignment.Center };
         float slotW = (bot.Width - 24) / icons.Length;
         for (int i = 0; i < icons.Length; i++)

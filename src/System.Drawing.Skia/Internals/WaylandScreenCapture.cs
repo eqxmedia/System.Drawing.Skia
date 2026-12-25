@@ -23,7 +23,13 @@ internal static unsafe class WaylandScreenCapture
 
     public static SKBitmap Capture(int sourceX, int sourceY, int width, int height)
     {
-        if (!NativeLibrary.TryLoad("libdbus-1.so.3", out nint lib) && !NativeLibrary.TryLoad("libdbus-1.so", out lib))
+        ReadOnlySpan<string> dbusCandidates =
+        [
+            "libdbus-1.so.3",
+            "libdbus-1.so",
+        ];
+
+        if (!UnixNativeLibraryResolver.TryLoadFirst(dbusCandidates, out nint lib))
         {
             throw new PlatformNotSupportedException("libdbus-1 is not available for Wayland screen capture.");
         }

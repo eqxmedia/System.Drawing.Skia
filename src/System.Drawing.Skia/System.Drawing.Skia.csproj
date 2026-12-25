@@ -60,4 +60,8 @@
     <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="3.116.1" Condition="'$(TargetFramework)' == '$(DotNetTargetFramework)'" />
     <PackageReference Include="SkiaSharp.NativeAssets.WebAssembly" Version="3.116.1" Condition="'$(TargetFramework)' == '$(DotNetBrowserTargetFramework)'" />
   </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="System.Drawing.Skia.Tests" />
+  </ItemGroup>
 </Project>

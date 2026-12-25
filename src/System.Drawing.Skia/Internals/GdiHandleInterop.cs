@@ -1,7 +1,5 @@
 using System.Collections.Concurrent;
-#if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)
-using System.Runtime.InteropServices;
-#endif
+using System.Drawing.Drawing2D;
 using SkiaSharp;
 
 namespace System.Drawing.Internals;
@@ -16,9 +14,25 @@ internal static unsafe class GdiHandleInterop
         bool GdiVerticalFont,
         FontFamily? PrivateFamily);
 
+    private sealed class LeasedHdcSession
+    {
+        public required SKCanvas Canvas { get; init; }
+        public required SKSurface? Surface { get; init; }
+        public required Image? TargetImage { get; init; }
+        public required SKBitmap BackingBitmap { get; init; }
+        public required float DpiX { get; init; }
+        public required float DpiY { get; init; }
+        public nint MemDc { get; init; }
+        public nint DibBitmap { get; init; }
+        public nint OldBitmap { get; init; }
+        public nint DibBits { get; init; }
+    }
+
     private static readonly ConcurrentDictionary<nint, SKBitmap> s_managedBitmaps = new();
     private static readonly ConcurrentDictionary<nint, SKBitmap> s_managedIcons = new();
     private static readonly ConcurrentDictionary<nint, ManagedFontHandle> s_managedFonts = new();
+    private static readonly ConcurrentDictionary<nint, byte[]> s_managedRegions = new();
+    private static readonly ConcurrentDictionary<nint, LeasedHdcSession> s_leasedHdcs = new();
     private static long s_nextSyntheticHandle = 0x4000_0000L;
     private static readonly nint s_syntheticHalftonePalette = AllocateSyntheticHandle();
 
@@ -34,7 +48,7 @@ internal static unsafe class GdiHandleInterop
 #if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)
         if (OperatingSystem.IsWindows())
         {
-            return CreateWindowsHbitmap(composited);
+            return WindowsGdiHandleInterop.CreateHbitmap(composited);
         }
 #endif
 
@@ -58,7 +72,7 @@ internal static unsafe class GdiHandleInterop
 #if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)
         if (OperatingSystem.IsWindows())
         {
-            return new Bitmap(ReadWindowsHbitmap(hbitmap, hpalette));
+            return new Bitmap(WindowsGdiHandleInterop.ReadHbitmap(hbitmap, hpalette));
         }
 #endif
 
@@ -72,7 +86,7 @@ internal static unsafe class GdiHandleInterop
 #if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)
         if (OperatingSystem.IsWindows())
         {
-            return CreateWindowsHicon(source);
+            return WindowsGdiHandleInterop.CreateHicon(source);
         }
 #endif
 
@@ -96,7 +110,7 @@ internal static unsafe class GdiHandleInterop
 #if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)
         if (OperatingSystem.IsWindows())
         {
-            return new Bitmap(ReadWindowsHicon(hicon));
+            return new Bitmap(WindowsGdiHandleInterop.ReadHicon(hicon));
         }
 #endif
 
@@ -110,20 +124,7 @@ internal static unsafe class GdiHandleInterop
 #if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)
         if (OperatingSystem.IsWindows())
         {
-            nint hbitmap = LoadBitmapW(hinstance, bitmapName);
-            if (hbitmap == 0)
-            {
-                throw new ArgumentException($"Bitmap resource '{bitmapName}' could not be loaded.", nameof(bitmapName));
-            }
-
-            try
-            {
-                return new Bitmap(ReadWindowsHbitmap(hbitmap, 0));
-            }
-            finally
-            {
-                DeleteObject(hbitmap);
-            }
+            return new Bitmap(WindowsGdiHandleInterop.LoadBitmapResource(hinstance, bitmapName));
         }
 #endif
 
@@ -139,7 +140,7 @@ internal static unsafe class GdiHandleInterop
 #if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)
         if (OperatingSystem.IsWindows())
         {
-            nint winHandle = CreateWindowsHfont(font);
+            nint winHandle = WindowsGdiHandleInterop.CreateHfont(font);
             if (privateFamily is not null)
             {
                 s_managedFonts[winHandle] = new ManagedFontHandle(
@@ -198,7 +199,7 @@ internal static unsafe class GdiHandleInterop
 #if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)
         if (OperatingSystem.IsWindows())
         {
-            return ReadWindowsHfont(hfont);
+            return WindowsGdiHandleInterop.ReadHfont(hfont);
         }
 #endif
 
@@ -213,14 +214,9 @@ internal static unsafe class GdiHandleInterop
         }
 
 #if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)
-        if (OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows() && WindowsGdiHandleInterop.TryReadFontFromHdc(hdc) is { } winFont)
         {
-            const uint ObjFont = 6;
-            nint hfont = GetCurrentObject(hdc, ObjFont);
-            if (hfont != 0)
-            {
-                return ReadWindowsHfont(hfont);
-            }
+            return winFont;
         }
 #endif
 
@@ -232,21 +228,10 @@ internal static unsafe class GdiHandleInterop
 #if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)
         if (OperatingSystem.IsWindows())
         {
-            nint dc = GetDC(0);
-            if (dc != 0)
+            nint palette = WindowsGdiHandleInterop.TryCreateHalftonePalette();
+            if (palette != 0)
             {
-                try
-                {
-                    nint palette = CreateHalftonePalette(dc);
-                    if (palette != 0)
-                    {
-                        return palette;
-                    }
-                }
-                finally
-                {
-                    ReleaseDC(0, dc);
-                }
+                return palette;
             }
         }
 #endif
@@ -254,8 +239,326 @@ internal static unsafe class GdiHandleInterop
         return s_syntheticHalftonePalette;
     }
 
+    public static nint AcquireHdc(SKCanvas canvas, SKSurface? surface, Image? targetImage, float dpiX, float dpiY)
+    {
+        ArgumentNullException.ThrowIfNull(canvas);
+
+        int width = 1;
+        int height = 1;
+        if (targetImage?.NativeBitmap is { } targetBmp)
+        {
+            width = Math.Max(1, targetBmp.Width);
+            height = Math.Max(1, targetBmp.Height);
+        }
+        else if (surface is not null)
+        {
+            using SKPixmap? pix = surface.PeekPixels();
+            if (pix is not null)
+            {
+                width = Math.Max(1, pix.Width);
+                height = Math.Max(1, pix.Height);
+            }
+        }
+        else
+        {
+            SKRectI devBounds = canvas.DeviceClipBounds;
+            if (devBounds.Right > 0 && devBounds.Bottom > 0)
+            {
+                width = Math.Clamp(devBounds.Right, 1, 4096);
+                height = Math.Clamp(devBounds.Bottom, 1, 4096);
+            }
+        }
+
+        var backing = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        long totalBytes = (long)width * height * 4;
+        if (targetImage?.NativeBitmap is { } imgBmp)
+        {
+            if (imgBmp.ColorType == SKColorType.Bgra8888
+                && imgBmp.AlphaType == SKAlphaType.Premul
+                && imgBmp.Width == width
+                && imgBmp.Height == height)
+            {
+                Buffer.MemoryCopy((void*)imgBmp.GetPixels(), (void*)backing.GetPixels(), totalBytes, totalBytes);
+            }
+            else
+            {
+                backing.Erase(SKColors.Empty);
+                using var bc = new SKCanvas(backing);
+                bc.DrawBitmap(imgBmp, 0f, 0f);
+            }
+        }
+        else if (surface is not null)
+        {
+            backing.Erase(SKColors.Empty);
+            surface.ReadPixels(backing.Info, backing.GetPixels(), backing.RowBytes, 0, 0);
+        }
+        else
+        {
+            backing.Erase(SKColors.Empty);
+        }
+
+#if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)
+        if (OperatingSystem.IsWindows()
+            && WindowsGdiHandleInterop.TryLeaseMemoryDc(
+                backing,
+                width,
+                height,
+                out nint memDc,
+                out nint hDib,
+                out nint oldBmp,
+                out nint dibBits))
+        {
+            s_leasedHdcs[memDc] = new LeasedHdcSession
+            {
+                Canvas = canvas,
+                Surface = surface,
+                TargetImage = targetImage,
+                BackingBitmap = backing,
+                DpiX = dpiX,
+                DpiY = dpiY,
+                MemDc = memDc,
+                DibBitmap = hDib,
+                OldBitmap = oldBmp,
+                DibBits = dibBits,
+            };
+            return memDc;
+        }
+#endif
+
+        nint syntheticHdc = AllocateSyntheticHandle();
+        s_leasedHdcs[syntheticHdc] = new LeasedHdcSession
+        {
+            Canvas = canvas,
+            Surface = surface,
+            TargetImage = targetImage,
+            BackingBitmap = backing,
+            DpiX = dpiX,
+            DpiY = dpiY,
+        };
+        return syntheticHdc;
+    }
+
+    public static void ReleaseHdc(nint hdc)
+    {
+        if (hdc == 0 || !s_leasedHdcs.TryRemove(hdc, out LeasedHdcSession? session))
+        {
+            return;
+        }
+
+        try
+        {
+            int width = session.BackingBitmap.Width;
+            int height = session.BackingBitmap.Height;
+
+#if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)
+            if (OperatingSystem.IsWindows() && session.MemDc != 0 && session.DibBits != 0)
+            {
+                WindowsGdiHandleInterop.ReleaseMemoryDc(
+                    session.BackingBitmap,
+                    session.MemDc,
+                    session.DibBitmap,
+                    session.OldBitmap,
+                    session.DibBits);
+            }
+#endif
+
+            if (session.TargetImage?.NativeBitmap is { } targetBmp)
+            {
+                long totalBytes = (long)width * height * 4;
+                if (targetBmp.ColorType == SKColorType.Bgra8888
+                    && targetBmp.AlphaType == SKAlphaType.Premul
+                    && targetBmp.Width == width
+                    && targetBmp.Height == height)
+                {
+                    Buffer.MemoryCopy((void*)session.BackingBitmap.GetPixels(), (void*)targetBmp.GetPixels(), totalBytes, totalBytes);
+                }
+                else
+                {
+                    using var tc = new SKCanvas(targetBmp);
+                    using var srcPaint = new SKPaint { BlendMode = SKBlendMode.Src };
+                    tc.DrawBitmap(session.BackingBitmap, 0f, 0f, srcPaint);
+                }
+
+                session.TargetImage.InvalidateCachedImage();
+            }
+            else
+            {
+                session.Canvas.Save();
+                session.Canvas.ResetMatrix();
+                using var srcPaint = new SKPaint { BlendMode = SKBlendMode.Src };
+                session.Canvas.DrawBitmap(session.BackingBitmap, 0f, 0f, srcPaint);
+                session.Canvas.Restore();
+                session.Surface?.Flush();
+            }
+        }
+        finally
+        {
+            session.BackingBitmap.Dispose();
+        }
+    }
+
+    public static void CopyLeasedHdcToSurface(nint hdc, SKSurface surface)
+    {
+        if (hdc == 0 || !s_leasedHdcs.TryGetValue(hdc, out LeasedHdcSession? session))
+        {
+            return;
+        }
+
+#if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)
+        if (OperatingSystem.IsWindows() && session.DibBits != 0)
+        {
+            WindowsGdiHandleInterop.FlushAndSyncLeasedDib(session.BackingBitmap, session.DibBits, repopulateSentinels: true);
+        }
+#endif
+
+        using var srcPaint = new SKPaint { BlendMode = SKBlendMode.Src };
+        surface.Canvas.DrawBitmap(session.BackingBitmap, 0f, 0f, srcPaint);
+    }
+
+    public static void BlitSurfaceToHdc(SKSurface surface, nint targetDc)
+    {
+        if (targetDc == 0)
+        {
+            return;
+        }
+
+        using SKPixmap? pix = surface.PeekPixels();
+        if (pix is null || pix.Width <= 0 || pix.Height <= 0)
+        {
+            return;
+        }
+
+        using var bmp = new SKBitmap(pix.Width, pix.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        if (surface.ReadPixels(bmp.Info, bmp.GetPixels(), bmp.RowBytes, 0, 0))
+        {
+            BlitBitmapToHdc(bmp, targetDc, new Rectangle(0, 0, bmp.Width, bmp.Height));
+        }
+    }
+
+    public static void BlitBitmapToHdc(SKBitmap source, nint targetDc, Rectangle destRect)
+    {
+        if (targetDc == 0 || source.Width <= 0 || source.Height <= 0 || destRect.Width <= 0 || destRect.Height <= 0)
+        {
+            return;
+        }
+
+        if (s_leasedHdcs.TryGetValue(targetDc, out LeasedHdcSession? session))
+        {
+#if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)
+            if (OperatingSystem.IsWindows() && session.DibBits != 0)
+            {
+                WindowsGdiHandleInterop.FlushAndSyncLeasedDib(session.BackingBitmap, session.DibBits, repopulateSentinels: false);
+            }
+#endif
+
+            using (var bc = new SKCanvas(session.BackingBitmap))
+            {
+                bc.DrawBitmap(source, new SKRect(destRect.Left, destRect.Top, destRect.Right, destRect.Bottom));
+            }
+
+#if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)
+            if (OperatingSystem.IsWindows() && session.DibBits != 0)
+            {
+                WindowsGdiHandleInterop.RepopulateLeasedDib(session.BackingBitmap, session.DibBits);
+            }
+#endif
+
+            return;
+        }
+
+#if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)
+        if (OperatingSystem.IsWindows())
+        {
+            WindowsGdiHandleInterop.BlitBitmapToNativeHdc(source, targetDc, destRect);
+        }
+#endif
+    }
+
+    public static nint CreateHrgn(Region region, Graphics graphics)
+    {
+        ArgumentNullException.ThrowIfNull(region);
+        ArgumentNullException.ThrowIfNull(graphics);
+
+        using Region transformed = region.Clone();
+        using Matrix matrix = graphics.Transform;
+        if (!matrix.IsIdentity)
+        {
+            transformed.Transform(matrix);
+        }
+
+        byte[] regionBytes = transformed.GetRegionData().Data ?? [];
+
+#if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)
+        if (OperatingSystem.IsWindows())
+        {
+            nint winHrgn = WindowsGdiHandleInterop.CreateHrgn(transformed);
+            if (winHrgn != 0)
+            {
+                s_managedRegions[winHrgn] = regionBytes;
+                return winHrgn;
+            }
+        }
+#endif
+
+        nint handle = AllocateSyntheticHandle();
+        s_managedRegions[handle] = regionBytes;
+        return handle;
+    }
+
+    public static Region RegionFromHrgn(nint hrgn)
+    {
+        if (hrgn == 0)
+        {
+            throw new ArgumentException("Invalid region handle.", nameof(hrgn));
+        }
+
+        if (s_managedRegions.TryGetValue(hrgn, out byte[]? data))
+        {
+            return new Region(new RegionData((byte[])data.Clone()));
+        }
+
+#if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)
+        if (OperatingSystem.IsWindows())
+        {
+            return WindowsGdiHandleInterop.ReadHrgn(hrgn);
+        }
+#endif
+
+        throw new ArgumentException("Unrecognized region handle.", nameof(hrgn));
+    }
+
+    public static void ReleaseHrgn(nint hrgn)
+    {
+        if (hrgn == 0)
+        {
+            throw new ArgumentNullException(nameof(hrgn));
+        }
+
+        s_managedRegions.TryRemove(hrgn, out _);
+
+#if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)
+        if (OperatingSystem.IsWindows())
+        {
+            WindowsGdiHandleInterop.DeleteWin32Object(hrgn);
+        }
+#endif
+    }
+
     public static (int Width, int Height, float DpiX, float DpiY) GetHdcMetrics(nint hdc)
     {
+        if (hdc != 0 && s_leasedHdcs.TryGetValue(hdc, out LeasedHdcSession? leased))
+        {
+            float dcDpiX = SystemDisplayDpi.DpiX;
+            float dcDpiY = SystemDisplayDpi.DpiY;
+#if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)
+            if (OperatingSystem.IsWindows() && leased.MemDc != 0)
+            {
+                WindowsGdiHandleInterop.QueryHdcDpi(leased.MemDc, ref dcDpiX, ref dcDpiY);
+            }
+#endif
+            return (leased.BackingBitmap.Width, leased.BackingBitmap.Height, dcDpiX, dcDpiY);
+        }
+
         float dpiX = SystemDisplayDpi.DpiX;
         float dpiY = SystemDisplayDpi.DpiY;
         int width = 1;
@@ -264,30 +567,7 @@ internal static unsafe class GdiHandleInterop
 #if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)
         if (OperatingSystem.IsWindows() && hdc != 0)
         {
-            const int HorzRes = 8;
-            const int VertRes = 10;
-            const int LogPixelsX = 88;
-            const int LogPixelsY = 90;
-
-            int capX = GetDeviceCaps(hdc, LogPixelsX);
-            int capY = GetDeviceCaps(hdc, LogPixelsY);
-            if (capX > 0)
-            {
-                dpiX = capX;
-            }
-
-            if (capY > 0)
-            {
-                dpiY = capY;
-            }
-
-            int w = GetDeviceCaps(hdc, HorzRes);
-            int h = GetDeviceCaps(hdc, VertRes);
-            if (w > 0 && h > 0)
-            {
-                width = Math.Min(w, 4096);
-                height = Math.Min(h, 4096);
-            }
+            WindowsGdiHandleInterop.QueryHdcMetrics(hdc, ref width, ref height, ref dpiX, ref dpiY);
         }
 #endif
 
@@ -304,41 +584,7 @@ internal static unsafe class GdiHandleInterop
 #if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)
         if (OperatingSystem.IsWindows() && hwnd != 0)
         {
-            if (GetClientRect(hwnd, out Rect rect))
-            {
-                int w = rect.Right - rect.Left;
-                int h = rect.Bottom - rect.Top;
-                if (w > 0 && h > 0)
-                {
-                    width = Math.Min(w, 4096);
-                    height = Math.Min(h, 4096);
-                }
-            }
-
-            nint dc = GetDC(hwnd);
-            if (dc != 0)
-            {
-                try
-                {
-                    const int LogPixelsX = 88;
-                    const int LogPixelsY = 90;
-                    int capX = GetDeviceCaps(dc, LogPixelsX);
-                    int capY = GetDeviceCaps(dc, LogPixelsY);
-                    if (capX > 0)
-                    {
-                        dpiX = capX;
-                    }
-
-                    if (capY > 0)
-                    {
-                        dpiY = capY;
-                    }
-                }
-                finally
-                {
-                    ReleaseDC(hwnd, dc);
-                }
-            }
+            WindowsGdiHandleInterop.QueryHwndMetrics(hwnd, ref width, ref height, ref dpiX, ref dpiY);
         }
 #endif
 
@@ -353,383 +599,4 @@ internal static unsafe class GdiHandleInterop
         canvas.DrawBitmap(source, 0f, 0f);
         return result;
     }
-
-#if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)
-    private static nint CreateWindowsHbitmap(SKBitmap source)
-    {
-        int width = source.Width;
-        int height = source.Height;
-
-        var bmi = new BitmapInfoHeader
-        {
-            Size = (uint)sizeof(BitmapInfoHeader),
-            Width = width,
-            Height = -height,
-            Planes = 1,
-            BitCount = 32,
-            Compression = 0
-        };
-
-        nint dc = GetDC(0);
-        try
-        {
-            nint hbitmap = CreateDIBSection(dc, ref bmi, 0, out nint bits, 0, 0);
-            if (hbitmap == 0 || bits == 0)
-            {
-                throw new InvalidOperationException("CreateDIBSection failed.");
-            }
-
-            int byteCount = width * height * 4;
-            Buffer.MemoryCopy((void*)source.GetPixels(), (void*)bits, byteCount, byteCount);
-            return hbitmap;
-        }
-        finally
-        {
-            if (dc != 0)
-            {
-                ReleaseDC(0, dc);
-            }
-        }
-    }
-
-    private static SKBitmap ReadWindowsHbitmap(nint hbitmap, nint hpalette)
-    {
-        if (GetObjectBitmap(hbitmap, sizeof(GdiBitmap), out GdiBitmap bmpInfo) == 0
-            || bmpInfo.Width <= 0
-            || bmpInfo.Height <= 0)
-        {
-            throw new ArgumentException("Invalid Win32 HBITMAP handle.", nameof(hbitmap));
-        }
-
-        int width = bmpInfo.Width;
-        int height = bmpInfo.Height;
-        var result = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
-
-        var bmi = new BitmapInfoHeader
-        {
-            Size = (uint)sizeof(BitmapInfoHeader),
-            Width = width,
-            Height = -height,
-            Planes = 1,
-            BitCount = 32,
-            Compression = 0
-        };
-
-        nint dc = GetDC(0);
-        nint oldPalette = 0;
-        try
-        {
-            if (hpalette != 0 && dc != 0)
-            {
-                oldPalette = SelectPalette(dc, hpalette, false);
-                RealizePalette(dc);
-            }
-
-            int scanLines = GetDIBits(dc, hbitmap, 0, (uint)height, result.GetPixels(), ref bmi, 0);
-            if (scanLines == 0)
-            {
-                result.Dispose();
-                throw new InvalidOperationException("GetDIBits failed for HBITMAP.");
-            }
-
-            return result;
-        }
-        finally
-        {
-            if (oldPalette != 0 && dc != 0)
-            {
-                SelectPalette(dc, oldPalette, false);
-            }
-
-            if (dc != 0)
-            {
-                ReleaseDC(0, dc);
-            }
-        }
-    }
-
-    private static nint CreateWindowsHicon(SKBitmap source)
-    {
-        nint colorBmp = CreateWindowsHbitmap(source);
-        nint maskBmp = CreateBitmap(source.Width, source.Height, 1, 1, 0);
-        try
-        {
-            var iconInfo = new IconInfo
-            {
-                IsIcon = 1,
-                XHotspot = 0,
-                YHotspot = 0,
-                MaskBitmap = maskBmp,
-                ColorBitmap = colorBmp
-            };
-
-            nint hicon = CreateIconIndirect(ref iconInfo);
-            if (hicon == 0)
-            {
-                throw new InvalidOperationException("CreateIconIndirect failed.");
-            }
-
-            return hicon;
-        }
-        finally
-        {
-            if (colorBmp != 0)
-            {
-                DeleteObject(colorBmp);
-            }
-
-            if (maskBmp != 0)
-            {
-                DeleteObject(maskBmp);
-            }
-        }
-    }
-
-    private static SKBitmap ReadWindowsHicon(nint hicon)
-    {
-        if (!GetIconInfo(hicon, out IconInfo info))
-        {
-            throw new ArgumentException("Invalid Win32 HICON handle.", nameof(hicon));
-        }
-
-        try
-        {
-            if (info.ColorBitmap != 0)
-            {
-                return ReadWindowsHbitmap(info.ColorBitmap, 0);
-            }
-
-            if (info.MaskBitmap != 0)
-            {
-                return ReadWindowsHbitmap(info.MaskBitmap, 0);
-            }
-
-            throw new InvalidOperationException("Icon contained no bitmap data.");
-        }
-        finally
-        {
-            if (info.ColorBitmap != 0)
-            {
-                DeleteObject(info.ColorBitmap);
-            }
-
-            if (info.MaskBitmap != 0)
-            {
-                DeleteObject(info.MaskBitmap);
-            }
-        }
-    }
-
-    private static nint CreateWindowsHfont(Font font)
-    {
-        int height = -(int)MathF.Round(font.SizeInPoints * SystemDisplayDpi.DpiY / SkiaExtensions.PointsPerInch);
-        int weight = font.Bold ? 700 : 400;
-        uint italic = font.Italic ? 1u : 0u;
-        uint underline = font.Underline ? 1u : 0u;
-        uint strikeOut = font.Strikeout ? 1u : 0u;
-        string faceName = font.GdiVerticalFont ? "@" + font.Name : font.Name;
-
-        nint hfont = CreateFontW(
-            height,
-            0,
-            0,
-            0,
-            weight,
-            italic,
-            underline,
-            strikeOut,
-            font.GdiCharSet,
-            0,
-            0,
-            0,
-            0,
-            faceName);
-
-        if (hfont == 0)
-        {
-            throw new InvalidOperationException("CreateFontW failed.");
-        }
-
-        return hfont;
-    }
-
-    private static Font ReadWindowsHfont(nint hfont)
-    {
-        if (GetObjectLogFont(hfont, sizeof(LogFontW), out LogFontW lf) == 0)
-        {
-            throw new ArgumentException("Invalid Win32 HFONT handle.", nameof(hfont));
-        }
-
-        string faceName = new string(lf.FaceName).TrimEnd('\0');
-        if (string.IsNullOrEmpty(faceName))
-        {
-            faceName = "Arial";
-        }
-
-        bool vertical = faceName.StartsWith('@');
-        if (vertical)
-        {
-            faceName = faceName[1..];
-        }
-
-        FontStyle style = FontStyle.Regular;
-        if (lf.Weight >= 600)
-        {
-            style |= FontStyle.Bold;
-        }
-
-        if (lf.Italic != 0)
-        {
-            style |= FontStyle.Italic;
-        }
-
-        if (lf.Underline != 0)
-        {
-            style |= FontStyle.Underline;
-        }
-
-        if (lf.StrikeOut != 0)
-        {
-            style |= FontStyle.Strikeout;
-        }
-
-        float pixelHeight = lf.Height != 0 ? MathF.Abs(lf.Height) : 12f;
-        float emSizePoints = pixelHeight * SkiaExtensions.PointsPerInch / SystemDisplayDpi.DpiY;
-        return new Font(faceName, emSizePoints, style, GraphicsUnit.Point, lf.CharSet, vertical);
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Rect
-    {
-        public int Left;
-        public int Top;
-        public int Right;
-        public int Bottom;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct BitmapInfoHeader
-    {
-        public uint Size;
-        public int Width;
-        public int Height;
-        public ushort Planes;
-        public ushort BitCount;
-        public uint Compression;
-        public uint SizeImage;
-        public int XPelsPerMeter;
-        public int YPelsPerMeter;
-        public uint ClrUsed;
-        public uint ClrImportant;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct GdiBitmap
-    {
-        public int Type;
-        public int Width;
-        public int Height;
-        public int WidthBytes;
-        public ushort Planes;
-        public ushort BitsPixel;
-        public nint Bits;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct IconInfo
-    {
-        public int IsIcon;
-        public int XHotspot;
-        public int YHotspot;
-        public nint MaskBitmap;
-        public nint ColorBitmap;
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
-    private struct LogFontW
-    {
-        public int Height;
-        public int Width;
-        public int Escapement;
-        public int Orientation;
-        public int Weight;
-        public byte Italic;
-        public byte Underline;
-        public byte StrikeOut;
-        public byte CharSet;
-        public byte OutPrecision;
-        public byte ClipPrecision;
-        public byte Quality;
-        public byte PitchAndFamily;
-        public fixed char FaceName[32];
-    }
-
-    [DllImport("user32.dll")]
-    private static extern nint GetDC(nint hWnd);
-
-    [DllImport("user32.dll")]
-    private static extern int ReleaseDC(nint hWnd, nint hDC);
-
-    [DllImport("user32.dll")]
-    private static extern bool GetClientRect(nint hWnd, out Rect lpRect);
-
-    [DllImport("user32.dll")]
-    private static extern bool GetIconInfo(nint hIcon, out IconInfo piconinfo);
-
-    [DllImport("user32.dll")]
-    private static extern nint CreateIconIndirect(ref IconInfo piconinfo);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern nint LoadBitmapW(nint hInstance, string lpBitmapName);
-
-    [DllImport("gdi32.dll")]
-    private static extern nint CreateDIBSection(nint hdc, ref BitmapInfoHeader pbmi, uint usage, out nint ppvBits, nint hSection, uint offset);
-
-    [DllImport("gdi32.dll")]
-    private static extern nint CreateBitmap(int nWidth, int nHeight, uint nPlanes, uint nBitCount, nint lpBits);
-
-    [DllImport("gdi32.dll")]
-    private static extern int GetDIBits(nint hdc, nint hbm, uint start, uint cLines, nint lpvBits, ref BitmapInfoHeader lpbmi, uint usage);
-
-    [DllImport("gdi32.dll", EntryPoint = "GetObjectW")]
-    private static extern int GetObjectBitmap(nint h, int c, out GdiBitmap pv);
-
-    [DllImport("gdi32.dll", EntryPoint = "GetObjectW")]
-    private static extern int GetObjectLogFont(nint h, int c, out LogFontW pv);
-
-    [DllImport("gdi32.dll")]
-    private static extern nint GetCurrentObject(nint hdc, uint type);
-
-    [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
-    private static extern nint CreateFontW(
-        int cHeight,
-        int cWidth,
-        int cEscapement,
-        int cOrientation,
-        int cWeight,
-        uint bItalic,
-        uint bUnderline,
-        uint bStrikeOut,
-        uint iCharSet,
-        uint iOutPrecision,
-        uint iClipPrecision,
-        uint iQuality,
-        uint iPitchAndFamily,
-        string pszFaceName);
-
-    [DllImport("gdi32.dll")]
-    private static extern nint CreateHalftonePalette(nint hdc);
-
-    [DllImport("gdi32.dll")]
-    private static extern nint SelectPalette(nint hdc, nint hPal, bool bForceBkgd);
-
-    [DllImport("gdi32.dll")]
-    private static extern uint RealizePalette(nint hdc);
-
-    [DllImport("gdi32.dll")]
-    private static extern int GetDeviceCaps(nint hdc, int index);
-
-    [DllImport("gdi32.dll")]
-    private static extern bool DeleteObject(nint ho);
-#endif
 }

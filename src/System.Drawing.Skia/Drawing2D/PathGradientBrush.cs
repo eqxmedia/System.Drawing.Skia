@@ -220,6 +220,40 @@ public sealed class PathGradientBrush : Brush
     /// <summary>Rotates the local geometric transform by the specified amount in the specified order.</summary>
     public void RotateTransform(float angle, MatrixOrder order) => _transform.Rotate(angle, order);
 
+    internal override bool HasTranslucentColors
+    {
+        get
+        {
+            if (_interpolationColors is { Colors: { Length: >= 2 } colors })
+            {
+                for (int i = 0; i < colors.Length; i++)
+                {
+                    if (colors[i].A < 255)
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            if (CenterColor.A < 255)
+            {
+                return true;
+            }
+
+            for (int i = 0; i < _surroundColors.Length; i++)
+            {
+                if (_surroundColors[i].A < 255)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
     /// <inheritdoc/>
     public override object Clone()
     {

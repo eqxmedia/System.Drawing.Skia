@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType Condition="$([MSBuild]::IsOSPlatform('Windows'))">WinExe</OutputType>
+    <OutputType Condition="!$([MSBuild]::IsOSPlatform('Windows'))">Exe</OutputType>
+    <TargetFramework>$(DotNetTargetFramework)</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Desktop" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="$(AvaloniaVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Shared\RedirectSample.Common\RedirectSample.Common.csproj" />
+
+    <ProjectReference Include="..\QrCoderPlugin\QrCoderPlugin.csproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>
+    </ProjectReference>
+
+    <ProjectReference Include="..\..\Shared\System.Drawing.Common.Facade\System.Drawing.Common.Facade.csproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>
+    </ProjectReference>
+  </ItemGroup>
+
+  <Target Name="CopyQrPluginAndFacade" AfterTargets="Build">
+    <PropertyGroup>
+      <_PluginBuildDir>..\QrCoderPlugin\bin\$(Configuration)\$(DotNetWindowsTargetFramework)\</_PluginBuildDir>
+      <_PluginDestDir>$(TargetDir)plugin\</_PluginDestDir>
+      <_FacadeDll>..\..\Shared\System.Drawing.Common.Facade\bin\$(Configuration)\$(DotNetTargetFramework)\System.Drawing.Common.dll</_FacadeDll>
+      <_FacadeDestDir>$(TargetDir)facade\</_FacadeDestDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <_PluginFiles Include="$(_PluginBuildDir)**\*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_PluginFiles)" DestinationFiles="@(_PluginFiles->'$(_PluginDestDir)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(_FacadeDll)" DestinationFolder="$(_FacadeDestDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

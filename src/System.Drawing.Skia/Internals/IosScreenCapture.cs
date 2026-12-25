@@ -19,7 +19,14 @@ internal static class IosScreenCapture
     public static SKBitmap Capture(int sourceX, int sourceY, int width, int height)
     {
         // Tier 1: Host-registered frame provider (e.g. ReplayKit Broadcast Upload Extension via App Group).
-        if (TryCaptureFromFrameProvider(sourceX, sourceY, width, height, out SKBitmap? providedBitmap))
+        if (ScreenCaptureBufferHelper.TryCaptureFromFrameProvider(
+            ScreenFrameProviderDataKey,
+            SKColorType.Bgra8888,
+            sourceX,
+            sourceY,
+            width,
+            height,
+            out SKBitmap? providedBitmap))
         {
             return providedBitmap!;
         }
@@ -34,107 +41,6 @@ internal static class IosScreenCapture
 
         // Tier 3: Existing UIWindow.Layer.RenderInContext fallback (no extra permissions required).
         return CaptureWindowLayer(sourceX, sourceY, width, height);
-    }
-
-    internal static unsafe SKBitmap CropBgraBuffer(
-        byte[] sourcePixels,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceRowBytes,
-        int sourceX,
-        int sourceY,
-        int width,
-        int height)
-    {
-        var result = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
-        result.Erase(SKColors.Transparent);
-
-        int srcStartX = Math.Max(0, sourceX);
-        int srcStartY = Math.Max(0, sourceY);
-        int srcEndX = Math.Min(sourceWidth, sourceX + width);
-        int srcEndY = Math.Min(sourceHeight, sourceY + height);
-
-        int copyWidth = srcEndX - srcStartX;
-        int copyHeight = srcEndY - srcStartY;
-        if (copyWidth <= 0 || copyHeight <= 0)
-        {
-            return result;
-        }
-
-        int dstStartX = srcStartX - sourceX;
-        int dstStartY = srcStartY - sourceY;
-        int dstRowBytes = result.RowBytes;
-        int copyBytes = copyWidth * 4;
-        byte* dstBase = (byte*)result.GetPixels();
-
-        fixed (byte* srcBase = sourcePixels)
-        {
-            for (int row = 0; row < copyHeight; row++)
-            {
-                int srcOffset = ((srcStartY + row) * sourceRowBytes) + (srcStartX * 4);
-                if (srcOffset < 0 || srcOffset + copyBytes > sourcePixels.Length)
-                {
-                    break;
-                }
-
-                byte* dstRow = dstBase + ((dstStartY + row) * dstRowBytes) + (dstStartX * 4);
-                Buffer.MemoryCopy(srcBase + srcOffset, dstRow, copyBytes, copyBytes);
-            }
-        }
-
-        return result;
-    }
-
-    private static bool TryCaptureFromFrameProvider(
-        int sourceX,
-        int sourceY,
-        int width,
-        int height,
-        out SKBitmap? bitmap)
-    {
-        bitmap = null;
-        object? provider = AppContext.GetData(ScreenFrameProviderDataKey);
-        if (provider is null)
-        {
-            return false;
-        }
-
-        try
-        {
-            if (provider is Func<SKBitmap?> bitmapProvider)
-            {
-                using SKBitmap? fullFrame = bitmapProvider();
-                if (fullFrame is null || fullFrame.Width <= 0 || fullFrame.Height <= 0)
-                {
-                    return false;
-                }
-
-                var cropped = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
-                using var canvas = new SKCanvas(cropped);
-                canvas.Clear(SKColors.Transparent);
-                canvas.DrawBitmap(fullFrame, -sourceX, -sourceY);
-                bitmap = cropped;
-                return true;
-            }
-
-            if (provider is Func<(byte[] BgraPixels, int Width, int Height, int RowBytes)?> rawProvider)
-            {
-                (byte[] BgraPixels, int Width, int Height, int RowBytes)? frame = rawProvider();
-                if (frame is not { } f || f.BgraPixels is null || f.Width <= 0 || f.Height <= 0 || f.RowBytes <= 0)
-                {
-                    return false;
-                }
-
-                bitmap = CropBgraBuffer(f.BgraPixels, f.Width, f.Height, f.RowBytes, sourceX, sourceY, width, height);
-                return true;
-            }
-        }
-        catch
-        {
-            return false;
-        }
-
-        return false;
     }
 
 #if IOS || MACCATALYST
@@ -273,7 +179,7 @@ internal static class IosScreenCapture
         return result ?? throw new InvalidOperationException("iOS screen capture produced no bitmap.");
     }
 
-    private static UIWindow? FindKeyWindow()
+    internal static UIWindow? FindKeyWindow()
     {
         UIWindow? fallback = null;
         foreach (UIScene scene in UIApplication.SharedApplication.ConnectedScenes)

@@ -31,21 +31,24 @@ internal sealed class LinearAndPathGradientsScene : IShowcaseScene
 
     public string? Render(Graphics g, int width, int height, SceneParameters p)
     {
-        SceneHelpers.DrawSubtleGrid(g, width, height);
+        bool dark = p.DarkTheme;
+        SceneHelpers.DrawSubtleGrid(g, width, height, dark);
         int pad = 14;
         float cw = (width - pad * 3) / 2f;
         float ch = (height - pad * 3) / 2f;
 
         // 1. Two-color rotated LinearGradientBrush
         var c1 = new RectangleF(pad, pad, cw, ch);
-        SceneHelpers.DrawCard(g, c1, $"LinearGradient ({p.RotationAngle:F0}°)", Color.FromArgb(255, 79, 70, 229));
+        SceneHelpers.DrawCard(g, c1, $"LinearGradient ({p.RotationAngle:F0}°)", Color.FromArgb(255, 99, 102, 241), dark);
         var r1 = new RectangleF(c1.X + 16, c1.Y + 34, cw - 32, ch - 48);
         using (var lgb = new LinearGradientBrush(r1, Color.FromArgb(255, 37, 99, 235), Color.FromArgb(255, 236, 72, 153), p.RotationAngle))
+        {
             g.FillRectangle(lgb, r1);
+        }
 
         // 2. Multi-stop ColorBlend spectrum
         var c2 = new RectangleF(pad * 2 + cw, pad, cw, ch);
-        SceneHelpers.DrawCard(g, c2, "Multi-Stop ColorBlend", Color.FromArgb(255, 16, 185, 129));
+        SceneHelpers.DrawCard(g, c2, "Multi-Stop ColorBlend", Color.FromArgb(255, 16, 185, 129), dark);
         var r2 = new RectangleF(c2.X + 16, c2.Y + 34, cw - 32, ch - 48);
         using (var spectrum = new LinearGradientBrush(r2, Color.Indigo, Color.Crimson, p.RotationAngle))
         {
@@ -59,7 +62,7 @@ internal sealed class LinearAndPathGradientsScene : IShowcaseScene
 
         // 3. Radial PathGradientBrush on Ellipse
         var c3 = new RectangleF(pad, pad * 2 + ch, cw, ch);
-        SceneHelpers.DrawCard(g, c3, "PathGradientBrush (Radial)", Color.FromArgb(255, 245, 158, 11));
+        SceneHelpers.DrawCard(g, c3, "PathGradientBrush (Radial)", Color.FromArgb(255, 245, 158, 11), dark);
         float rad = MathF.Min(cw - 40, ch - 54) * 0.5f;
         var ell = new RectangleF(c3.X + cw * 0.5f - rad, c3.Y + ch * 0.56f - rad, rad * 2, rad * 2);
         using (var gp = new GraphicsPath())
@@ -76,7 +79,7 @@ internal sealed class LinearAndPathGradientsScene : IShowcaseScene
 
         // 4. Polygonal PathGradientBrush
         var c4 = new RectangleF(pad * 2 + cw, pad * 2 + ch, cw, ch);
-        SceneHelpers.DrawCard(g, c4, "PathGradientBrush (Hexagon)", Color.FromArgb(255, 236, 72, 153));
+        SceneHelpers.DrawCard(g, c4, "PathGradientBrush (Hexagon)", Color.FromArgb(255, 236, 72, 153), dark);
         float hx = c4.X + cw * 0.5f, hy = c4.Y + ch * 0.56f;
         float hr = MathF.Min(cw - 40, ch - 54) * 0.5f;
         var hexPts = new PointF[6];

@@ -6,11 +6,44 @@ namespace System.Drawing.Internals;
 
 internal static unsafe class X11ScreenCapture
 {
+    // Frozen X11R6 XImage C ABI header prefix (valid on both 32-bit ILP32 and 64-bit LP64 Linux/FreeBSD).
+    [StructLayout(LayoutKind.Sequential)]
+    private struct XImageHeader
+    {
+        public int Width;
+        public int Height;
+        public int XOffset;
+        public int Format;
+        public nint Data;
+        public int ByteOrder;
+        public int BitmapUnit;
+        public int BitmapBitOrder;
+        public int BitmapPad;
+        public int Depth;
+        public int BytesPerLine;
+        public int BitsPerPixel;
+        public nuint RedMask;
+        public nuint GreenMask;
+        public nuint BlueMask;
+    }
+
     public static SKBitmap Capture(int sourceX, int sourceY, int width, int height)
     {
-        if (!NativeLibrary.TryLoad("libX11.so.6", out nint x11) && !NativeLibrary.TryLoad("libX11.so", out x11))
+        ReadOnlySpan<string> x11Candidates =
+        [
+            "libX11.so.6",
+            "libX11.so.6.4",
+            "libX11.so",
+        ];
+
+        if (!UnixNativeLibraryResolver.TryLoadFirst(x11Candidates, out nint x11))
         {
-            throw new PlatformNotSupportedException("libX11 is not available for Graphics.CopyFromScreen.");
+            if (XcbScreenCapture.TryCapture(sourceX, sourceY, width, height, out SKBitmap? xcbCaptured) && xcbCaptured is not null)
+            {
+                return xcbCaptured;
+            }
+
+            throw new PlatformNotSupportedException("Neither libX11 nor libxcb is available for Graphics.CopyFromScreen.");
         }
 
         if (!NativeLibrary.TryGetExport(x11, "XOpenDisplay", out nint openDisplayPtr)
@@ -20,6 +53,11 @@ internal static unsafe class X11ScreenCapture
             || !NativeLibrary.TryGetExport(x11, "XDestroyImage", out nint destroyImagePtr)
             || !NativeLibrary.TryGetExport(x11, "XCloseDisplay", out nint closeDisplayPtr))
         {
+            if (XcbScreenCapture.TryCapture(sourceX, sourceY, width, height, out SKBitmap? xcbFallback) && xcbFallback is not null)
+            {
+                return xcbFallback;
+            }
+
             throw new PlatformNotSupportedException("Required X11 exports are unavailable for Graphics.CopyFromScreen.");
         }
 
@@ -49,6 +87,11 @@ internal static unsafe class X11ScreenCapture
                 throw new InvalidOperationException("XGetImage failed during screen capture.");
             }
 
+            var hdr = (XImageHeader*)xImage;
+            nuint rMask = hdr->RedMask;
+            nuint gMask = hdr->GreenMask;
+            nuint bMask = hdr->BlueMask;
+
             var bitmap = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Opaque);
             uint* dst = (uint*)bitmap.GetPixels();
             for (int y = 0; y < height; y++)
@@ -57,7 +100,7 @@ internal static unsafe class X11ScreenCapture
                 for (int x = 0; x < width; x++)
                 {
                     nuint pixel = xGetPixel(xImage, x, y);
-                    dst[rowOffset + x] = 0xFF000000u | (uint)(pixel & 0x00FFFFFFu);
+                    dst[rowOffset + x] = XcbScreenCapture.PackTrueColorPixel(pixel, rMask, gMask, bMask);
                 }
             }
 

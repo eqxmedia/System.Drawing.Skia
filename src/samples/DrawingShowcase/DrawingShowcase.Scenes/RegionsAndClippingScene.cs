@@ -31,8 +31,9 @@ internal sealed class RegionsAndClippingScene : IShowcaseScene
 
     public string? Render(Graphics g, int width, int height, SceneParameters p)
     {
-        SceneHelpers.DrawSubtleGrid(g, width, height);
-        Color accent = SceneHelpers.GetAccent(p.PaletteIndex);
+        bool dark = p.DarkTheme;
+        SceneHelpers.DrawSubtleGrid(g, width, height, dark);
+        Color accent = SceneHelpers.GetAccent(p.PaletteIndex, dark);
         int pad = 12;
         int cols = 3, rows = 2;
         float cw = (width - pad * (cols + 1)) / (float)cols;
@@ -40,14 +41,14 @@ internal sealed class RegionsAndClippingScene : IShowcaseScene
 
         string[] opNames = ["Region.Union", "Region.Intersect", "Region.Xor", "Region.Exclude", "Region.Complement", "SetClip(GraphicsPath)"];
         using var fillBrush = new SolidBrush(Color.FromArgb(220, accent));
-        using var outlinePen = new Pen(Color.FromArgb(160, 71, 85, 105), 1.2f) { DashStyle = DashStyle.Dash };
+        using var outlinePen = new Pen(dark ? Color.FromArgb(180, 148, 163, 184) : Color.FromArgb(160, 71, 85, 105), 1.2f) { DashStyle = DashStyle.Dash };
 
         for (int i = 0; i < 6; i++)
         {
             int col = i % cols;
             int row = i / cols;
             var card = new RectangleF(pad + col * (cw + pad), pad + row * (ch + pad), cw, ch);
-            SceneHelpers.DrawCard(g, card, opNames[i], accent);
+            SceneHelpers.DrawCard(g, card, opNames[i], accent, dark);
 
             int sx = (int)(card.X + cw * 0.16f);
             int sy = (int)(card.Y + 38);
@@ -84,7 +85,7 @@ internal sealed class RegionsAndClippingScene : IShowcaseScene
                     clipPath.AddEllipse(cx - r, cy - r, r * 2, r * 2);
                     g.SetClip(clipPath);
 
-                    using var hb = new HatchBrush(HatchStyle.DiagonalCross, accent, Color.FromArgb(255, 224, 231, 255));
+                    using var hb = new HatchBrush(HatchStyle.DiagonalCross, accent, SceneHelpers.SurfaceElevated(dark));
                     g.FillRectangle(hb, card.X + 8, card.Y + 28, cw - 16, ch - 36);
                 }
                 g.Restore(state);

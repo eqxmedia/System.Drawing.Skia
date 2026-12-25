@@ -41,7 +41,7 @@ public abstract class DrawingEngineBase : IDrawingEngine
             using (var g = Graphics.FromImage(bitmap))
             {
                 g.SmoothingMode = parameters.AntiAlias ? SmoothingMode.AntiAlias : SmoothingMode.None;
-                g.Clear(Color.FromArgb(255, 248, 250, 252));
+                g.Clear(SceneHelpers.CanvasBg(parameters.DarkTheme));
                 metadata = scene.Render(g, width, height, parameters);
             }
             sw.Stop();

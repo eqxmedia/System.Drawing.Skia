@@ -38,7 +38,7 @@
           </Grid>
 
           <TextBox x:Name="SearchBox"
-                   Watermark="Filter 10 text specimens..."
+                   PlaceholderText="Filter 10 text specimens..."
                    FontSize="12.5"
                    CornerRadius="8"
                    Padding="10,7"
