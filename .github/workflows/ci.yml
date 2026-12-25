@@ -28,18 +28,24 @@ jobs:
         include:
           - os: ubuntu-latest
             dotnet-version: '8.0.x'
+            tfm: net8.0
           - os: ubuntu-latest
             dotnet-version: '9.0.x'
+            tfm: net9.0
           - os: ubuntu-latest
             dotnet-version: '10.0.x'
+            tfm: net10.0
           - os: ubuntu-latest
             dotnet-version: '11.0.x'
+            tfm: net11.0
             verify-format: true
           - os: windows-latest
             dotnet-version: '10.0.x'
+            tfm: net10.0
             verify-samples: true
           - os: macos-latest
             dotnet-version: '10.0.x'
+            tfm: net10.0
             full-workloads: true
 
     steps:
@@ -54,22 +60,23 @@ jobs:
       - name: Install mobile, Apple & WebAssembly workloads
         if: matrix.full-workloads == true
         run: |
+          printf '{"sdk":{"version":"10.0.100","rollForward":"latestFeature"}}\n' > global.json
           dotnet workload install android ios maccatalyst macos tvos wasm-tools
-          dotnet build src/System.Drawing.Skia/System.Drawing.Skia.csproj -t:InstallAndroidDependencies -f net10.0-android -p:AcceptAndroidSDKLicenses=True
+          dotnet build src/System.Drawing.Skia/System.Drawing.Skia.csproj -t:InstallAndroidDependencies -f ${{ matrix.tfm }}-android -p:DotNetTargetFramework=${{ matrix.tfm }} -p:IncludeAndroidTarget=true -p:AcceptAndroidSDKLicenses=True
 
       - name: Verify code formatting
         if: matrix.verify-format == true
         run: dotnet format src/System.Drawing.Skia/System.Drawing.Skia.csproj --verify-no-changes
 
       - name: Build System.Drawing.Skia
-        run: dotnet build src/System.Drawing.Skia/System.Drawing.Skia.csproj -c Release -warnaserror
+        run: dotnet build src/System.Drawing.Skia/System.Drawing.Skia.csproj -c Release -p:DotNetTargetFramework=${{ matrix.tfm }} -warnaserror
 
       - name: Verify ScottPlot redirection sample (Windows)
         if: matrix.verify-samples == true
         shell: pwsh
         run: |
-          dotnet build src/samples/ScottPlotRedirectSample/ScottPlotRedirectSample.WinForms/ScottPlotRedirectSample.WinForms.csproj -c Release
-          dotnet run --no-build -c Release --project src/samples/ScottPlotRedirectSample/ScottPlotRedirectSample.WinForms/ScottPlotRedirectSample.WinForms.csproj -- --verify
+          dotnet build src/samples/ScottPlotRedirectSample/ScottPlotRedirectSample.WinForms/ScottPlotRedirectSample.WinForms.csproj -c Release -p:DotNetTargetFramework=${{ matrix.tfm }}
+          dotnet run --no-build -c Release -p:DotNetTargetFramework=${{ matrix.tfm }} --project src/samples/ScottPlotRedirectSample/ScottPlotRedirectSample.WinForms/ScottPlotRedirectSample.WinForms.csproj -- --verify
 
   sonarqube-cloud:
     name: SonarQube Cloud Analysis
@@ -144,5 +151,5 @@ jobs:
             /d:sonar.token="${SONAR_TOKEN}" \
             /d:sonar.host.url="https://sonarcloud.io" \
             /d:sonar.scanner.skipJreProvisioning=true
-          dotnet build src/System.Drawing.Skia/System.Drawing.Skia.csproj -c Release -f net10.0 --no-incremental
+          dotnet build src/System.Drawing.Skia/System.Drawing.Skia.csproj -c Release -f net10.0 -p:DotNetTargetFramework=net10.0 --no-incremental
           dotnet sonarscanner end /d:sonar.token="${SONAR_TOKEN}"
