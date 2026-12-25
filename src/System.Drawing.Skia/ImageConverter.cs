@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using SkiaSharp;
 
@@ -50,7 +51,7 @@ public class ImageConverter : TypeConverter
                 using var ms = new MemoryStream();
                 if (image.NativeBitmap is { } bmp)
                 {
-                    using SKData data = bmp.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+                    using SKData data = Image.EncodeFastPng(bmp);
                     data.SaveTo(ms);
                 }
 
@@ -61,6 +62,7 @@ public class ImageConverter : TypeConverter
         return base.ConvertTo(context, culture, value, destinationType);
     }
 
+    [RequiresUnreferencedCode("The Type of value cannot be statically discovered. The public parameterless constructor or the 'Default' static field may be trimmed from the Attribute's Type.")]
     public override PropertyDescriptorCollection GetProperties(ITypeDescriptorContext? context, object value, Attribute[]? attributes)
         => TypeDescriptor.GetProperties(typeof(Image), attributes);
 

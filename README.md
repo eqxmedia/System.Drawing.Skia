@@ -1,5 +1,7 @@
 # System.Drawing.Skia
 
+[![.NET (master)](https://github.com/eqxmedia/System.Drawing.Skia/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/eqxmedia/System.Drawing.Skia/actions/workflows/ci.yml?query=branch%3Amaster) [![.NET (dev)](https://github.com/eqxmedia/System.Drawing.Skia/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/eqxmedia/System.Drawing.Skia/actions/workflows/ci.yml?query=branch%3Adev) [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=eqxmedianl_System.Drawing.Skia&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=eqxmedianl_System.Drawing.Skia) [![NuGet Version](https://img.shields.io/nuget/v/EQXMedia.System.Drawing.Skia.svg)](https://www.nuget.org/packages/EQXMedia.System.Drawing.Skia/) [![NuGet Downloads](https://img.shields.io/nuget/dt/EQXMedia.System.Drawing.Skia.svg)](https://www.nuget.org/packages/EQXMedia.System.Drawing.Skia/) [![License](https://img.shields.io/github/license/eqxmedia/System.Drawing.Skia.svg)](https://github.com/eqxmedia/System.Drawing.Skia/blob/master/LICENSE)
+
 **`System.Drawing.Skia`** is a fast, cross-platform, drop-in replacement for `System.Drawing.Common`, powered entirely by [SkiaSharp](https://github.com/mono/SkiaSharp).
 
 Since .NET 6, Microsoft's `System.Drawing.Common` package is only supported on Windows. `System.Drawing.Skia` brings the familiar `System.Drawing` API surface to every modern .NET platform—with **no code changes**, no native `libgdiplus` installation on Linux or macOS, and no platform-specific workarounds.
@@ -11,7 +13,7 @@ Since .NET 6, Microsoft's `System.Drawing.Common` package is only supported on W
 - **Zero-Rewrite Migration** — Uses the exact `System.Drawing` namespaces, types, and method signatures your application or library already relies on. Simply replace the package reference and keep your existing drawing code.
 - **Truly Cross-Platform** — Runs consistently across **Windows**, **Linux**, **macOS**, **Android** (phones, tablets, and Android TV / Google TV), **iOS**, and **Browser / WebAssembly**.
 - **High Visual Fidelity** — Carefully engineered to match Windows GDI+ layout, anti-aliasing, gradients, pens, and text metrics (**97.5%+ average pixel parity** across 36 graphics, typography, and real-time 2D scenes) so charts, reports, custom UI controls, and games look right everywhere.
-- **Modern Performance** — Built for .NET 9 and .NET 10 on top of the Skia 2D graphics engine, rendering **1.5× to 4.3× faster** than native Windows GDI+ across vector, imaging, typography, and 1080p real-time workloads.
+- **Modern Performance & NativeAOT Ready** — Built for .NET 8, .NET 9, .NET 10, and .NET 11 with `<IsAotCompatible>true</IsAotCompatible>` (0 trim/AOT/single-file warnings) on top of the Skia 2D graphics engine, rendering **1.5× to 4.3× faster** than native Windows GDI+ across vector, imaging, typography, and 1080p real-time workloads.
 
 ---
 
@@ -19,7 +21,7 @@ Since .NET 6, Microsoft's `System.Drawing.Common` package is only supported on W
 
 | Area | Namespace | Capabilities |
 | --- | --- | --- |
-| **Core Drawing & Images** | `System.Drawing` | `Graphics`, `Bitmap`, `Image`, `Icon`, `Pen`, `Brushes`, `Color`, `Region`, `Font`, `FontFamily`, `StringFormat`, `SystemColors`, `SystemFonts`, `SystemIcons`, `BufferedGraphics` |
+| **Core Drawing & Images** | `System.Drawing` | `Graphics` (including cross-platform [Screen Capture](docs/screen-capture.md) and [GDI Handle Interop](docs/gdi-handle-interop.md)), `Bitmap`, `Image`, `Icon`, `Pen`, `Brushes`, `Color`, `Region`, `Font`, `FontFamily`, `StringFormat`, `SystemColors`, `SystemFonts`, `SystemIcons`, `BufferedGraphics` |
 | **2D Vector Graphics** | `System.Drawing.Drawing2D` | `GraphicsPath`, `Matrix`, `LinearGradientBrush`, `PathGradientBrush`, `HatchBrush`, `TextureBrush`, custom dash caps, line joins, cardinal splines, Bézier curves, path warping & flattening |
 | **Typography & Layout** | `System.Drawing.Text` | `PrivateFontCollection`, `InstalledFontCollection`, all `TextRenderingHint` modes, word wrapping, alignment, ellipsis trimming, tab stops, hotkey prefixes, character range measurement, right-to-left (BiDi), and vertical text |
 | **Imaging & Formats** | `System.Drawing.Imaging` | PNG, JPEG, BMP, GIF, TIFF, WebP, and ICO encoding/decoding, `ImageAttributes`, `ColorMatrix`, pixel format conversions, and direct `LockBits` bitmap access |
@@ -246,10 +248,158 @@ RectangleF drawingRectF = skRect.ToDrawingRectangleF();
 
 ---
 
+## Using System.Drawing.Skia with Third-Party Libraries
+
+When your application depends on a precompiled third-party NuGet package (such as `ScottPlot` 4.x, `QRCoder`, or a reporting/PDF library) that was built against `System.Drawing.Common`, .NET's `AssemblyLoadContext` enforces that any resolved assembly must have the **same simple name** (`System.Drawing.Common`) as the requested assembly (returning `System.Drawing.Skia.dll` directly from `AssemblyLoadContext.Load` or `Resolving` throws `InvalidOperationException: Resolved assembly's simple name must be the same as of the requested assembly`).
+
+To satisfy that rule cleanly, you pair a lightweight **type-forwarding facade assembly** named `System.Drawing.Common.dll` (which forwards all `System.Drawing.*` types to `System.Drawing.Skia` via `[assembly: TypeForwardedTo(...)]`) with one of the three wiring approaches below.
+
+### Prerequisite: The Type-Forwarding Facade (`System.Drawing.Common.dll`)
+
+Create a small class library project with `<AssemblyName>System.Drawing.Common</AssemblyName>` referencing `EQXMedia.System.Drawing.Skia`:
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>System.Drawing.Common</AssemblyName>
+    <Version>10.0.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="EQXMedia.System.Drawing.Skia" Version="1.0.0" />
+  </ItemGroup>
+</Project>
+```
+
+```csharp
+using System.Runtime.CompilerServices;
+
+[assembly: TypeForwardedTo(typeof(global::System.Drawing.Bitmap))]
+[assembly: TypeForwardedTo(typeof(global::System.Drawing.Graphics))]
+[assembly: TypeForwardedTo(typeof(global::System.Drawing.Font))]
+[assembly: TypeForwardedTo(typeof(global::System.Drawing.Pen))]
+[assembly: TypeForwardedTo(typeof(global::System.Drawing.SolidBrush))]
+// Forward any additional System.Drawing.* types used by the third-party library.
+```
+
+### Option 1: Direct Build-Time Replacement (Recommended for Cross-Platform / NativeAOT)
+
+Reference the facade project directly from your application and suppress the transitive NuGet `System.Drawing.Common` binary with `ExcludeAssets="all"`:
+
+```xml
+<ItemGroup>
+  <PackageReference Include="EQXMedia.System.Drawing.Skia" Version="1.0.0" />
+  <PackageReference Include="ScottPlot" Version="4.1.74" />
+
+  <!-- Prevent the transitive System.Drawing.Common.dll from overwriting the facade -->
+  <PackageReference Include="System.Drawing.Common" Version="9.0.0" ExcludeAssets="all" />
+
+  <!-- Provides System.Drawing.Common.dll forwarding every type to System.Drawing.Skia -->
+  <ProjectReference Include="..\System.Drawing.Common.Facade\System.Drawing.Common.Facade.csproj" />
+</ItemGroup>
+```
+
+- **Pros:** Zero runtime hooks; works across Linux, macOS, Windows, Android, iOS, and WebAssembly; fully compatible with NativeAOT, trimming, and single-file publishing; no type-identity boundary issues between your app and the third-party library.
+- **Cons:** Replaces `System.Drawing.Common` app-wide (cannot be used directly inside a Windows Forms app where `Microsoft.WindowsDesktop.App` provides its own `System.Drawing.Common.dll` in the shared framework); requires maintaining the facade project.
+
+### Option 2: App-Wide Runtime Redirection with `AssemblyLoadContext.Default.Resolving`
+
+If you want to keep `System.Drawing.Common.dll` (the facade) in a subfolder (such as `facade/System.Drawing.Common.dll`) and resolve it on demand at startup, exclude the transitive NuGet asset and register a `[ModuleInitializer]`:
+
+```csharp
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
+
+internal static class SystemDrawingSkiaRedirect
+{
+    private static readonly string s_facadePath =
+        Path.Combine(AppContext.BaseDirectory, "facade", "System.Drawing.Common.dll");
+
+    [ModuleInitializer]
+    internal static void Initialize()
+    {
+        AssemblyLoadContext.Default.Resolving += static (context, assemblyName) =>
+        {
+            if (string.Equals(assemblyName.Name, "System.Drawing.Common", StringComparison.OrdinalIgnoreCase))
+            {
+                return context.LoadFromAssemblyPath(s_facadePath);
+            }
+
+            return null;
+        };
+    }
+}
+```
+
+- **Pros:** Keeps the facade assembly out of the root output directory; applies automatically across all third-party libraries in the process without custom plugin loading code.
+- **Cons:** Relies on runtime `AssemblyLoadContext` resolution (not supported under NativeAOT); requires `ExcludeAssets="all"` on `System.Drawing.Common` (and will not fire if `System.Drawing.Common.dll` is already provided by the `Microsoft.WindowsDesktop.App` shared framework).
+
+### Option 3: Scoped Redirection with a Custom `AssemblyLoadContext` (Hybrid Windows Forms / Plugin Hosts)
+
+When your application already uses Microsoft's `System.Drawing.Common` in the default context (for example, a native Windows `System.Windows.Forms` app or a plugin host) and you want a specific third-party library to render through `System.Drawing.Skia`, load that library inside a dedicated `AssemblyLoadContext` that returns the type-forwarding facade. See the working WinForms (`ScottPlotRedirectSample.WinForms`) and cross-platform Avalonia (`ScottPlotRedirectSample.Avalonia`) samples in `src/samples/ScottPlotRedirectSample/`.
+
+```csharp
+extern alias SkiaShim;
+
+using System.Reflection;
+using System.Runtime.Loader;
+
+internal sealed class SkiaDrawingLoadContext : AssemblyLoadContext
+{
+    private static readonly Assembly s_skiaAssembly = typeof(SkiaShim::System.Drawing.Bitmap).Assembly;
+    private readonly AssemblyDependencyResolver _resolver;
+    private readonly string _facadeAssemblyPath;
+    private Assembly? _facadeAssembly;
+
+    public SkiaDrawingLoadContext(string pluginAssemblyPath, string facadeAssemblyPath)
+        : base(nameof(SkiaDrawingLoadContext), isCollectible: false)
+    {
+        _resolver = new AssemblyDependencyResolver(pluginAssemblyPath);
+        _facadeAssemblyPath = facadeAssemblyPath;
+    }
+
+    protected override Assembly? Load(AssemblyName assemblyName)
+    {
+        if (string.Equals(assemblyName.Name, "System.Drawing.Common", StringComparison.OrdinalIgnoreCase))
+        {
+            return _facadeAssembly ??= LoadFromAssemblyPath(_facadeAssemblyPath);
+        }
+
+        if (string.Equals(assemblyName.Name, "System.Drawing.Skia", StringComparison.OrdinalIgnoreCase))
+        {
+            return s_skiaAssembly;
+        }
+
+        string? assemblyPath = _resolver.ResolveAssemblyToPath(assemblyName);
+        return assemblyPath is not null ? LoadFromAssemblyPath(assemblyPath) : null;
+    }
+}
+```
+
+- **Pros:** Works even inside native Windows Forms (`Microsoft.WindowsDesktop.App`) apps where `System.Drawing.Common.dll` is part of the shared framework; isolates redirection to a single library or plugin so both engines can coexist side by side; supports collectible/unloadable plugins.
+- **Cons:** Requires loading the third-party library through the custom `AssemblyLoadContext` and passing primitive/serialized data (such as PNG `byte[]`) across the context boundary; not supported under NativeAOT.
+
+### Comparison Summary
+
+| Approach | Setup Effort | NativeAOT / Trimming | Works in WinForms (`WindowsDesktop.App`) | Isolated per Library | Best For |
+| --- | --- | --- | --- | --- | --- |
+| **1. Direct Build-Time Facade** | Low | Yes | No | No (app-wide) | Cross-platform server, Avalonia, mobile, and NativeAOT apps |
+| **2. `AssemblyLoadContext.Default.Resolving` + Facade** | Low | No | No | No (app-wide) | Dynamic resolution without placing the facade in the root output folder |
+| **3. Custom `AssemblyLoadContext` + Facade** | Medium | No | Yes | Yes | Hybrid Windows Forms apps and isolated plugin hosts |
+
+---
+
 ## Supported Platforms & Frameworks
 
-- **.NET 9 & .NET 10** (`net9.0`, `net10.0`) — Windows, Linux (x64, ARM64, musl/Alpine), macOS (Intel & Apple Silicon), Android, and iOS
-- **.NET WebAssembly** (`net9.0-browser`, `net10.0-browser`) — Blazor WebAssembly, Avalonia Browser, and standalone WASM apps
+- **.NET 8, .NET 9, .NET 10 & .NET 11** (`net8.0`, `net9.0`, `net10.0`, `net11.0`) — Windows, Linux (x64, ARM64, musl/Alpine), FreeBSD, and macOS (Intel & Apple Silicon)
+- **Mobile & Apple UIKit** (`netX.0-android`, `netX.0-ios`, `netX.0-maccatalyst`, `netX.0-tvos`) — Android phones, tablets, Android TV / Google TV, iOS, Mac Catalyst, and tvOS
+- **.NET WebAssembly** (`net8.0-browser`, `net9.0-browser`, `net10.0-browser`, `net11.0-browser`) — Blazor WebAssembly, Avalonia Browser, and standalone WASM apps
+
+For platform-specific guides and code examples, see:
+- [Cross-Platform & TFM Support Guide](docs/platform-support.md) (TFM matrix, OS particularities, workloads & source builds)
+- [Cross-Platform Screen Capture Guide](docs/screen-capture.md) (`Graphics.CopyFromScreen`)
+- [Cross-Platform GDI Handle Interop Guide](docs/gdi-handle-interop.md) (`HBITMAP`, `HICON`, `HFONT`, `HDC`, `HWND`, `HPALETTE`)
 
 ---
 
