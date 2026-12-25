@@ -1,9 +1,13 @@
 #if IOS || MACCATALYST || TVOS
 using System.Drawing.Printing;
+#if IOS || MACCATALYST
 using CoreGraphics;
 using Foundation;
+#endif
 using SkiaSharp;
+#if IOS || MACCATALYST
 using UIKit;
+#endif
 
 namespace System.Drawing.Internals;
 
