@@ -341,7 +341,7 @@ internal static class SystemDrawingSkiaRedirect
 
 ### Option 3: Scoped Redirection with a Custom `AssemblyLoadContext` (Hybrid Windows Forms / Plugin Hosts)
 
-When your application already uses Microsoft's `System.Drawing.Common` in the default context (for example, a native Windows `System.Windows.Forms` app or a plugin host) and you want a specific third-party library to render through `System.Drawing.Skia`, load that library inside a dedicated `AssemblyLoadContext` that returns the type-forwarding facade. See the working WinForms (`ScottPlotRedirectSample.WinForms`) and cross-platform Avalonia (`ScottPlotRedirectSample.Avalonia`) samples in `src/samples/ScottPlotRedirectSample/`.
+When your application already uses Microsoft's `System.Drawing.Common` in the default context (for example, a native Windows `System.Windows.Forms` app or a plugin host) and you want a specific third-party library to render through `System.Drawing.Skia`, load that library inside a dedicated `AssemblyLoadContext` that returns the type-forwarding facade. See the working WinForms (`ScottPlotRedirectSample.WinForms`) and cross-platform Avalonia (`ScottPlotRedirectSample.Avalonia`) samples in `src/samples/RedirectSamples/ScottPlotRedirectSample/`.
 
 ```csharp
 extern alias SkiaShim;

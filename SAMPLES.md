@@ -311,7 +311,7 @@ Night sky gradient with animated starfield, crescent moon icon, and dark indigo 
 
 ## 4. ScottPlotRedirectSample
 
-Location: [`src/samples/ScottPlotRedirectSample/`](src/samples/ScottPlotRedirectSample/) | Render size: `680x440`
+Location: [`src/samples/RedirectSamples/ScottPlotRedirectSample/`](src/samples/RedirectSamples/ScottPlotRedirectSample/) | Render size: `680x440`
 
 `ScottPlotRedirectSample` loads the precompiled **`ScottPlot 4.1.74`** NuGet package (compiled strictly against Microsoft's `System.Drawing.Common`) and redirects all `System.Drawing.*` calls at runtime through the `System.Drawing.Common.Facade` type-forwarding assembly into `System.Drawing.Skia`. It includes both a hybrid Windows Forms host (running native GDI+ and redirected Skia side by side in the same process) and a cross-platform Avalonia desktop host.
 
@@ -361,7 +361,7 @@ Location: [`src/samples/ScottPlotRedirectSample/`](src/samples/ScottPlotRedirect
 
 ## 5. SvgRedirectSample
 
-Location: [`src/samples/SvgRedirectSample/`](src/samples/SvgRedirectSample/) | Render size: `680x425`
+Location: [`src/samples/RedirectSamples/SvgRedirectSample/`](src/samples/RedirectSamples/SvgRedirectSample/) | Render size: `680x425`
 
 `SvgRedirectSample` runs unmodified **`Svg.NET 3.4.8`** (`Svg.dll`) inside an Avalonia desktop app via `System.Drawing.Common` type-forwarding. It exercises hierarchical `<g>` matrix transforms, `viewBox` scaling, `LinearGradientBrush` and `PathGradientBrush` radial stops with `Region.Exclude` outer-ring clipping, `CompositingQuality.HighQuality` 2.2 linear-gamma opacity blending, dashed cubic Bézier curves, and SVG typography, and includes a live editable SVG markup playground.
 
@@ -390,7 +390,7 @@ Location: [`src/samples/SvgRedirectSample/`](src/samples/SvgRedirectSample/) | R
 
 ## 6. HtmlRendererRedirectSample
 
-Location: [`src/samples/HtmlRendererRedirectSample/`](src/samples/HtmlRendererRedirectSample/) | Render size: `680x460`
+Location: [`src/samples/RedirectSamples/HtmlRendererRedirectSample/`](src/samples/RedirectSamples/HtmlRendererRedirectSample/) | Render size: `680x460`
 
 `HtmlRendererRedirectSample` hosts **`TheArtOfDev.HtmlRenderer.WinForms 1.6.1`** (`HtmlRender.RenderGdiPlus`) on `System.Drawing.Skia` inside an Avalonia desktop UI. It measures thousands of individual word runs, lays out HTML tables and CSS box-model borders, margins, and padding, renders bold and italic font families, and supports live HTML + CSS editing without `gdiplus.dll` or `libgdiplus`.
 
@@ -415,7 +415,7 @@ Location: [`src/samples/HtmlRendererRedirectSample/`](src/samples/HtmlRendererRe
 
 ## 7. QrCoderRedirectSample
 
-Location: [`src/samples/QrCoderRedirectSample/`](src/samples/QrCoderRedirectSample/) | Render size: `539x539`
+Location: [`src/samples/RedirectSamples/QrCoderRedirectSample/`](src/samples/RedirectSamples/QrCoderRedirectSample/) | Render size: `539x539`
 
 `QrCoderRedirectSample` redirects **`QRCoder 1.10.0`**'s `System.Drawing.Common`-based `QRCode` and `ArtQRCode` renderers to `System.Drawing.Skia`, achieving **100.00% bit-exact pixel output** on standard high-contrast QR matrices and **up to 4.87× faster** rendering on dotted `ArtQRCode` matrices and custom vector-badged QR codes.
 
