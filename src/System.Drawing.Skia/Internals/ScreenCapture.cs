@@ -31,7 +31,15 @@ internal static class ScreenCapture
         {
             if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")))
             {
-                return WaylandScreenCapture.Capture(sourceX, sourceY, width, height);
+                try
+                {
+                    return WaylandScreenCapture.Capture(sourceX, sourceY, width, height);
+                }
+                catch (PlatformNotSupportedException) when (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")))
+                {
+                    // Fall back to Xwayland (e.g. WSLg, Weston, Cage, or minimal wlroots compositors without xdg-desktop-portal).
+                    return X11ScreenCapture.Capture(sourceX, sourceY, width, height);
+                }
             }
 
             return X11ScreenCapture.Capture(sourceX, sourceY, width, height);

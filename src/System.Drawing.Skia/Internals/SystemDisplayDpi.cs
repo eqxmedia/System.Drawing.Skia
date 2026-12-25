@@ -136,6 +136,11 @@ internal static class SystemDisplayDpi
             return (xftDpi, xftDpi);
         }
 
+        if (TryQueryUserXResourcesFileDpi(out float fileXftDpi))
+        {
+            return (fileXftDpi, fileXftDpi);
+        }
+
         if (TryParsePositiveEnv("AVALONIA_GLOBAL_SCALE_FACTOR", out float avaloniaScale))
         {
             float dpi = ClampDpi(FallbackDpi * avaloniaScale);
@@ -166,12 +171,37 @@ internal static class SystemDisplayDpi
         return (FallbackDpi, FallbackDpi);
     }
 
-    private static bool TryQueryX11ResourceDpi(out float dpi)
+    private static unsafe bool TryQueryX11ResourceDpi(out float dpi)
     {
         dpi = FallbackDpi;
+#if !WINDOWS && !BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS
         try
         {
-            nint display = XOpenDisplay(0);
+            if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")))
+            {
+                return false;
+            }
+
+            ReadOnlySpan<string> x11Candidates =
+            [
+                "libX11.so.6",
+                "libX11.so.6.4",
+                "libX11.so",
+            ];
+
+            if (!UnixNativeLibraryResolver.TryLoadFirst(x11Candidates, out nint x11)
+                || !NativeLibrary.TryGetExport(x11, "XOpenDisplay", out nint pOpenDisplay)
+                || !NativeLibrary.TryGetExport(x11, "XResourceManagerString", out nint pResourceMgr)
+                || !NativeLibrary.TryGetExport(x11, "XCloseDisplay", out nint pCloseDisplay))
+            {
+                return false;
+            }
+
+            var xOpenDisplay = (delegate* unmanaged[Cdecl]<nint, nint>)pOpenDisplay;
+            var xResourceManagerString = (delegate* unmanaged[Cdecl]<nint, nint>)pResourceMgr;
+            var xCloseDisplay = (delegate* unmanaged[Cdecl]<nint, int>)pCloseDisplay;
+
+            nint display = xOpenDisplay(0);
             if (display == 0)
             {
                 return false;
@@ -179,7 +209,7 @@ internal static class SystemDisplayDpi
 
             try
             {
-                nint resPtr = XResourceManagerString(display);
+                nint resPtr = xResourceManagerString(display);
                 if (resPtr == 0)
                 {
                     return false;
@@ -195,13 +225,45 @@ internal static class SystemDisplayDpi
             }
             finally
             {
-                _ = XCloseDisplay(display);
+                _ = xCloseDisplay(display);
             }
         }
         catch
         {
             return false;
         }
+#else
+        return false;
+#endif
+    }
+
+    private static bool TryQueryUserXResourcesFileDpi(out float dpi)
+    {
+        dpi = FallbackDpi;
+        try
+        {
+            string? home = Environment.GetEnvironmentVariable("HOME");
+            if (string.IsNullOrWhiteSpace(home))
+            {
+                return false;
+            }
+
+            ReadOnlySpan<string> fileNames = [".Xresources", ".Xdefaults"];
+            for (int i = 0; i < fileNames.Length; i++)
+            {
+                string path = Path.Combine(home, fileNames[i]);
+                if (File.Exists(path) && TryParseXftDpi(File.ReadAllText(path), out dpi))
+                {
+                    return true;
+                }
+            }
+        }
+        catch
+        {
+            // Restricted home directory or container environment.
+        }
+
+        return false;
     }
 
     internal static bool TryParseXftDpi(string xrdbContent, out float dpi)
@@ -326,13 +388,4 @@ internal static class SystemDisplayDpi
 
     [DllImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")]
     private static extern nuint CGDisplayModeGetHeight(nint mode);
-
-    [DllImport("libX11.so.6")]
-    private static extern nint XOpenDisplay(nint displayName);
-
-    [DllImport("libX11.so.6")]
-    private static extern nint XResourceManagerString(nint display);
-
-    [DllImport("libX11.so.6")]
-    private static extern int XCloseDisplay(nint display);
 }

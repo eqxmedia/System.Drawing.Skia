@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.ComponentModel;
 using System.Drawing.Imaging;
 using System.Drawing.Internals;
@@ -14,9 +15,22 @@ namespace System.Drawing;
 public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISerializable
 {
     private const int DefaultEncodeQuality = 100;
+    private const int PropertyTagFrameDelay = 0x5100;
+    private const int PropertyTagLoopCount = 0x5101;
+    private const short PropertyTypeShort = 3;
+    private const short PropertyTypeLong = 4;
 
     /// <summary>Provides a callback method for determining when the <see cref="GetThumbnailImage"/> method should prematurely cancel execution.</summary>
     public delegate bool GetThumbnailImageAbort();
+
+    private SKImage? _cachedImage;
+    private Dictionary<int, PropertyItem>? _propertyItems;
+    private SKBitmap[]? _frames;
+    private int[]? _frameDurationsMs;
+    private int _activeFrameIndex;
+    private Guid _frameDimensionGuid = FrameDimension.Time.Guid;
+    private ImageFormat _rawFormat = ImageFormat.MemoryBmp;
+    private MultiFrameSaveSession? _multiFrameSession;
 
     internal Image()
     {
@@ -25,13 +39,108 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
         DpiYValue = dpiY;
     }
 
-    private SKImage? _cachedImage;
-    private Dictionary<int, PropertyItem>? _propertyItems;
-
     internal SKBitmap? NativeBitmap { get; set; }
     internal SKPicture? NativePicture { get; set; }
     internal int PictureWidth { get; set; }
     internal int PictureHeight { get; set; }
+
+    internal bool CanAnimateInternal
+        => _frames is { Length: > 1 } && _frameDimensionGuid == FrameDimension.Time.Guid;
+
+    internal int FrameCountInternal => _frames?.Length ?? 1;
+
+    internal int ActiveFrameIndexInternal => _activeFrameIndex;
+
+    internal int GetFrameDurationMs(int frameIndex)
+    {
+        if (_frameDurationsMs is not null && (uint)frameIndex < (uint)_frameDurationsMs.Length)
+        {
+            return Math.Max(10, _frameDurationsMs[frameIndex]);
+        }
+
+        return 100;
+    }
+
+    internal void ApplyDecodedResult(DecodedImageResult decoded)
+    {
+        NativeBitmap = decoded.PrimaryBitmap;
+        _frames = decoded.Frames;
+        _frameDurationsMs = decoded.FrameDurationsMs;
+        _activeFrameIndex = 0;
+        _frameDimensionGuid = decoded.FrameDimensionGuid;
+        _rawFormat = decoded.RawFormat;
+        if (decoded.DpiX is float dpiX && decoded.DpiY is float dpiY)
+        {
+            DpiXValue = dpiX;
+            DpiYValue = dpiY;
+        }
+
+        if (decoded.FrameDurationsMs is { Length: > 1 } durations)
+        {
+            var delayBytes = new byte[durations.Length * 4];
+            for (int i = 0; i < durations.Length; i++)
+            {
+                uint centiseconds = (uint)Math.Max(1, (durations[i] + 5) / 10);
+                BinaryPrimitives.WriteUInt32LittleEndian(delayBytes.AsSpan(i * 4, 4), centiseconds);
+            }
+
+            SetPropertyItem(new PropertyItem
+            {
+                Id = PropertyTagFrameDelay,
+                Len = delayBytes.Length,
+                Type = PropertyTypeLong,
+                Value = delayBytes,
+            });
+
+            var loopBytes = new byte[2];
+            BinaryPrimitives.WriteUInt16LittleEndian(loopBytes, (ushort)Math.Max((short)0, decoded.LoopCount));
+            SetPropertyItem(new PropertyItem
+            {
+                Id = PropertyTagLoopCount,
+                Len = 2,
+                Type = PropertyTypeShort,
+                Value = loopBytes,
+            });
+        }
+    }
+
+    internal void CopyMetadataAndFramesTo(Image target)
+    {
+        target.DpiXValue = DpiXValue;
+        target.DpiYValue = DpiYValue;
+        target._rawFormat = _rawFormat;
+        target._frameDimensionGuid = _frameDimensionGuid;
+        target._activeFrameIndex = _activeFrameIndex;
+
+        if (_frames is { Length: > 1 })
+        {
+            var clonedFrames = new SKBitmap[_frames.Length];
+            for (int i = 0; i < _frames.Length; i++)
+            {
+                clonedFrames[i] = i == _activeFrameIndex && target.NativeBitmap is not null
+                    ? target.NativeBitmap
+                    : _frames[i].Copy();
+            }
+
+            target._frames = clonedFrames;
+            target._frameDurationsMs = _frameDurationsMs is not null ? (int[])_frameDurationsMs.Clone() : null;
+        }
+
+        if (_propertyItems is not null)
+        {
+            target._propertyItems = new Dictionary<int, PropertyItem>(_propertyItems.Count);
+            foreach (KeyValuePair<int, PropertyItem> kv in _propertyItems)
+            {
+                target._propertyItems[kv.Key] = new PropertyItem
+                {
+                    Id = kv.Value.Id,
+                    Len = kv.Value.Len,
+                    Type = kv.Value.Type,
+                    Value = kv.Value.Value is not null ? (byte[])kv.Value.Value.Clone() : null,
+                };
+            }
+        }
+    }
 
     internal SKImage? GetCachedSKImage()
     {
@@ -57,11 +166,13 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
     internal float DpiXValue { get; set; }
     internal float DpiYValue { get; set; }
 
+    internal virtual SizeF GetPhysicalDimension() => new(Width, Height);
+
     /// <summary>Gets or sets an object that provides additional data about the image.</summary>
     public object? Tag { get; set; }
 
     /// <summary>Gets the width and height of this image.</summary>
-    public SizeF PhysicalDimension => new(Width, Height);
+    public SizeF PhysicalDimension => GetPhysicalDimension();
 
     /// <summary>Gets the width, in pixels, of this <see cref="Image"/>.</summary>
     public int Width => NativeBitmap?.Width ?? PictureWidth;
@@ -85,7 +196,11 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
     public int Flags => (int)(ImageFlags.HasAlpha | ImageFlags.ColorSpaceRgb);
 
     /// <summary>Gets the file format of this <see cref="Image"/>.</summary>
-    public ImageFormat RawFormat => ImageFormat.MemoryBmp;
+    public ImageFormat RawFormat
+    {
+        get => _rawFormat;
+        internal set => _rawFormat = value;
+    }
 
     /// <summary>Gets IDs of the property items stored in this <see cref="Image"/>.</summary>
     public int[] PropertyIdList => _propertyItems is null ? [] : [.. _propertyItems.Keys];
@@ -97,22 +212,36 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
     public ColorPalette Palette { get; set; } = new([]);
 
     /// <summary>Gets an array of GUIDs that represent the dimensions of frames within this <see cref="Image"/>.</summary>
-    public Guid[] FrameDimensionsList => [FrameDimension.Page.Guid];
+    public Guid[] FrameDimensionsList => [_frameDimensionGuid];
 
     /// <summary>Creates an <see cref="Image"/> from the specified file.</summary>
-    public static Image FromFile(string filename) => new Bitmap(filename);
+    public static Image FromFile(string filename) => FromFile(filename, useEmbeddedColorManagement: false);
 
     /// <summary>Creates an <see cref="Image"/> from the specified file using embedded color management information in that file.</summary>
-    public static Image FromFile(string filename, bool useEmbeddedColorManagement) => new Bitmap(filename, useEmbeddedColorManagement);
+    public static Image FromFile(string filename, bool useEmbeddedColorManagement)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(filename);
+        if (MetafileRecordEngine.IsMetafileFile(filename))
+        {
+            return new Metafile(filename);
+        }
+
+        return new Bitmap(filename, useEmbeddedColorManagement);
+    }
 
     /// <summary>Creates an <see cref="Image"/> from the specified data stream.</summary>
-    public static Image FromStream(Stream stream) => new Bitmap(stream);
+    public static Image FromStream(Stream stream) => FromStream(stream, useEmbeddedColorManagement: false, validateImageData: true);
 
     /// <summary>Creates an <see cref="Image"/> from the specified data stream, optionally using embedded color management information in that stream.</summary>
-    public static Image FromStream(Stream stream, bool useEmbeddedColorManagement) => new Bitmap(stream, useEmbeddedColorManagement);
+    public static Image FromStream(Stream stream, bool useEmbeddedColorManagement)
+        => FromStream(stream, useEmbeddedColorManagement, validateImageData: true);
 
     /// <summary>Creates an <see cref="Image"/> from the specified data stream, optionally using embedded color management information and validating the image data.</summary>
-    public static Image FromStream(Stream stream, bool useEmbeddedColorManagement, bool validateImageData) => new Bitmap(stream, useEmbeddedColorManagement);
+    public static Image FromStream(Stream stream, bool useEmbeddedColorManagement, bool validateImageData)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        return new Bitmap(stream, useEmbeddedColorManagement);
+    }
 
     /// <summary>Saves this <see cref="Image"/> to the specified file.</summary>
     public void Save(string filename) => Save(filename, ImageFormat.Png);
@@ -129,6 +258,20 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
     /// <summary>Saves this image to the specified stream in the specified format.</summary>
     public void Save(Stream stream, ImageFormat format)
     {
+        ArgumentNullException.ThrowIfNull(stream);
+        ArgumentNullException.ThrowIfNull(format);
+        if (format.Equals(ImageFormat.Tiff))
+        {
+            SaveTiffCore(stream);
+            return;
+        }
+
+        if (format.Equals(ImageFormat.Emf) || format.Equals(ImageFormat.Wmf))
+        {
+            SaveMetafileCore(stream);
+            return;
+        }
+
         SaveCore(stream, ToSKEncodedImageFormat(format), DefaultEncodeQuality);
     }
 
@@ -137,8 +280,15 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filename);
         ArgumentNullException.ThrowIfNull(encoder);
-        using FileStream fs = File.Create(filename);
-        Save(fs, encoder, encoderParams);
+        if (HasEncoderFlag(encoderParams, EncoderValue.MultiFrame))
+        {
+            FileStream fs = File.Create(filename);
+            StartMultiFrameSave(fs, ownsStream: true, encoderParams);
+            return;
+        }
+
+        using FileStream singleFs = File.Create(filename);
+        Save(singleFs, encoder, encoderParams);
     }
 
     /// <summary>Saves this image to the specified stream, with the specified encoder and image-encoder parameters.</summary>
@@ -146,6 +296,23 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
     {
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentNullException.ThrowIfNull(encoder);
+        if (HasEncoderFlag(encoderParams, EncoderValue.MultiFrame))
+        {
+            StartMultiFrameSave(stream, ownsStream: false, encoderParams);
+            return;
+        }
+
+        if (IsTiffEncoder(encoder))
+        {
+            bool compress = !HasCompressionFlag(encoderParams, EncoderValue.CompressionNone);
+            SKBitmap bmp = EnsureRasterizedBitmap();
+            IReadOnlyList<SKBitmap> pages = _frames is { Length: > 1 } && _frameDimensionGuid == FrameDimension.Page.Guid
+                ? _frames
+                : [bmp];
+            MultiFrameImageCodec.WriteTiff(stream, pages, compress, DpiXValue, DpiYValue);
+            return;
+        }
+
         int quality = ExtractQuality(encoderParams);
         SaveCore(stream, ToSKEncodedImageFormat(encoder), quality);
     }
@@ -153,12 +320,42 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
     /// <summary>Adds a frame to the file or stream specified in a previous call to the <see cref="Save(string, ImageCodecInfo, EncoderParameters?)"/> method.</summary>
     public void SaveAdd(EncoderParameters? encoderParams)
     {
+        if (_multiFrameSession is null)
+        {
+            throw new InvalidOperationException("SaveAdd requires an active multi-frame Save session started with EncoderValue.MultiFrame.");
+        }
+
+        if (HasEncoderFlag(encoderParams, EncoderValue.Flush) || HasEncoderFlag(encoderParams, EncoderValue.LastFrame))
+        {
+            _multiFrameSession.FlushAndClose();
+            _multiFrameSession.Dispose();
+            _multiFrameSession = null;
+            return;
+        }
+
+        if (HasFrameDimensionFlag(encoderParams))
+        {
+            _multiFrameSession.AddPage(EnsureRasterizedBitmap());
+        }
     }
 
     /// <summary>Adds a frame to the file or stream specified in a previous call to the <see cref="Save(string, ImageCodecInfo, EncoderParameters?)"/> method.</summary>
     public void SaveAdd(Image image, EncoderParameters? encoderParams)
     {
         ArgumentNullException.ThrowIfNull(image);
+        if (_multiFrameSession is null)
+        {
+            throw new InvalidOperationException("SaveAdd requires an active multi-frame Save session started with EncoderValue.MultiFrame.");
+        }
+
+        _multiFrameSession.AddPage(image.EnsureRasterizedBitmap());
+
+        if (HasEncoderFlag(encoderParams, EncoderValue.Flush) || HasEncoderFlag(encoderParams, EncoderValue.LastFrame))
+        {
+            _multiFrameSession.FlushAndClose();
+            _multiFrameSession.Dispose();
+            _multiFrameSession = null;
+        }
     }
 
     /// <summary>Creates a <see cref="Bitmap"/> from a handle to a GDI bitmap.</summary>
@@ -182,6 +379,11 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
     public int GetFrameCount(FrameDimension dimension)
     {
         ArgumentNullException.ThrowIfNull(dimension);
+        if (_frames is { Length: > 1 } && dimension.Guid == _frameDimensionGuid)
+        {
+            return _frames.Length;
+        }
+
         return 1;
     }
 
@@ -189,9 +391,36 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
     public int SelectActiveFrame(FrameDimension dimension, int frameIndex)
     {
         ArgumentNullException.ThrowIfNull(dimension);
-        if (frameIndex != 0)
+        int count = GetFrameCount(dimension);
+        if ((uint)frameIndex >= (uint)count)
         {
             throw new ArgumentOutOfRangeException(nameof(frameIndex));
+        }
+
+        if (_frames is { Length: > 1 } && dimension.Guid == _frameDimensionGuid && _activeFrameIndex != frameIndex)
+        {
+            SKBitmap? previous = NativeBitmap;
+            bool previousWasSharedFrame = false;
+            if (previous is not null)
+            {
+                for (int i = 0; i < _frames.Length; i++)
+                {
+                    if (ReferenceEquals(_frames[i], previous))
+                    {
+                        previousWasSharedFrame = true;
+                        break;
+                    }
+                }
+            }
+
+            _activeFrameIndex = frameIndex;
+            NativeBitmap = _frames[frameIndex];
+            InvalidateCachedImage();
+
+            if (previous is not null && !previousWasSharedFrame)
+            {
+                previous.Dispose();
+            }
         }
 
         return 0;
@@ -240,25 +469,134 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
         return bitmap.Encode(SKEncodedImageFormat.Png, DefaultEncodeQuality);
     }
 
+    internal SKBitmap EnsureRasterizedBitmap()
+    {
+        if (NativeBitmap is not null)
+        {
+            return NativeBitmap;
+        }
+
+        if (NativePicture is not null)
+        {
+            int w = Math.Max(1, PictureWidth);
+            int h = Math.Max(1, PictureHeight);
+            var raster = new SKBitmap(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul));
+            using (var canvas = new SKCanvas(raster))
+            {
+                canvas.Clear(SKColors.Transparent);
+                canvas.DrawPicture(NativePicture);
+            }
+
+            NativeBitmap = raster;
+            return raster;
+        }
+
+        throw new InvalidOperationException("No image data available.");
+    }
+
+    private void StartMultiFrameSave(Stream stream, bool ownsStream, EncoderParameters? encoderParams)
+    {
+        _multiFrameSession?.Dispose();
+        bool compress = !HasCompressionFlag(encoderParams, EncoderValue.CompressionNone);
+        _multiFrameSession = new MultiFrameSaveSession(
+            stream,
+            ownsStream,
+            compress,
+            DpiXValue,
+            DpiYValue,
+            EnsureRasterizedBitmap());
+    }
+
+    private void SaveTiffCore(Stream stream)
+    {
+        SKBitmap bmp = EnsureRasterizedBitmap();
+        IReadOnlyList<SKBitmap> pages = _frames is { Length: > 1 } && _frameDimensionGuid == FrameDimension.Page.Guid
+            ? _frames
+            : [bmp];
+        MultiFrameImageCodec.WriteTiff(stream, pages, compress: true, DpiXValue, DpiYValue);
+    }
+
+    private void SaveMetafileCore(Stream stream)
+    {
+        SKBitmap bmp = EnsureRasterizedBitmap();
+        MetafileRecordEngine.WriteBitmapAsEmf(stream, bmp, DpiXValue, DpiYValue, description: null, comments: null);
+    }
+
     private void SaveCore(Stream stream, SKEncodedImageFormat skFormat, int quality)
     {
         ArgumentNullException.ThrowIfNull(stream);
-        if (NativeBitmap is null)
-        {
-            throw new InvalidOperationException("No image data available.");
-        }
+        SKBitmap bmp = EnsureRasterizedBitmap();
 
         if (skFormat == SKEncodedImageFormat.Png)
         {
-            using SKData pngData = EncodeFastPng(NativeBitmap);
-            pngData.SaveTo(stream);
+            using SKData pngData = EncodeFastPng(bmp);
+            byte[] pngWithDpi = ImageResolutionMetadata.EmbedResolution(pngData.AsSpan(), SKEncodedImageFormat.Png, DpiXValue, DpiYValue);
+            stream.Write(pngWithDpi, 0, pngWithDpi.Length);
+            return;
+        }
+
+        if (skFormat == SKEncodedImageFormat.Bmp)
+        {
+            MultiFrameImageCodec.WriteBmp(stream, bmp, DpiXValue, DpiYValue);
             return;
         }
 
         int clampedQuality = Math.Clamp(quality, 1, 100);
-        using SKData data = NativeBitmap.Encode(skFormat, clampedQuality)
-            ?? EncodeFastPng(NativeBitmap);
+        using SKData data = bmp.Encode(skFormat, clampedQuality)
+            ?? EncodeFastPng(bmp);
+        if (skFormat == SKEncodedImageFormat.Jpeg)
+        {
+            byte[] encodedWithDpi = ImageResolutionMetadata.EmbedResolution(data.AsSpan(), skFormat, DpiXValue, DpiYValue);
+            stream.Write(encodedWithDpi, 0, encodedWithDpi.Length);
+            return;
+        }
+
         data.SaveTo(stream);
+    }
+
+    private static bool IsTiffEncoder(ImageCodecInfo encoder)
+        => encoder.FormatID == ImageFormat.Tiff.Guid
+            || string.Equals(encoder.MimeType, "image/tiff", StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasEncoderFlag(EncoderParameters? encoderParams, EncoderValue expected)
+    {
+        if (encoderParams?.Param is null)
+        {
+            return false;
+        }
+
+        foreach (EncoderParameter? p in encoderParams.Param)
+        {
+            if (p is not null && p.Encoder.Guid == Encoder.SaveFlag.Guid && p.TryGetIntValue() == (int)expected)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasFrameDimensionFlag(EncoderParameters? encoderParams)
+        => HasEncoderFlag(encoderParams, EncoderValue.FrameDimensionPage)
+            || HasEncoderFlag(encoderParams, EncoderValue.FrameDimensionTime)
+            || HasEncoderFlag(encoderParams, EncoderValue.FrameDimensionResolution);
+
+    private static bool HasCompressionFlag(EncoderParameters? encoderParams, EncoderValue expected)
+    {
+        if (encoderParams?.Param is null)
+        {
+            return false;
+        }
+
+        foreach (EncoderParameter? p in encoderParams.Param)
+        {
+            if (p is not null && p.Encoder.Guid == Encoder.Compression.Guid && p.TryGetIntValue() == (int)expected)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static int ExtractQuality(EncoderParameters? encoderParams)
@@ -352,8 +690,14 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
         }
 
         InvalidateCachedImage();
-        NativeBitmap.Dispose();
+        SKBitmap old = NativeBitmap;
         NativeBitmap = target;
+        if (_frames is not null && (uint)_activeFrameIndex < (uint)_frames.Length && ReferenceEquals(_frames[_activeFrameIndex], old))
+        {
+            _frames[_activeFrameIndex] = target;
+        }
+
+        old.Dispose();
     }
 
     public static bool IsExtendedPixelFormat(PixelFormat pixfmt) => (pixfmt & PixelFormat.Extended) != 0;
@@ -385,9 +729,33 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
     {
         if (disposing)
         {
+            _multiFrameSession?.Dispose();
+            _multiFrameSession = null;
             InvalidateCachedImage();
-            NativeBitmap?.Dispose();
+
+            SKBitmap? active = NativeBitmap;
             NativeBitmap = null;
+            bool activeDisposed = false;
+            if (_frames is not null)
+            {
+                for (int i = 0; i < _frames.Length; i++)
+                {
+                    if (ReferenceEquals(_frames[i], active))
+                    {
+                        activeDisposed = true;
+                    }
+
+                    _frames[i]?.Dispose();
+                }
+
+                _frames = null;
+            }
+
+            if (!activeDisposed)
+            {
+                active?.Dispose();
+            }
+
             NativePicture?.Dispose();
             NativePicture = null;
         }

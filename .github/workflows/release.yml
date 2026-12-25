@@ -108,37 +108,52 @@ jobs:
         env:
           PACKAGE_VERSION: ${{ steps.version.outputs.value }}
         run: |
+          $repoRoot = (Get-Location).Path
+          $project = "src/System.Drawing.Skia/System.Drawing.Skia.csproj"
           New-Item -ItemType Directory -Force -Path nupkg, nupkg_sym | Out-Null
 
           function Prepare-Nuspec($sourcePath, $tempPath) {
             $content = Get-Content -Path $sourcePath -Raw
             $content = $content -replace '<version>[^<]+</version>', "<version>$($env:PACKAGE_VERSION)</version>"
-            $content = $content -replace 'src="bin\\', 'src="bin/'
-            $content = $content -replace '\\System\.Drawing\.Skia\.', '/System.Drawing.Skia.'
+            $content = [regex]::Replace($content, '(src|target)="([^"]+)"', {
+              param($m)
+              "$($m.Groups[1].Value)=`"$($m.Groups[2].Value.Replace('\', '/'))`""
+            })
             Set-Content -Path $tempPath -Value $content -Encoding UTF8
           }
 
-          Prepare-Nuspec "System.Drawing.Skia.nuspec" "System.Drawing.Skia.release.nuspec"
-          Prepare-Nuspec "System.Drawing.Skia.symbols.nuspec" "System.Drawing.Skia.symbols.release.nuspec"
+          $releaseNuspec = Join-Path $repoRoot "System.Drawing.Skia.release.nuspec"
+          $symbolsNuspec = Join-Path $repoRoot "System.Drawing.Skia.symbols.release.nuspec"
+          Prepare-Nuspec "System.Drawing.Skia.nuspec" $releaseNuspec
+          Prepare-Nuspec "System.Drawing.Skia.symbols.nuspec" $symbolsNuspec
 
           try {
-            dotnet pack src/System.Drawing.Skia/System.Drawing.Skia.csproj `
+            # Restore a single portable TFM matching the active .NET 11 SDK so obj/project.assets.json
+            # satisfies ResolvePackageAssets during --no-build packing without touching bin/Release/*.
+            dotnet restore $project `
+              -p:DotNetTargetFramework=net11.0 `
+              -p:TargetFrameworks=net11.0
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            dotnet pack $project `
               --no-build `
+              --no-restore `
               -c Release `
-              -f net10.0 `
-              -p:DotNetTargetFramework=net10.0 `
-              -p:NuspecFile=../../System.Drawing.Skia.release.nuspec `
-              -p:NuspecBasePath=../../ `
+              -p:DotNetTargetFramework=net11.0 `
+              -p:TargetFrameworks=net11.0 `
+              -p:NuspecFile="$releaseNuspec" `
+              -p:NuspecBasePath="$repoRoot" `
               -o nupkg
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-            dotnet pack src/System.Drawing.Skia/System.Drawing.Skia.csproj `
+            dotnet pack $project `
               --no-build `
+              --no-restore `
               -c Release `
-              -f net10.0 `
-              -p:DotNetTargetFramework=net10.0 `
-              -p:NuspecFile=../../System.Drawing.Skia.symbols.release.nuspec `
-              -p:NuspecBasePath=../../ `
+              -p:DotNetTargetFramework=net11.0 `
+              -p:TargetFrameworks=net11.0 `
+              -p:NuspecFile="$symbolsNuspec" `
+              -p:NuspecBasePath="$repoRoot" `
               -o nupkg_sym
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -148,7 +163,7 @@ jobs:
             }
           }
           finally {
-            Remove-Item -Force -ErrorAction SilentlyContinue "System.Drawing.Skia.release.nuspec", "System.Drawing.Skia.symbols.release.nuspec"
+            Remove-Item -Force -ErrorAction SilentlyContinue $releaseNuspec, $symbolsNuspec
             Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "nupkg_sym"
           }
 

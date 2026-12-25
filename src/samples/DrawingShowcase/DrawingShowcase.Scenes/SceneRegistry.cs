@@ -17,7 +17,11 @@ internal static class SceneRegistry
         new TypographyLayoutScene(),
         new BidiAndVerticalTextScene(),
         new BitmapAndPixelOpsScene(),
+        new MultiFrameAndTiffScene(),
+        new MetafileVectorStudioScene(),
         new ImageEffectsStudioScene(),
+        new ImageAttributesStudioScene(),
         new PrintingAndBufferingScene(),
+        new NativeInteropAndSpoolerScene(),
     ];
 }

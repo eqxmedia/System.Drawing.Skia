@@ -26,8 +26,9 @@ internal sealed class BidiAndVerticalTextScene : IShowcaseScene
 
     public string? Render(Graphics g, int width, int height, SceneParameters p)
     {
-        SceneHelpers.DrawSubtleGrid(g, width, height);
-        Color accent = SceneHelpers.GetAccent(p.PaletteIndex);
+        bool dark = p.DarkTheme;
+        SceneHelpers.DrawSubtleGrid(g, width, height, dark);
+        Color accent = SceneHelpers.GetAccent(p.PaletteIndex, dark);
         int pad = 14;
         float cw = (width - pad * 3) / 2f;
         float ch = (height - pad * 3) / 2f;
@@ -35,38 +36,44 @@ internal sealed class BidiAndVerticalTextScene : IShowcaseScene
         using var textFont = new Font("Arial", 8.5f);
         using var smallFont = new Font("Arial", 7.5f);
         using var brush = new SolidBrush(accent);
-        using var darkBrush = new SolidBrush(Color.FromArgb(255, 30, 41, 59));
-        using var boxPen = new Pen(Color.FromArgb(255, 203, 213, 225), 1f);
+        using var darkBrush = new SolidBrush(SceneHelpers.TextPrimary(dark));
+        using var boxPen = new Pen(SceneHelpers.InnerBorder(dark), 1f);
 
         string bidiSample = "Hello\r\n1234 1&2345& 1&&23456 123 12 123&45\r\nVersion 10.0 (Skia)";
 
         // 1. DirectionRightToLeft
         var c1 = new RectangleF(pad, pad, cw, ch);
-        SceneHelpers.DrawCard(g, c1, "DirectionRightToLeft (Bidi)", accent);
+        SceneHelpers.DrawCard(g, c1, "DirectionRightToLeft (Bidi)", accent, dark);
         var b1 = new RectangleF(c1.X + 14, c1.Y + 34, cw - 28, ch - 48);
         g.DrawRectangle(boxPen, b1.X, b1.Y, b1.Width, b1.Height);
         using (var sfRtl = new StringFormat(StringFormatFlags.DirectionRightToLeft))
+        {
             g.DrawString(bidiSample, textFont, brush, b1, sfRtl);
+        }
 
         // 2. DirectionVertical
         var c2 = new RectangleF(pad * 2 + cw, pad, cw, ch);
-        SceneHelpers.DrawCard(g, c2, "DirectionVertical (90° Columns)", Color.FromArgb(255, 16, 185, 129));
+        SceneHelpers.DrawCard(g, c2, "DirectionVertical (90° Columns)", Color.FromArgb(255, 16, 185, 129), dark);
         var b2 = new RectangleF(c2.X + 14, c2.Y + 34, cw - 28, ch - 48);
         g.DrawRectangle(boxPen, b2.X, b2.Y, b2.Width, b2.Height);
         using (var sfVert = new StringFormat(StringFormatFlags.DirectionVertical))
+        {
             g.DrawString(bidiSample, textFont, darkBrush, b2, sfVert);
+        }
 
         // 3. NoWrap + Far alignment trimming
         var c3 = new RectangleF(pad, pad * 2 + ch, cw, ch);
-        SceneHelpers.DrawCard(g, c3, "NoWrap + Alignment.Far", Color.FromArgb(255, 245, 158, 11));
+        SceneHelpers.DrawCard(g, c3, "NoWrap + Alignment.Far", Color.FromArgb(255, 245, 158, 11), dark);
         var b3 = new RectangleF(c3.X + 14, c3.Y + 38, cw - 28, ch - 54);
         g.DrawRectangle(boxPen, b3.X, b3.Y, b3.Width, b3.Height);
         using (var sfNoWrapFar = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Far })
+        {
             g.DrawString("Short\r\n1234 1&2345& 1&&23456 1234567890 ABCDEFGHIJ", textFont, darkBrush, b3, sfNoWrapFar);
+        }
 
         // 4. GenericDefault vs GenericTypographic
         var c4 = new RectangleF(pad * 2 + cw, pad * 2 + ch, cw, ch);
-        SceneHelpers.DrawCard(g, c4, "GenericDefault vs Typographic", Color.FromArgb(255, 236, 72, 153));
+        SceneHelpers.DrawCard(g, c4, "GenericDefault vs Typographic", Color.FromArgb(255, 236, 72, 153), dark);
         string probe = "Typography 12345";
         using var largeFont = new Font("Arial", 12f);
         SizeF sDef = g.MeasureString(probe, largeFont, PointF.Empty, StringFormat.GenericDefault);

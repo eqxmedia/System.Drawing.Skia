@@ -190,6 +190,27 @@ public sealed class LinearGradientBrush : Brush
     /// <summary>Rotates the local geometric transform by the specified amount in the specified order.</summary>
     public void RotateTransform(float angle, MatrixOrder order) => _transform.Rotate(angle, order);
 
+    internal override bool HasTranslucentColors
+    {
+        get
+        {
+            if (_interpolationColors is { Colors: { Length: >= 2 } colors })
+            {
+                for (int i = 0; i < colors.Length; i++)
+                {
+                    if (colors[i].A < 255)
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            return _color1.A < 255 || _color2.A < 255;
+        }
+    }
+
     /// <inheritdoc/>
     public override object Clone()
     {

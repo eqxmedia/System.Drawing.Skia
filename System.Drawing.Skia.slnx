@@ -1,5 +1,8 @@
 <Solution>
   <Project Path="src/System.Drawing.Skia/System.Drawing.Skia.csproj" />
+  <Folder Name="/tests/">
+    <Project Path="tests/System.Drawing.Skia.Tests/System.Drawing.Skia.Tests.csproj" />
+  </Folder>
   <Folder Name="/samples/" />
   <Folder Name="/samples/DrawingShowcase/">
     <Project Path="src/samples/DrawingShowcase/DrawingShowcase.Abstractions/DrawingShowcase.Abstractions.csproj" />
