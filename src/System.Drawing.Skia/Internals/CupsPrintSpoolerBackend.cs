@@ -368,7 +368,7 @@ internal sealed class CupsPrintSpoolerBackend : IPrintSpoolerBackend
         }
         finally
         {
-            if (optionsPtr != 0 && hasOptionsApi)
+            if (optionsPtr != 0)
             {
                 CupsFreeOptionsV2(numOptions, optionsPtr);
             }
@@ -588,7 +588,7 @@ internal sealed class CupsPrintSpoolerBackend : IPrintSpoolerBackend
         return !requireZeroExit || (proc.HasExited && proc.ExitCode == 0);
     }
 
-    private static string[] ParseLpstatPrinters(string output)
+    internal static string[] ParseLpstatPrinters(string output)
     {
         var discovered = new List<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -605,7 +605,7 @@ internal sealed class CupsPrintSpoolerBackend : IPrintSpoolerBackend
         return discovered.ToArray();
     }
 
-    private static string? ParseLpstatDefault(string defOut)
+    internal static string? ParseLpstatDefault(string defOut)
     {
         int colonIdx = defOut.IndexOf(':');
         if (colonIdx < 0)
@@ -686,7 +686,7 @@ internal sealed class CupsPrintSpoolerBackend : IPrintSpoolerBackend
         return false;
     }
 
-    private static bool TryParseCupsPrintersConfFile(string confPath, List<string> printers, out string? defaultPrinter)
+    internal static bool TryParseCupsPrintersConfFile(string confPath, List<string> printers, out string? defaultPrinter)
     {
         defaultPrinter = null;
         try
@@ -720,7 +720,7 @@ internal sealed class CupsPrintSpoolerBackend : IPrintSpoolerBackend
         }
     }
 
-    private static bool TryExtractConfTagName(ReadOnlySpan<char> line, string prefix, out string name)
+    internal static bool TryExtractConfTagName(ReadOnlySpan<char> line, string prefix, out string name)
     {
         name = string.Empty;
         if (!line.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !line.EndsWith(">"))
@@ -755,7 +755,7 @@ internal sealed class CupsPrintSpoolerBackend : IPrintSpoolerBackend
         }
     }
 
-    private static bool TryParsePrintcapFile(string printcapPath, List<string> printers)
+    internal static bool TryParsePrintcapFile(string printcapPath, List<string> printers)
     {
         try
         {

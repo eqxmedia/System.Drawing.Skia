@@ -1,5 +1,6 @@
 using System.Drawing.Interop;
 using System.Drawing.Text;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
 using SkiaSharp;
@@ -211,6 +212,53 @@ public sealed class FontTests
         Assert.Equal(13.5f, info.GetSingle("Size"));
         Assert.Equal(FontStyle.Bold | FontStyle.Underline, (FontStyle)info.GetValue("Style", typeof(FontStyle))!);
         Assert.Equal(GraphicsUnit.Pixel, (GraphicsUnit)info.GetValue("Unit", typeof(GraphicsUnit))!);
+
+        ConstructorInfo? ctor = typeof(Font).GetConstructor(
+            BindingFlags.Instance | BindingFlags.NonPublic,
+            null,
+            [typeof(SerializationInfo), typeof(StreamingContext)],
+            null);
+        Assert.NotNull(ctor);
+
+        using var restored = (Font)ctor.Invoke([info, default(StreamingContext)]);
+        Assert.Equal(ArialFamily, restored.Name);
+        Assert.Equal(13.5f, restored.Size);
+        Assert.Equal(FontStyle.Bold | FontStyle.Underline, restored.Style);
+        Assert.Equal(GraphicsUnit.Pixel, restored.Unit);
+
+#pragma warning disable SYSLIB0050 // Testing ISerializable binary compatibility contract
+        var missingName = new SerializationInfo(typeof(Font), new FormatterConverter());
+        missingName.AddValue("Name", null, typeof(string));
+        missingName.AddValue("Size", 12f);
+        missingName.AddValue("Style", FontStyle.Regular);
+        missingName.AddValue("Unit", GraphicsUnit.Point);
+        TargetInvocationException missingNameEx = Assert.Throws<TargetInvocationException>(() => ctor.Invoke([missingName, default(StreamingContext)]));
+        Assert.IsType<SerializationException>(missingNameEx.InnerException);
+
+        var badSize = new SerializationInfo(typeof(Font), new FormatterConverter());
+        badSize.AddValue("Name", ArialFamily);
+        badSize.AddValue("Size", 0f);
+        badSize.AddValue("Style", FontStyle.Regular);
+        badSize.AddValue("Unit", GraphicsUnit.Point);
+        TargetInvocationException badSizeEx = Assert.Throws<TargetInvocationException>(() => ctor.Invoke([badSize, default(StreamingContext)]));
+        Assert.IsType<SerializationException>(badSizeEx.InnerException);
+
+        var missingStyle = new SerializationInfo(typeof(Font), new FormatterConverter());
+        missingStyle.AddValue("Name", ArialFamily);
+        missingStyle.AddValue("Size", 12f);
+        missingStyle.AddValue("Style", null, typeof(object));
+        missingStyle.AddValue("Unit", GraphicsUnit.Point);
+        TargetInvocationException missingStyleEx = Assert.Throws<TargetInvocationException>(() => ctor.Invoke([missingStyle, default(StreamingContext)]));
+        Assert.IsType<SerializationException>(missingStyleEx.InnerException);
+
+        var missingUnit = new SerializationInfo(typeof(Font), new FormatterConverter());
+        missingUnit.AddValue("Name", ArialFamily);
+        missingUnit.AddValue("Size", 12f);
+        missingUnit.AddValue("Style", FontStyle.Regular);
+        missingUnit.AddValue("Unit", null, typeof(object));
+        TargetInvocationException missingUnitEx = Assert.Throws<TargetInvocationException>(() => ctor.Invoke([missingUnit, default(StreamingContext)]));
+        Assert.IsType<SerializationException>(missingUnitEx.InnerException);
+#pragma warning restore SYSLIB0050
     }
 
     [Fact]
