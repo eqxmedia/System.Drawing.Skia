@@ -1653,36 +1653,36 @@ public sealed class Graphics : MarshalByRefObject, IDisposable, IDeviceContext
         {
             case LineCap.Round:
             case LineCap.RoundAnchor:
-            {
-                _canvas.DrawCircle(x, y, halfW, fillPaint);
-                break;
-            }
+                {
+                    _canvas.DrawCircle(x, y, halfW, fillPaint);
+                    break;
+                }
 
             case LineCap.Square:
             case LineCap.SquareAnchor:
-            {
-                using var path = new SKPath();
-                path.MoveTo(x - (dirX * overlap) - (perpX * halfW), y - (dirY * overlap) - (perpY * halfW));
-                path.LineTo(x + (dirX * halfW) - (perpX * halfW), y + (dirY * halfW) - (perpY * halfW));
-                path.LineTo(x + (dirX * halfW) + (perpX * halfW), y + (dirY * halfW) + (perpY * halfW));
-                path.LineTo(x - (dirX * overlap) + (perpX * halfW), y - (dirY * overlap) + (perpY * halfW));
-                path.Close();
-                _canvas.DrawPath(path, fillPaint);
-                break;
-            }
+                {
+                    using var path = new SKPath();
+                    path.MoveTo(x - (dirX * overlap) - (perpX * halfW), y - (dirY * overlap) - (perpY * halfW));
+                    path.LineTo(x + (dirX * halfW) - (perpX * halfW), y + (dirY * halfW) - (perpY * halfW));
+                    path.LineTo(x + (dirX * halfW) + (perpX * halfW), y + (dirY * halfW) + (perpY * halfW));
+                    path.LineTo(x - (dirX * overlap) + (perpX * halfW), y - (dirY * overlap) + (perpY * halfW));
+                    path.Close();
+                    _canvas.DrawPath(path, fillPaint);
+                    break;
+                }
 
             case LineCap.Triangle:
-            {
-                using var path = new SKPath();
-                path.MoveTo(x - (dirX * overlap) - (perpX * halfW), y - (dirY * overlap) - (perpY * halfW));
-                path.LineTo(x - (perpX * halfW), y - (perpY * halfW));
-                path.LineTo(x + (dirX * halfW), y + (dirY * halfW));
-                path.LineTo(x + (perpX * halfW), y + (perpY * halfW));
-                path.LineTo(x - (dirX * overlap) + (perpX * halfW), y - (dirY * overlap) + (perpY * halfW));
-                path.Close();
-                _canvas.DrawPath(path, fillPaint);
-                break;
-            }
+                {
+                    using var path = new SKPath();
+                    path.MoveTo(x - (dirX * overlap) - (perpX * halfW), y - (dirY * overlap) - (perpY * halfW));
+                    path.LineTo(x - (perpX * halfW), y - (perpY * halfW));
+                    path.LineTo(x + (dirX * halfW), y + (dirY * halfW));
+                    path.LineTo(x + (perpX * halfW), y + (perpY * halfW));
+                    path.LineTo(x - (dirX * overlap) + (perpX * halfW), y - (dirY * overlap) + (perpY * halfW));
+                    path.Close();
+                    _canvas.DrawPath(path, fillPaint);
+                    break;
+                }
         }
     }
 
