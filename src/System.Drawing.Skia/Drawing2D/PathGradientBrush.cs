@@ -289,28 +289,35 @@ public sealed class PathGradientBrush : Brush
 
     internal override SKPaint CreateSKPaint()
     {
-        SKShader shader = _isSingleEllipse && _surroundColors.Length <= 1 && MathF.Abs(FocusScales.X - FocusScales.Y) < 0.001f
-            ? GradientShaderHelper.CreateEllipticalPathGradientShader(
+        var style = new GradientShaderHelper.PathGradientStyle(
+            CenterColor,
+            _blend,
+            _interpolationColors,
+            WrapMode,
+            _transform.ToSKMatrix());
+
+        SKShader shader;
+        if (_isSingleEllipse && _surroundColors.Length <= 1 && MathF.Abs(FocusScales.X - FocusScales.Y) < 0.001f)
+        {
+            Color surroundColor = _surroundColors.Length > 0 ? _surroundColors[0] : Color.Transparent;
+            shader = GradientShaderHelper.CreateEllipticalPathGradientShader(
                 _bounds,
                 CenterPoint,
-                CenterColor,
-                _surroundColors.Length > 0 ? _surroundColors[0] : Color.Transparent,
+                surroundColor,
                 FocusScales.X,
-                _blend,
-                _interpolationColors,
-                WrapMode,
-                _transform.ToSKMatrix())
-            : GradientShaderHelper.CreatePathGradientShader(
-                _boundaryPoints.Length > 0 ? _boundaryPoints : BuildEllipseBoundary(_bounds),
+                style);
+        }
+        else
+        {
+            PointF[] boundary = _boundaryPoints.Length > 0 ? _boundaryPoints : BuildEllipseBoundary(_bounds);
+            shader = GradientShaderHelper.CreatePathGradientShader(
+                boundary,
                 _bounds,
                 CenterPoint,
-                CenterColor,
                 _surroundColors,
                 FocusScales,
-                _blend,
-                _interpolationColors,
-                WrapMode,
-                _transform.ToSKMatrix());
+                style);
+        }
 
         return new SKPaint
         {

@@ -137,15 +137,17 @@ internal static class MetafileRecordEngine
             if (size > 0)
             {
                 var buffer = new byte[size];
-                unsafe
+                GCHandle handle = GCHandle.Alloc(buffer, GCHandleType.Pinned);
+                try
                 {
-                    fixed (byte* p = buffer)
+                    if (GetEnhMetaFileBits(henhmetafile, size, handle.AddrOfPinnedObject()) == size)
                     {
-                        if (GetEnhMetaFileBits(henhmetafile, size, (IntPtr)p) == size)
-                        {
-                            return buffer;
-                        }
+                        return buffer;
                     }
+                }
+                finally
+                {
+                    handle.Free();
                 }
             }
         }
@@ -173,15 +175,17 @@ internal static class MetafileRecordEngine
             if (size > 0)
             {
                 var buffer = new byte[size];
-                unsafe
+                GCHandle handle = GCHandle.Alloc(buffer, GCHandleType.Pinned);
+                try
                 {
-                    fixed (byte* p = buffer)
+                    if (GetMetaFileBitsEx(hmetafile, size, handle.AddrOfPinnedObject()) == size)
                     {
-                        if (GetMetaFileBitsEx(hmetafile, size, (IntPtr)p) == size)
-                        {
-                            return buffer;
-                        }
+                        return buffer;
                     }
+                }
+                finally
+                {
+                    handle.Free();
                 }
             }
         }
@@ -195,16 +199,18 @@ internal static class MetafileRecordEngine
 #if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)
         if (OperatingSystem.IsWindows() && emfBytes.Length >= EmfHeaderBaseSize)
         {
-            unsafe
+            GCHandle handle = GCHandle.Alloc(emfBytes, GCHandleType.Pinned);
+            try
             {
-                fixed (byte* p = emfBytes)
+                nint hEmf = SetEnhMetaFileBits((uint)emfBytes.Length, handle.AddrOfPinnedObject());
+                if (hEmf != 0)
                 {
-                    nint hEmf = SetEnhMetaFileBits((uint)emfBytes.Length, (IntPtr)p);
-                    if (hEmf != 0)
-                    {
-                        return hEmf;
-                    }
+                    return hEmf;
                 }
+            }
+            finally
+            {
+                handle.Free();
             }
         }
 #endif

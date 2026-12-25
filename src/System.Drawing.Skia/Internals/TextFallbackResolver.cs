@@ -64,13 +64,10 @@ internal static class TextFallbackResolver
             matched = null;
         }
 
-        if (map.Count < MaxEntriesPerTypeface)
+        if (map.Count < MaxEntriesPerTypeface && !map.TryAdd(codepoint, matched) && matched is not null)
         {
-            if (!map.TryAdd(codepoint, matched) && matched is not null)
-            {
-                matched.Dispose();
-                map.TryGetValue(codepoint, out matched);
-            }
+            matched.Dispose();
+            map.TryGetValue(codepoint, out matched);
         }
 
         return matched;
@@ -98,23 +95,8 @@ internal static class TextFallbackResolver
         int i = 0;
         while (i < text.Length)
         {
-            int charLen = 1;
-            int codepoint = text[i];
-            if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
-            {
-                codepoint = char.ConvertToUtf32(text[i], text[i + 1]);
-                charLen = 2;
-            }
-
-            SKTypeface targetTf = primary;
-            if (codepoint > 0x20 && primary.GetGlyph(codepoint) == 0)
-            {
-                SKTypeface? fb = ResolveFallbackTypeface(primary, codepoint);
-                if (fb is not null)
-                {
-                    targetTf = fb;
-                }
-            }
+            int codepoint = ReadCodepoint(text, i, out int charLen);
+            SKTypeface targetTf = ResolveTargetTypeface(primary, codepoint);
 
             if (!ReferenceEquals(targetTf, currentTf))
             {
@@ -142,6 +124,28 @@ internal static class TextFallbackResolver
         }
 
         return runs;
+    }
+
+    private static int ReadCodepoint(ReadOnlySpan<char> text, int index, out int charLen)
+    {
+        if (char.IsHighSurrogate(text[index]) && index + 1 < text.Length && char.IsLowSurrogate(text[index + 1]))
+        {
+            charLen = 2;
+            return char.ConvertToUtf32(text[index], text[index + 1]);
+        }
+
+        charLen = 1;
+        return text[index];
+    }
+
+    private static SKTypeface ResolveTargetTypeface(SKTypeface primary, int codepoint)
+    {
+        if (codepoint <= 0x20 || primary.GetGlyph(codepoint) != 0)
+        {
+            return primary;
+        }
+
+        return ResolveFallbackTypeface(primary, codepoint) ?? primary;
     }
 
     /// <summary>

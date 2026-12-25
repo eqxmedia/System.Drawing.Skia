@@ -4,7 +4,7 @@ using SkiaSharp;
 
 namespace System.Drawing.Internals;
 
-internal static unsafe class GdiHandleInterop
+internal static class GdiHandleInterop
 {
     private sealed record ManagedFontHandle(
         string FamilyName,
@@ -243,59 +243,8 @@ internal static unsafe class GdiHandleInterop
     {
         ArgumentNullException.ThrowIfNull(canvas);
 
-        int width = 1;
-        int height = 1;
-        if (targetImage?.NativeBitmap is { } targetBmp)
-        {
-            width = Math.Max(1, targetBmp.Width);
-            height = Math.Max(1, targetBmp.Height);
-        }
-        else if (surface is not null)
-        {
-            using SKPixmap? pix = surface.PeekPixels();
-            if (pix is not null)
-            {
-                width = Math.Max(1, pix.Width);
-                height = Math.Max(1, pix.Height);
-            }
-        }
-        else
-        {
-            SKRectI devBounds = canvas.DeviceClipBounds;
-            if (devBounds.Right > 0 && devBounds.Bottom > 0)
-            {
-                width = Math.Clamp(devBounds.Right, 1, 4096);
-                height = Math.Clamp(devBounds.Bottom, 1, 4096);
-            }
-        }
-
-        var backing = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
-        long totalBytes = (long)width * height * 4;
-        if (targetImage?.NativeBitmap is { } imgBmp)
-        {
-            if (imgBmp.ColorType == SKColorType.Bgra8888
-                && imgBmp.AlphaType == SKAlphaType.Premul
-                && imgBmp.Width == width
-                && imgBmp.Height == height)
-            {
-                Buffer.MemoryCopy((void*)imgBmp.GetPixels(), (void*)backing.GetPixels(), totalBytes, totalBytes);
-            }
-            else
-            {
-                backing.Erase(SKColors.Empty);
-                using var bc = new SKCanvas(backing);
-                bc.DrawBitmap(imgBmp, 0f, 0f);
-            }
-        }
-        else if (surface is not null)
-        {
-            backing.Erase(SKColors.Empty);
-            surface.ReadPixels(backing.Info, backing.GetPixels(), backing.RowBytes, 0, 0);
-        }
-        else
-        {
-            backing.Erase(SKColors.Empty);
-        }
+        (int width, int height) = ResolveHdcDimensions(canvas, surface, targetImage);
+        SKBitmap backing = CreateHdcBackingBitmap(surface, targetImage, width, height);
 
 #if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)
         if (OperatingSystem.IsWindows()
@@ -338,6 +287,67 @@ internal static unsafe class GdiHandleInterop
         return syntheticHdc;
     }
 
+    private static (int Width, int Height) ResolveHdcDimensions(SKCanvas canvas, SKSurface? surface, Image? targetImage)
+    {
+        if (targetImage?.NativeBitmap is { } targetBmp)
+        {
+            return (Math.Max(1, targetBmp.Width), Math.Max(1, targetBmp.Height));
+        }
+
+        if (surface is not null)
+        {
+            using SKPixmap? pix = surface.PeekPixels();
+            if (pix is not null)
+            {
+                return (Math.Max(1, pix.Width), Math.Max(1, pix.Height));
+            }
+
+            return (1, 1);
+        }
+
+        SKRectI devBounds = canvas.DeviceClipBounds;
+        if (devBounds.Right > 0 && devBounds.Bottom > 0)
+        {
+            return (Math.Clamp(devBounds.Right, 1, 4096), Math.Clamp(devBounds.Bottom, 1, 4096));
+        }
+
+        return (1, 1);
+    }
+
+    private static SKBitmap CreateHdcBackingBitmap(SKSurface? surface, Image? targetImage, int width, int height)
+    {
+        var backing = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        if (targetImage?.NativeBitmap is { } imgBmp)
+        {
+            CopyImageToBackingBitmap(imgBmp, backing, width, height);
+            return backing;
+        }
+
+        backing.Erase(SKColors.Empty);
+        if (surface is not null)
+        {
+            surface.ReadPixels(backing.Info, backing.GetPixels(), backing.RowBytes, 0, 0);
+        }
+
+        return backing;
+    }
+
+    private static void CopyImageToBackingBitmap(SKBitmap source, SKBitmap backing, int width, int height)
+    {
+        if (source.ColorType == SKColorType.Bgra8888
+            && source.AlphaType == SKAlphaType.Premul
+            && source.Width == width
+            && source.Height == height)
+        {
+            source.GetPixelSpan().CopyTo(backing.GetPixelSpan());
+            return;
+        }
+
+        backing.Erase(SKColors.Empty);
+        using var bc = new SKCanvas(backing);
+        bc.DrawBitmap(source, 0f, 0f);
+    }
+
     public static void ReleaseHdc(nint hdc)
     {
         if (hdc == 0 || !s_leasedHdcs.TryRemove(hdc, out LeasedHdcSession? session))
@@ -364,13 +374,12 @@ internal static unsafe class GdiHandleInterop
 
             if (session.TargetImage?.NativeBitmap is { } targetBmp)
             {
-                long totalBytes = (long)width * height * 4;
                 if (targetBmp.ColorType == SKColorType.Bgra8888
                     && targetBmp.AlphaType == SKAlphaType.Premul
                     && targetBmp.Width == width
                     && targetBmp.Height == height)
                 {
-                    Buffer.MemoryCopy((void*)session.BackingBitmap.GetPixels(), (void*)targetBmp.GetPixels(), totalBytes, totalBytes);
+                    session.BackingBitmap.GetPixelSpan().CopyTo(targetBmp.GetPixelSpan());
                 }
                 else
                 {

@@ -68,13 +68,13 @@ public sealed class LineCapRendererTests
         using var paint = new SKPaint { Color = SKColors.Red, StrokeWidth = 6f, Style = SKPaintStyle.Stroke };
 
         // Non-positive width/height early returns
-        LineCapRenderer.DrawArcEndpointCaps(canvas, paint, pen, 5f, 5f, 0f, 20f, 0f, 90f);
-        LineCapRenderer.DrawArcEndpointCaps(canvas, paint, pen, 5f, 5f, 20f, -1f, 0f, 90f);
+        LineCapRenderer.DrawArcEndpointCaps(canvas, paint, pen, SKRect.Create(5f, 5f, 0f, 20f), 0f, 90f);
+        LineCapRenderer.DrawArcEndpointCaps(canvas, paint, pen, SKRect.Create(5f, 5f, 20f, -1f), 0f, 90f);
         Assert.Equal(SKColors.White, bmp.GetPixel(20, 20));
 
         // Positive and negative sweeps
-        LineCapRenderer.DrawArcEndpointCaps(canvas, paint, pen, 8f, 8f, 24f, 24f, 0f, 90f);
-        LineCapRenderer.DrawArcEndpointCaps(canvas, paint, pen, 8f, 8f, 24f, 24f, 180f, -90f);
+        LineCapRenderer.DrawArcEndpointCaps(canvas, paint, pen, SKRect.Create(8f, 8f, 24f, 24f), 0f, 90f);
+        LineCapRenderer.DrawArcEndpointCaps(canvas, paint, pen, SKRect.Create(8f, 8f, 24f, 24f), 180f, -90f);
 
         // Start of first arc is at (32, 20)
         Assert.Equal(SKColors.Red, bmp.GetPixel(32, 20));

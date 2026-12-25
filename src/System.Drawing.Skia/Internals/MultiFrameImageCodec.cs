@@ -101,31 +101,53 @@ internal static class MultiFrameImageCodec
         int frameCount = codec.FrameCount;
         if (frameCount <= 1)
         {
-            var singleInfo = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
-            var singleBmp = new SKBitmap(singleInfo);
-            SKCodecResult res = codec.GetPixels(singleInfo, singleBmp.GetPixels());
-            if (res is not (SKCodecResult.Success or SKCodecResult.IncompleteInput))
-            {
-                singleBmp.Dispose();
-                SKBitmap? decoded = SKBitmap.Decode(bytes);
-                if (decoded is null)
-                {
-                    return null;
-                }
-
-                singleBmp = decoded;
-            }
-
-            return new DecodedImageResult
-            {
-                PrimaryBitmap = singleBmp,
-                FrameDimensionGuid = dimensionGuid,
-                RawFormat = rawFormat,
-                DpiX = resolvedDpiX,
-                DpiY = resolvedDpiY,
-            };
+            return DecodeSingleFrame(codec, bytes, dimensionGuid, rawFormat, resolvedDpiX, resolvedDpiY);
         }
 
+        return DecodeMultiFrame(codec, dimensionGuid, rawFormat, resolvedDpiX, resolvedDpiY);
+    }
+
+    private static DecodedImageResult? DecodeSingleFrame(
+        SKCodec codec,
+        byte[] bytes,
+        Guid dimensionGuid,
+        ImageFormat rawFormat,
+        float? dpiX,
+        float? dpiY)
+    {
+        var singleInfo = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        var singleBmp = new SKBitmap(singleInfo);
+        SKCodecResult res = codec.GetPixels(singleInfo, singleBmp.GetPixels());
+        if (res is not (SKCodecResult.Success or SKCodecResult.IncompleteInput))
+        {
+            singleBmp.Dispose();
+            SKBitmap? decoded = SKBitmap.Decode(bytes);
+            if (decoded is null)
+            {
+                return null;
+            }
+
+            singleBmp = decoded;
+        }
+
+        return new DecodedImageResult
+        {
+            PrimaryBitmap = singleBmp,
+            FrameDimensionGuid = dimensionGuid,
+            RawFormat = rawFormat,
+            DpiX = dpiX,
+            DpiY = dpiY,
+        };
+    }
+
+    private static DecodedImageResult DecodeMultiFrame(
+        SKCodec codec,
+        Guid dimensionGuid,
+        ImageFormat rawFormat,
+        float? dpiX,
+        float? dpiY)
+    {
+        int frameCount = codec.FrameCount;
         SKCodecFrameInfo[] frameInfos = codec.FrameInfo;
         var frames = new SKBitmap[frameCount];
         var durations = new int[frameCount];
@@ -133,34 +155,8 @@ internal static class MultiFrameImageCodec
 
         for (int i = 0; i < frameCount; i++)
         {
-            var frameBmp = new SKBitmap(info);
             int requiredFrame = i < frameInfos.Length ? frameInfos[i].RequiredFrame : -1;
-            SKCodecOptions options;
-            if (requiredFrame >= 0 && requiredFrame < i)
-            {
-                using (var canvas = new SKCanvas(frameBmp))
-                {
-                    canvas.Clear(SKColors.Transparent);
-                    canvas.DrawBitmap(frames[requiredFrame], 0, 0);
-                }
-
-                options = new SKCodecOptions(i, requiredFrame);
-            }
-            else
-            {
-                frameBmp.Erase(SKColors.Transparent);
-                options = new SKCodecOptions(i);
-            }
-
-            SKCodecResult result = codec.GetPixels(info, frameBmp.GetPixels(), options);
-            if (result is not (SKCodecResult.Success or SKCodecResult.IncompleteInput) && i > 0)
-            {
-                using var canvas = new SKCanvas(frameBmp);
-                canvas.Clear(SKColors.Transparent);
-                canvas.DrawBitmap(frames[i - 1], 0, 0);
-            }
-
-            frames[i] = frameBmp;
+            frames[i] = DecodeAnimationFrame(codec, info, frames, i, requiredFrame);
             int rawDuration = i < frameInfos.Length ? frameInfos[i].Duration : DefaultAnimationDelayMs;
             durations[i] = rawDuration <= MinAnimationDelayMs ? DefaultAnimationDelayMs : rawDuration;
         }
@@ -176,12 +172,48 @@ internal static class MultiFrameImageCodec
             FrameDimensionGuid = dimensionGuid,
             RawFormat = rawFormat,
             LoopCount = loopCount,
-            DpiX = resolvedDpiX,
-            DpiY = resolvedDpiY,
+            DpiX = dpiX,
+            DpiY = dpiY,
         };
     }
 
-    public static unsafe void WriteTiff(Stream stream, IReadOnlyList<SKBitmap> pages, bool compress, float dpiX, float dpiY)
+    private static SKBitmap DecodeAnimationFrame(
+        SKCodec codec,
+        SKImageInfo info,
+        SKBitmap[] frames,
+        int frameIndex,
+        int requiredFrame)
+    {
+        var frameBmp = new SKBitmap(info);
+        SKCodecOptions options;
+        if (requiredFrame >= 0 && requiredFrame < frameIndex)
+        {
+            using (var canvas = new SKCanvas(frameBmp))
+            {
+                canvas.Clear(SKColors.Transparent);
+                canvas.DrawBitmap(frames[requiredFrame], 0, 0);
+            }
+
+            options = new SKCodecOptions(frameIndex, requiredFrame);
+        }
+        else
+        {
+            frameBmp.Erase(SKColors.Transparent);
+            options = new SKCodecOptions(frameIndex);
+        }
+
+        SKCodecResult result = codec.GetPixels(info, frameBmp.GetPixels(), options);
+        if (result is not (SKCodecResult.Success or SKCodecResult.IncompleteInput) && frameIndex > 0)
+        {
+            using var canvas = new SKCanvas(frameBmp);
+            canvas.Clear(SKColors.Transparent);
+            canvas.DrawBitmap(frames[frameIndex - 1], 0, 0);
+        }
+
+        return frameBmp;
+    }
+
+    public static void WriteTiff(Stream stream, IReadOnlyList<SKBitmap> pages, bool compress, float dpiX, float dpiY)
     {
         ArgumentNullException.ThrowIfNull(stream);
         if (pages.Count == 0)
@@ -380,6 +412,31 @@ internal static class MultiFrameImageCodec
             && ((data[0] == (byte)'I' && data[1] == (byte)'I' && data[2] == 42 && data[3] == 0)
                 || (data[0] == (byte)'M' && data[1] == (byte)'M' && data[2] == 0 && data[3] == 42));
 
+    private readonly struct TiffPageDescriptor
+    {
+        public required int Width { get; init; }
+        public required int Height { get; init; }
+        public required int SamplesPerPixel { get; init; }
+        public required ushort Photometric { get; init; }
+        public required ushort Compression { get; init; }
+        public required int RowsPerStrip { get; init; }
+        public required uint[] StripOffsets { get; init; }
+        public required uint[] StripByteCounts { get; init; }
+    }
+
+    private struct TiffIfdState
+    {
+        public int Width;
+        public int Height;
+        public ushort Compression;
+        public ushort Photometric;
+        public ushort SamplesPerPixel;
+        public ushort BitsPerSample;
+        public int RowsPerStrip;
+        public uint[]? StripOffsets;
+        public uint[]? StripByteCounts;
+    }
+
     private static bool TryDecodeTiffPages(ReadOnlySpan<byte> data, out List<SKBitmap>? pages)
     {
         pages = null;
@@ -393,127 +450,14 @@ internal static class MultiFrameImageCodec
             int pos = (int)ifdOffset;
             ushort entryCount = ReadUInt16(data, pos, littleEndian);
             pos += 2;
-            if (pos + (entryCount * 12) + 4 > data.Length)
+            if (pos + (entryCount * 12) + 4 > data.Length
+                || !TryParseTiffIfd(data, pos, entryCount, littleEndian, out TiffPageDescriptor page))
             {
                 DisposeAll(decodedPages);
                 return false;
             }
 
-            int width = 0;
-            int height = 0;
-            ushort compression = TiffCompressionNone;
-            ushort photometric = 2;
-            ushort samplesPerPixel = 0;
-            ushort bitsPerSample = 8;
-            int rowsPerStrip = 0;
-            uint[]? stripOffsets = null;
-            uint[]? stripByteCounts = null;
-
-            for (int e = 0; e < entryCount; e++)
-            {
-                int entryPos = pos + (e * 12);
-                ushort tag = ReadUInt16(data, entryPos, littleEndian);
-                ushort type = ReadUInt16(data, entryPos + 2, littleEndian);
-                uint count = ReadUInt32(data, entryPos + 4, littleEndian);
-                int valPos = entryPos + 8;
-
-                switch (tag)
-                {
-                    case TiffTagImageWidth:
-                        {
-                            width = (int)ReadScalarTagValue(data, type, valPos, littleEndian);
-                            break;
-                        }
-
-                    case TiffTagImageLength:
-                        {
-                            height = (int)ReadScalarTagValue(data, type, valPos, littleEndian);
-                            break;
-                        }
-
-                    case TiffTagBitsPerSample:
-                        {
-                            uint[]? bps = ReadUIntArrayTag(data, type, count, valPos, littleEndian);
-                            if (bps is { Length: > 0 })
-                            {
-                                bitsPerSample = (ushort)bps[0];
-                            }
-
-                            break;
-                        }
-
-                    case TiffTagCompression:
-                        {
-                            compression = (ushort)ReadScalarTagValue(data, type, valPos, littleEndian);
-                            break;
-                        }
-
-                    case TiffTagPhotometric:
-                        {
-                            photometric = (ushort)ReadScalarTagValue(data, type, valPos, littleEndian);
-                            break;
-                        }
-
-                    case TiffTagSamplesPerPixel:
-                        {
-                            samplesPerPixel = (ushort)ReadScalarTagValue(data, type, valPos, littleEndian);
-                            break;
-                        }
-
-                    case TiffTagRowsPerStrip:
-                        {
-                            rowsPerStrip = (int)ReadScalarTagValue(data, type, valPos, littleEndian);
-                            break;
-                        }
-
-                    case TiffTagStripOffsets:
-                        {
-                            stripOffsets = ReadUIntArrayTag(data, type, count, valPos, littleEndian);
-                            break;
-                        }
-
-                    case TiffTagStripByteCounts:
-                        {
-                            stripByteCounts = ReadUIntArrayTag(data, type, count, valPos, littleEndian);
-                            break;
-                        }
-                }
-            }
-
-            if (samplesPerPixel == 0)
-            {
-                samplesPerPixel = photometric <= 1 ? (ushort)1 : (ushort)3;
-            }
-
-            if (rowsPerStrip <= 0 || rowsPerStrip > height)
-            {
-                rowsPerStrip = height;
-            }
-
-            if (width <= 0
-                || height <= 0
-                || bitsPerSample != 8
-                || samplesPerPixel is not (1 or 3 or 4)
-                || photometric is not (0 or 1 or 2)
-                || compression is not (TiffCompressionNone or TiffCompressionDeflateAdobe or TiffCompressionDeflateLegacy or TiffCompressionPackBits)
-                || stripOffsets is null
-                || stripByteCounts is null
-                || stripOffsets.Length != stripByteCounts.Length)
-            {
-                DisposeAll(decodedPages);
-                return false;
-            }
-
-            SKBitmap? pageBmp = DecodeTiffPageStrips(
-                data,
-                width,
-                height,
-                samplesPerPixel,
-                photometric,
-                compression,
-                rowsPerStrip,
-                stripOffsets,
-                stripByteCounts);
+            SKBitmap? pageBmp = DecodeTiffPageStrips(data, in page);
             if (pageBmp is null)
             {
                 DisposeAll(decodedPages);
@@ -533,124 +477,254 @@ internal static class MultiFrameImageCodec
         return true;
     }
 
-    private static SKBitmap? DecodeTiffPageStrips(
+    private static bool TryParseTiffIfd(
         ReadOnlySpan<byte> data,
-        int width,
-        int height,
-        int samplesPerPixel,
-        ushort photometric,
-        ushort compression,
-        int rowsPerStrip,
-        uint[] stripOffsets,
-        uint[] stripByteCounts)
+        int pos,
+        ushort entryCount,
+        bool littleEndian,
+        out TiffPageDescriptor page)
     {
-        var bmp = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
-        var colors = new SKColor[width * height];
+        var state = new TiffIfdState
+        {
+            Compression = TiffCompressionNone,
+            Photometric = 2,
+            BitsPerSample = 8,
+        };
+
+        for (int e = 0; e < entryCount; e++)
+        {
+            ApplyTiffTag(data, pos + (e * 12), littleEndian, ref state);
+        }
+
+        if (state.SamplesPerPixel == 0)
+        {
+            state.SamplesPerPixel = state.Photometric <= 1 ? (ushort)1 : (ushort)3;
+        }
+
+        if (state.RowsPerStrip <= 0 || state.RowsPerStrip > state.Height)
+        {
+            state.RowsPerStrip = state.Height;
+        }
+
+        if (!IsValidTiffPage(in state))
+        {
+            page = default;
+            return false;
+        }
+
+        page = new TiffPageDescriptor
+        {
+            Width = state.Width,
+            Height = state.Height,
+            SamplesPerPixel = state.SamplesPerPixel,
+            Photometric = state.Photometric,
+            Compression = state.Compression,
+            RowsPerStrip = state.RowsPerStrip,
+            StripOffsets = state.StripOffsets!,
+            StripByteCounts = state.StripByteCounts!,
+        };
+        return true;
+    }
+
+    private static void ApplyTiffTag(ReadOnlySpan<byte> data, int entryPos, bool littleEndian, ref TiffIfdState state)
+    {
+        ushort tag = ReadUInt16(data, entryPos, littleEndian);
+        ushort type = ReadUInt16(data, entryPos + 2, littleEndian);
+        uint count = ReadUInt32(data, entryPos + 4, littleEndian);
+        int valPos = entryPos + 8;
+
+        switch (tag)
+        {
+            case TiffTagImageWidth:
+                {
+                    state.Width = (int)ReadScalarTagValue(data, type, valPos, littleEndian);
+                    break;
+                }
+
+            case TiffTagImageLength:
+                {
+                    state.Height = (int)ReadScalarTagValue(data, type, valPos, littleEndian);
+                    break;
+                }
+
+            case TiffTagBitsPerSample:
+                {
+                    uint[]? bps = ReadUIntArrayTag(data, type, count, valPos, littleEndian);
+                    if (bps is { Length: > 0 })
+                    {
+                        state.BitsPerSample = (ushort)bps[0];
+                    }
+
+                    break;
+                }
+
+            case TiffTagCompression:
+                {
+                    state.Compression = (ushort)ReadScalarTagValue(data, type, valPos, littleEndian);
+                    break;
+                }
+
+            case TiffTagPhotometric:
+                {
+                    state.Photometric = (ushort)ReadScalarTagValue(data, type, valPos, littleEndian);
+                    break;
+                }
+
+            case TiffTagSamplesPerPixel:
+                {
+                    state.SamplesPerPixel = (ushort)ReadScalarTagValue(data, type, valPos, littleEndian);
+                    break;
+                }
+
+            case TiffTagRowsPerStrip:
+                {
+                    state.RowsPerStrip = (int)ReadScalarTagValue(data, type, valPos, littleEndian);
+                    break;
+                }
+
+            case TiffTagStripOffsets:
+                {
+                    state.StripOffsets = ReadUIntArrayTag(data, type, count, valPos, littleEndian);
+                    break;
+                }
+
+            case TiffTagStripByteCounts:
+                {
+                    state.StripByteCounts = ReadUIntArrayTag(data, type, count, valPos, littleEndian);
+                    break;
+                }
+        }
+    }
+
+    private static bool IsValidTiffPage(in TiffIfdState state)
+        => state.Width > 0
+            && state.Height > 0
+            && state.BitsPerSample == 8
+            && state.SamplesPerPixel is 1 or 3 or 4
+            && state.Photometric is 0 or 1 or 2
+            && state.Compression is TiffCompressionNone or TiffCompressionDeflateAdobe or TiffCompressionDeflateLegacy or TiffCompressionPackBits
+            && state.StripOffsets is not null
+            && state.StripByteCounts is not null
+            && state.StripOffsets.Length == state.StripByteCounts.Length;
+
+    private static SKBitmap? DecodeTiffPageStrips(ReadOnlySpan<byte> data, in TiffPageDescriptor page)
+    {
+        var bmp = new SKBitmap(new SKImageInfo(page.Width, page.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
+        var colors = new SKColor[page.Width * page.Height];
         int currentRow = 0;
 
-        for (int s = 0; s < stripOffsets.Length && currentRow < height; s++)
+        for (int s = 0; s < page.StripOffsets.Length && currentRow < page.Height; s++)
         {
-            int offset = (int)stripOffsets[s];
-            int byteCount = (int)stripByteCounts[s];
+            int offset = (int)page.StripOffsets[s];
+            int byteCount = (int)page.StripByteCounts[s];
             if (offset < 0 || byteCount < 0 || offset + byteCount > data.Length)
             {
                 bmp.Dispose();
                 return null;
             }
 
-            int stripRows = Math.Min(rowsPerStrip, height - currentRow);
-            int expectedBytes = stripRows * width * samplesPerPixel;
-            ReadOnlySpan<byte> rawSlice = data.Slice(offset, byteCount);
-            byte[] decodedStrip;
-
-            switch (compression)
+            int stripRows = Math.Min(page.RowsPerStrip, page.Height - currentRow);
+            int expectedBytes = stripRows * page.Width * page.SamplesPerPixel;
+            if (!TryDecodeTiffStrip(data.Slice(offset, byteCount), page.Compression, expectedBytes, out byte[] decodedStrip))
             {
-                case TiffCompressionNone:
-                    {
-                        if (rawSlice.Length < expectedBytes)
-                        {
-                            bmp.Dispose();
-                            return null;
-                        }
-
-                        decodedStrip = rawSlice[..expectedBytes].ToArray();
-                        break;
-                    }
-
-                case TiffCompressionDeflateAdobe:
-                case TiffCompressionDeflateLegacy:
-                    {
-                        decodedStrip = DecompressZlibOrDeflate(rawSlice, expectedBytes);
-                        if (decodedStrip.Length < expectedBytes)
-                        {
-                            bmp.Dispose();
-                            return null;
-                        }
-
-                        break;
-                    }
-
-                case TiffCompressionPackBits:
-                    {
-                        decodedStrip = DecompressPackBits(rawSlice, expectedBytes);
-                        if (decodedStrip.Length < expectedBytes)
-                        {
-                            bmp.Dispose();
-                            return null;
-                        }
-
-                        break;
-                    }
-
-                default:
-                    {
-                        bmp.Dispose();
-                        return null;
-                    }
+                bmp.Dispose();
+                return null;
             }
 
-            int srcIdx = 0;
-            for (int r = 0; r < stripRows; r++)
-            {
-                int dstRowBase = (currentRow + r) * width;
-                for (int x = 0; x < width; x++)
-                {
-                    if (samplesPerPixel == 4)
-                    {
-                        colors[dstRowBase + x] = new SKColor(
-                            decodedStrip[srcIdx],
-                            decodedStrip[srcIdx + 1],
-                            decodedStrip[srcIdx + 2],
-                            decodedStrip[srcIdx + 3]);
-                        srcIdx += 4;
-                    }
-                    else if (samplesPerPixel == 3)
-                    {
-                        colors[dstRowBase + x] = new SKColor(
-                            decodedStrip[srcIdx],
-                            decodedStrip[srcIdx + 1],
-                            decodedStrip[srcIdx + 2],
-                            255);
-                        srcIdx += 3;
-                    }
-                    else
-                    {
-                        byte v = decodedStrip[srcIdx++];
-                        if (photometric == 0)
-                        {
-                            v = (byte)(255 - v);
-                        }
-
-                        colors[dstRowBase + x] = new SKColor(v, v, v, 255);
-                    }
-                }
-            }
-
+            CopyStripRowsToColors(decodedStrip, colors, currentRow, stripRows, in page);
             currentRow += stripRows;
         }
 
         bmp.Pixels = colors;
         return bmp;
+    }
+
+    private static bool TryDecodeTiffStrip(ReadOnlySpan<byte> rawSlice, ushort compression, int expectedBytes, out byte[] decodedStrip)
+    {
+        switch (compression)
+        {
+            case TiffCompressionNone:
+                {
+                    if (rawSlice.Length < expectedBytes)
+                    {
+                        decodedStrip = [];
+                        return false;
+                    }
+
+                    decodedStrip = rawSlice[..expectedBytes].ToArray();
+                    return true;
+                }
+
+            case TiffCompressionDeflateAdobe:
+            case TiffCompressionDeflateLegacy:
+                {
+                    decodedStrip = DecompressZlibOrDeflate(rawSlice, expectedBytes);
+                    return decodedStrip.Length >= expectedBytes;
+                }
+
+            case TiffCompressionPackBits:
+                {
+                    decodedStrip = DecompressPackBits(rawSlice, expectedBytes);
+                    return decodedStrip.Length >= expectedBytes;
+                }
+
+            default:
+                {
+                    decodedStrip = [];
+                    return false;
+                }
+        }
+    }
+
+    private static void CopyStripRowsToColors(
+        byte[] decodedStrip,
+        SKColor[] colors,
+        int currentRow,
+        int stripRows,
+        in TiffPageDescriptor page)
+    {
+        int srcIdx = 0;
+        for (int r = 0; r < stripRows; r++)
+        {
+            int dstRowBase = (currentRow + r) * page.Width;
+            for (int x = 0; x < page.Width; x++)
+            {
+                colors[dstRowBase + x] = ReadStripPixel(decodedStrip, ref srcIdx, page.SamplesPerPixel, page.Photometric);
+            }
+        }
+    }
+
+    private static SKColor ReadStripPixel(byte[] decodedStrip, ref int srcIdx, int samplesPerPixel, ushort photometric)
+    {
+        if (samplesPerPixel == 4)
+        {
+            var color = new SKColor(
+                decodedStrip[srcIdx],
+                decodedStrip[srcIdx + 1],
+                decodedStrip[srcIdx + 2],
+                decodedStrip[srcIdx + 3]);
+            srcIdx += 4;
+            return color;
+        }
+
+        if (samplesPerPixel == 3)
+        {
+            var color = new SKColor(
+                decodedStrip[srcIdx],
+                decodedStrip[srcIdx + 1],
+                decodedStrip[srcIdx + 2],
+                255);
+            srcIdx += 3;
+            return color;
+        }
+
+        byte v = decodedStrip[srcIdx++];
+        if (photometric == 0)
+        {
+            v = (byte)(255 - v);
+        }
+
+        return new SKColor(v, v, v, 255);
     }
 
     private static byte[] DecompressZlibOrDeflate(ReadOnlySpan<byte> compressed, int expectedBytes)
@@ -690,27 +764,31 @@ internal static class MultiFrameImageCodec
             sbyte header = (sbyte)src[i++];
             if (header >= 0)
             {
-                int count = header + 1;
-                for (int k = 0; k < count && i < src.Length; k++)
-                {
-                    output.Add(src[i++]);
-                }
+                AppendLiteralRun(src, ref i, header + 1, output);
             }
-            else if (header != -128)
+            else if (header != -128 && i < src.Length)
             {
-                int count = 1 - header;
-                if (i < src.Length)
-                {
-                    byte repeated = src[i++];
-                    for (int k = 0; k < count; k++)
-                    {
-                        output.Add(repeated);
-                    }
-                }
+                AppendRepeatedRun(src[i++], 1 - header, output);
             }
         }
 
         return [.. output];
+    }
+
+    private static void AppendLiteralRun(ReadOnlySpan<byte> src, ref int index, int count, List<byte> output)
+    {
+        for (int k = 0; k < count && index < src.Length; k++)
+        {
+            output.Add(src[index++]);
+        }
+    }
+
+    private static void AppendRepeatedRun(byte value, int count, List<byte> output)
+    {
+        for (int k = 0; k < count; k++)
+        {
+            output.Add(value);
+        }
     }
 
     private static uint ReadScalarTagValue(ReadOnlySpan<byte> data, ushort type, int valPos, bool littleEndian)

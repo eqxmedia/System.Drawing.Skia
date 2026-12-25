@@ -11,7 +11,11 @@ namespace System.Drawing.Internals;
 internal static class SkiaFontFallbackRegistry
 {
     private static readonly string[] s_defaultFallbackFamilyNames = ["Inter", "Tahoma", "Arial", "DejaVu Sans"];
+#if NET9_0_OR_GREATER
+    private static readonly Lock s_syncRoot = new();
+#else
     private static readonly object s_syncRoot = new();
+#endif
     private static readonly ConcurrentDictionary<(string FamilyName, FontStyle Style), SKTypeface> s_typefaceCache =
         new(new FontCacheKeyComparer());
     private static readonly ConcurrentDictionary<SKTypeface, byte> s_sharedTypefaces =

@@ -245,7 +245,7 @@ public sealed class GraphicsPath : MarshalByRefObject, ICloneable, IDisposable
                 revTypes.Add(segType);
             }
 
-            if (closed && revTypes.Count > 0)
+            if (closed)
             {
                 revTypes[^1] |= PathGeometryHelper.FlagCloseSubpath;
             }
@@ -344,6 +344,12 @@ public sealed class GraphicsPath : MarshalByRefObject, ICloneable, IDisposable
         InvalidateCache();
     }
 
+    /// <summary>Appends a line segment to this <see cref="GraphicsPath"/>.</summary>
+    public void AddLine(Point pt1, Point pt2) => AddLine((float)pt1.X, pt1.Y, pt2.X, pt2.Y);
+
+    /// <summary>Appends a line segment to this <see cref="GraphicsPath"/>.</summary>
+    public void AddLine(int x1, int y1, int x2, int y2) => AddLine((float)x1, y1, x2, y2);
+
     /// <summary>Appends a series of connected line segments to the end of this <see cref="GraphicsPath"/>.</summary>
     public void AddLines(PointF[] points)
     {
@@ -371,12 +377,6 @@ public sealed class GraphicsPath : MarshalByRefObject, ICloneable, IDisposable
 
         InvalidateCache();
     }
-
-    /// <summary>Appends a line segment to this <see cref="GraphicsPath"/>.</summary>
-    public void AddLine(Point pt1, Point pt2) => AddLine((float)pt1.X, pt1.Y, pt2.X, pt2.Y);
-
-    /// <summary>Appends a line segment to this <see cref="GraphicsPath"/>.</summary>
-    public void AddLine(int x1, int y1, int x2, int y2) => AddLine((float)x1, y1, x2, y2);
 
     /// <summary>Appends a series of connected line segments to the end of this <see cref="GraphicsPath"/>.</summary>
     public void AddLines(Point[] points)
@@ -429,6 +429,14 @@ public sealed class GraphicsPath : MarshalByRefObject, ICloneable, IDisposable
         InvalidateCache();
     }
 
+    /// <summary>Adds a cubic Bézier curve to the current figure.</summary>
+    public void AddBezier(Point pt1, Point pt2, Point pt3, Point pt4)
+        => AddBezier((float)pt1.X, pt1.Y, pt2.X, pt2.Y, pt3.X, pt3.Y, pt4.X, pt4.Y);
+
+    /// <summary>Adds a cubic Bézier curve to the current figure.</summary>
+    public void AddBezier(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4)
+        => AddBezier((float)x1, y1, x2, y2, x3, y3, x4, y4);
+
     /// <summary>Adds a sequence of connected cubic Bézier curves to the current figure.</summary>
     public void AddBeziers(PointF[] points)
     {
@@ -457,14 +465,6 @@ public sealed class GraphicsPath : MarshalByRefObject, ICloneable, IDisposable
         InvalidateCache();
     }
 
-    /// <summary>Adds a cubic Bézier curve to the current figure.</summary>
-    public void AddBezier(Point pt1, Point pt2, Point pt3, Point pt4)
-        => AddBezier((float)pt1.X, pt1.Y, pt2.X, pt2.Y, pt3.X, pt3.Y, pt4.X, pt4.Y);
-
-    /// <summary>Adds a cubic Bézier curve to the current figure.</summary>
-    public void AddBezier(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4)
-        => AddBezier((float)x1, y1, x2, y2, x3, y3, x4, y4);
-
     /// <summary>Adds a sequence of connected cubic Bézier curves to the current figure.</summary>
     public void AddBeziers(Point[] points)
     {
@@ -490,7 +490,11 @@ public sealed class GraphicsPath : MarshalByRefObject, ICloneable, IDisposable
     {
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(points);
-        PathGeometryHelper.AppendCardinalSpline(points, offset, numberOfSegments, tension, false, !_startNewFigure, _points, _types);
+        PathGeometryHelper.AppendCardinalSpline(
+            points,
+            new PathGeometryHelper.CardinalSplineOptions(offset, numberOfSegments, tension, Closed: false, ConnectToCurrent: !_startNewFigure),
+            _points,
+            _types);
         _startNewFigure = false;
         InvalidateCache();
     }
@@ -507,7 +511,11 @@ public sealed class GraphicsPath : MarshalByRefObject, ICloneable, IDisposable
             throw new ArgumentException("At least 2 points are required.", nameof(points));
         }
 
-        PathGeometryHelper.AppendCardinalSpline(points, 0, points.Length - 1, tension, false, !_startNewFigure, _points, _types);
+        PathGeometryHelper.AppendCardinalSpline(
+            points,
+            new PathGeometryHelper.CardinalSplineOptions(0, points.Length - 1, tension, Closed: false, ConnectToCurrent: !_startNewFigure),
+            _points,
+            _types);
         _startNewFigure = false;
         InvalidateCache();
     }
@@ -557,7 +565,11 @@ public sealed class GraphicsPath : MarshalByRefObject, ICloneable, IDisposable
             throw new ArgumentException("At least 3 points are required.", nameof(points));
         }
 
-        PathGeometryHelper.AppendCardinalSpline(points, 0, points.Length, tension, true, false, _points, _types);
+        PathGeometryHelper.AppendCardinalSpline(
+            points,
+            new PathGeometryHelper.CardinalSplineOptions(0, points.Length, tension, Closed: true, ConnectToCurrent: false),
+            _points,
+            _types);
         _startNewFigure = true;
         InvalidateCache();
     }
@@ -601,6 +613,9 @@ public sealed class GraphicsPath : MarshalByRefObject, ICloneable, IDisposable
         InvalidateCache();
     }
 
+    /// <summary>Adds a rectangle to this path.</summary>
+    public void AddRectangle(Rectangle rect) => AddRectangle((RectangleF)rect);
+
     /// <summary>Adds a series of rectangles to this path.</summary>
     public void AddRectangles(RectangleF[] rects)
     {
@@ -616,9 +631,6 @@ public sealed class GraphicsPath : MarshalByRefObject, ICloneable, IDisposable
             AddRectangle(rect);
         }
     }
-
-    /// <summary>Adds a rectangle to this path.</summary>
-    public void AddRectangle(Rectangle rect) => AddRectangle((RectangleF)rect);
 
     /// <summary>Adds a series of rectangles to this path.</summary>
     public void AddRectangles(Rectangle[] rects)

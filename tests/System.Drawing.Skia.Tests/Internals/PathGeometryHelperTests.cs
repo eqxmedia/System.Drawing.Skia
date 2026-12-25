@@ -102,15 +102,27 @@ public sealed class PathGeometryHelperTests
 
         var outPts = new List<PointF>();
         var outTypes = new List<byte>();
-        PathGeometryHelper.AppendCardinalSpline([new PointF(0f, 0f)], 0, 0, 0.5f, false, false, outPts, outTypes);
+        PathGeometryHelper.AppendCardinalSpline(
+            [new PointF(0f, 0f)],
+            new PathGeometryHelper.CardinalSplineOptions(0, 0, 0.5f, Closed: false, ConnectToCurrent: false),
+            outPts,
+            outTypes);
         Assert.Empty(outPts);
 
         PointF[] ptsF = [new PointF(0f, 0f), new PointF(10f, 10f), new PointF(20f, 0f), new PointF(30f, 10f)];
-        PathGeometryHelper.AppendCardinalSpline(ptsF, 0, 3, 0.5f, closed: false, connectToCurrent: false, outPts, outTypes);
+        PathGeometryHelper.AppendCardinalSpline(
+            ptsF,
+            new PathGeometryHelper.CardinalSplineOptions(0, 3, 0.5f, Closed: false, ConnectToCurrent: false),
+            outPts,
+            outTypes);
         int openCount = outPts.Count;
         Assert.Equal(10, openCount);
 
-        PathGeometryHelper.AppendCardinalSpline(ptsF, 0, 4, 0.5f, closed: true, connectToCurrent: true, outPts, outTypes);
+        PathGeometryHelper.AppendCardinalSpline(
+            ptsF,
+            new PathGeometryHelper.CardinalSplineOptions(0, 4, 0.5f, Closed: true, ConnectToCurrent: true),
+            outPts,
+            outTypes);
         Assert.Equal(PathGeometryHelper.TypeLine, outTypes[openCount]);
         Assert.NotEqual(0, outTypes[^1] & PathGeometryHelper.FlagCloseSubpath);
 

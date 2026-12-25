@@ -104,6 +104,54 @@ public sealed class ImageResolutionMetadataTests
         Assert.False(ImageResolutionMetadata.TryReadResolution(new byte[32], out _, out _));
     }
 
+    [Fact]
+    public void Jpeg_ExifApp1AndSkippedMarkers_ReadsTiffResolution()
+    {
+        byte[] tiffPayload = BuildMinimalTiffWithResolution(littleEndian: true, xNum: 300, xDen: 1, yNum: 600, yDen: 2, unit: 2);
+        byte[] exifHeader = [(byte)'E', (byte)'x', (byte)'i', (byte)'f', 0x00, 0x00];
+        ushort segLen = (ushort)(2 + exifHeader.Length + tiffPayload.Length);
+
+        using var ms = new MemoryStream();
+        ms.Write([0xFF, 0xD8]); // SOI
+        ms.Write([0xFF, 0xD0]); // RST0 standalone marker
+        ms.Write([0xFF, 0xE2, 0x00, 0x04, 0xAA, 0xBB]); // Unknown APP2 segment
+        ms.Write([0xFF, 0xE1, (byte)(segLen >> 8), (byte)(segLen & 0xFF)]); // APP1 EXIF
+        ms.Write(exifHeader);
+        ms.Write(tiffPayload);
+        ms.Write([0xFF, 0xD9]); // EOI
+
+        Assert.True(ImageResolutionMetadata.TryReadResolution(ms.ToArray(), out float dx, out float dy));
+        Assert.Equal(300f, dx);
+        Assert.Equal(300f, dy);
+    }
+
+    [Fact]
+    public void Png_NonMeterPhysUnitAndTruncatedChunk_ReturnFalse()
+    {
+        // PNG with pHYs unit = 0 (aspect ratio only, not meters) should return false.
+        byte[] nonMeterPng =
+        [
+            0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A,
+            0x00, 0x00, 0x00, 0x09,
+            (byte)'p', (byte)'H', (byte)'Y', (byte)'s',
+            0x00, 0x00, 0x0B, 0x13,
+            0x00, 0x00, 0x0B, 0x13,
+            0x00, // unit = 0 (unknown)
+            0x00, 0x00, 0x00, 0x00,
+        ];
+        Assert.False(ImageResolutionMetadata.TryReadResolution(nonMeterPng, out _, out _));
+
+        // PNG with truncated chunk length should return false safely.
+        byte[] truncatedPng =
+        [
+            0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A,
+            0x00, 0x10, 0x00, 0x00,
+            (byte)'I', (byte)'H', (byte)'D', (byte)'R',
+            0x00, 0x00, 0x00, 0x00,
+        ];
+        Assert.False(ImageResolutionMetadata.TryReadResolution(truncatedPng, out _, out _));
+    }
+
     private static byte[] EncodeSample(SKEncodedImageFormat format)
     {
         using var bmp = new SKBitmap(new SKImageInfo(4, 4, SKColorType.Bgra8888, SKAlphaType.Premul));

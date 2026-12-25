@@ -105,31 +105,12 @@ internal static class ImageResolutionMetadata
             }
 
             ReadOnlySpan<byte> type = data.Slice(pos + 4, 4);
-            if (type[0] == (byte)'p' && type[1] == (byte)'H' && type[2] == (byte)'Y' && type[3] == (byte)'s')
+            if (IsChunkType(type, (byte)'p', (byte)'H', (byte)'Y', (byte)'s'))
             {
-                if (len == 9)
-                {
-                    ReadOnlySpan<byte> payload = data.Slice(pos + 8, 9);
-                    uint ppuX = BinaryPrimitives.ReadUInt32BigEndian(payload[..4]);
-                    uint ppuY = BinaryPrimitives.ReadUInt32BigEndian(payload.Slice(4, 4));
-                    byte unit = payload[8];
-                    if (unit == 1 && ppuX > 0 && ppuY > 0)
-                    {
-                        float rx = ppuX * MetersPerInch;
-                        float ry = ppuY * MetersPerInch;
-                        if (IsValidDpi(rx) && IsValidDpi(ry))
-                        {
-                            dpiX = rx;
-                            dpiY = ry;
-                            return true;
-                        }
-                    }
-                }
-
-                return false;
+                return len == 9 && TryParsePngPhysPayload(data.Slice(pos + 8, 9), out dpiX, out dpiY);
             }
 
-            if (type[0] == (byte)'I' && type[1] == (byte)'D' && type[2] == (byte)'A' && type[3] == (byte)'T')
+            if (IsChunkType(type, (byte)'I', (byte)'D', (byte)'A', (byte)'T'))
             {
                 break;
             }
@@ -140,31 +121,41 @@ internal static class ImageResolutionMetadata
         return false;
     }
 
+    private static bool IsChunkType(ReadOnlySpan<byte> type, byte b0, byte b1, byte b2, byte b3)
+        => type[0] == b0 && type[1] == b1 && type[2] == b2 && type[3] == b3;
+
+    private static bool TryParsePngPhysPayload(ReadOnlySpan<byte> payload, out float dpiX, out float dpiY)
+    {
+        dpiX = 0f;
+        dpiY = 0f;
+        uint ppuX = BinaryPrimitives.ReadUInt32BigEndian(payload[..4]);
+        uint ppuY = BinaryPrimitives.ReadUInt32BigEndian(payload.Slice(4, 4));
+        byte unit = payload[8];
+        if (unit != 1 || ppuX == 0 || ppuY == 0)
+        {
+            return false;
+        }
+
+        float rx = ppuX * MetersPerInch;
+        float ry = ppuY * MetersPerInch;
+        if (!IsValidDpi(rx) || !IsValidDpi(ry))
+        {
+            return false;
+        }
+
+        dpiX = rx;
+        dpiY = ry;
+        return true;
+    }
+
     private static bool TryReadJpegResolution(ReadOnlySpan<byte> data, out float dpiX, out float dpiY)
     {
         dpiX = 0f;
         dpiY = 0f;
         int pos = 2;
 
-        while (pos + 4 <= data.Length)
+        while (TryReadNextJpegMarker(data, ref pos, out byte marker))
         {
-            if (data[pos] != 0xFF)
-            {
-                pos++;
-                continue;
-            }
-
-            while (pos < data.Length && data[pos] == 0xFF)
-            {
-                pos++;
-            }
-
-            if (pos >= data.Length)
-            {
-                break;
-            }
-
-            byte marker = data[pos++];
             if (marker is 0xD9 or 0xDA)
             {
                 break;
@@ -187,54 +178,118 @@ internal static class ImageResolutionMetadata
             }
 
             ReadOnlySpan<byte> payload = data.Slice(pos + 2, segLen - 2);
-            if (marker == 0xE0
-                && payload.Length >= 12
-                && payload[0] == (byte)'J'
-                && payload[1] == (byte)'F'
-                && payload[2] == (byte)'I'
-                && payload[3] == (byte)'F'
-                && payload[4] == 0)
+            if (TryParseJpegSegment(marker, payload, out dpiX, out dpiY))
             {
-                byte units = payload[7];
-                ushort xDensity = BinaryPrimitives.ReadUInt16BigEndian(payload.Slice(8, 2));
-                ushort yDensity = BinaryPrimitives.ReadUInt16BigEndian(payload.Slice(10, 2));
-                if (xDensity > 0 && yDensity > 0)
-                {
-                    if (units == 1)
-                    {
-                        dpiX = xDensity;
-                        dpiY = yDensity;
-                        return true;
-                    }
-
-                    if (units == 2)
-                    {
-                        dpiX = xDensity * CentimetersPerInch;
-                        dpiY = yDensity * CentimetersPerInch;
-                        return true;
-                    }
-                }
-            }
-            else if (marker == 0xE1
-                && payload.Length >= 14
-                && payload[0] == (byte)'E'
-                && payload[1] == (byte)'x'
-                && payload[2] == (byte)'i'
-                && payload[3] == (byte)'f'
-                && payload[4] == 0
-                && payload[5] == 0)
-            {
-                ReadOnlySpan<byte> tiffSlice = payload[6..];
-                if (IsTiff(tiffSlice) && TryReadTiffResolution(tiffSlice, out dpiX, out dpiY))
-                {
-                    return true;
-                }
+                return true;
             }
 
             pos += segLen;
         }
 
         return false;
+    }
+
+    private static bool TryReadNextJpegMarker(ReadOnlySpan<byte> data, ref int pos, out byte marker)
+    {
+        marker = 0;
+        while (pos + 4 <= data.Length)
+        {
+            if (data[pos] != 0xFF)
+            {
+                pos++;
+                continue;
+            }
+
+            while (pos < data.Length && data[pos] == 0xFF)
+            {
+                pos++;
+            }
+
+            if (pos >= data.Length)
+            {
+                return false;
+            }
+
+            marker = data[pos++];
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryParseJpegSegment(byte marker, ReadOnlySpan<byte> payload, out float dpiX, out float dpiY)
+    {
+        if (marker == 0xE0)
+        {
+            return TryParseJfifPayload(payload, out dpiX, out dpiY);
+        }
+
+        if (marker == 0xE1)
+        {
+            return TryParseExifPayload(payload, out dpiX, out dpiY);
+        }
+
+        dpiX = 0f;
+        dpiY = 0f;
+        return false;
+    }
+
+    private static bool TryParseJfifPayload(ReadOnlySpan<byte> payload, out float dpiX, out float dpiY)
+    {
+        dpiX = 0f;
+        dpiY = 0f;
+        if (payload.Length < 12
+            || payload[0] != (byte)'J'
+            || payload[1] != (byte)'F'
+            || payload[2] != (byte)'I'
+            || payload[3] != (byte)'F'
+            || payload[4] != 0)
+        {
+            return false;
+        }
+
+        byte units = payload[7];
+        ushort xDensity = BinaryPrimitives.ReadUInt16BigEndian(payload.Slice(8, 2));
+        ushort yDensity = BinaryPrimitives.ReadUInt16BigEndian(payload.Slice(10, 2));
+        if (xDensity == 0 || yDensity == 0)
+        {
+            return false;
+        }
+
+        if (units == 1)
+        {
+            dpiX = xDensity;
+            dpiY = yDensity;
+            return true;
+        }
+
+        if (units == 2)
+        {
+            dpiX = xDensity * CentimetersPerInch;
+            dpiY = yDensity * CentimetersPerInch;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryParseExifPayload(ReadOnlySpan<byte> payload, out float dpiX, out float dpiY)
+    {
+        dpiX = 0f;
+        dpiY = 0f;
+        if (payload.Length < 14
+            || payload[0] != (byte)'E'
+            || payload[1] != (byte)'x'
+            || payload[2] != (byte)'i'
+            || payload[3] != (byte)'f'
+            || payload[4] != 0
+            || payload[5] != 0)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<byte> tiffSlice = payload[6..];
+        return IsTiff(tiffSlice) && TryReadTiffResolution(tiffSlice, out dpiX, out dpiY);
     }
 
     private static bool TryReadBmpResolution(ReadOnlySpan<byte> data, out float dpiX, out float dpiY)

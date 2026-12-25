@@ -2,6 +2,7 @@
   <Project Path="src/System.Drawing.Skia/System.Drawing.Skia.csproj" />
   <Folder Name="/tests/">
     <Project Path="tests/System.Drawing.Skia.Tests/System.Drawing.Skia.Tests.csproj" />
+    <Project Path="tests/System.Drawing.Skia.ParityGate/System.Drawing.Skia.ParityGate.csproj" />
   </Folder>
   <Folder Name="/samples/" />
   <Folder Name="/samples/DrawingShowcase/">

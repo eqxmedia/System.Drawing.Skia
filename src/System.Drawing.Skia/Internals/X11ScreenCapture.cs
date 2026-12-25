@@ -4,8 +4,10 @@ using SkiaSharp;
 
 namespace System.Drawing.Internals;
 
-internal static unsafe class X11ScreenCapture
+internal static class X11ScreenCapture
 {
+    private const string X11Lib = "libX11";
+
     // Frozen X11R6 XImage C ABI header prefix (valid on both 32-bit ILP32 and 64-bit LP64 Linux/FreeBSD).
     [StructLayout(LayoutKind.Sequential)]
     private struct XImageHeader
@@ -46,12 +48,12 @@ internal static unsafe class X11ScreenCapture
             throw new PlatformNotSupportedException("Neither libX11 nor libxcb is available for Graphics.CopyFromScreen.");
         }
 
-        if (!NativeLibrary.TryGetExport(x11, "XOpenDisplay", out nint openDisplayPtr)
-            || !NativeLibrary.TryGetExport(x11, "XDefaultRootWindow", out nint rootWindowPtr)
-            || !NativeLibrary.TryGetExport(x11, "XGetImage", out nint getImagePtr)
-            || !NativeLibrary.TryGetExport(x11, "XGetPixel", out nint getPixelPtr)
-            || !NativeLibrary.TryGetExport(x11, "XDestroyImage", out nint destroyImagePtr)
-            || !NativeLibrary.TryGetExport(x11, "XCloseDisplay", out nint closeDisplayPtr))
+        if (!NativeLibrary.TryGetExport(x11, "XOpenDisplay", out _)
+            || !NativeLibrary.TryGetExport(x11, "XDefaultRootWindow", out _)
+            || !NativeLibrary.TryGetExport(x11, "XGetImage", out _)
+            || !NativeLibrary.TryGetExport(x11, "XGetPixel", out _)
+            || !NativeLibrary.TryGetExport(x11, "XDestroyImage", out _)
+            || !NativeLibrary.TryGetExport(x11, "XCloseDisplay", out _))
         {
             if (XcbScreenCapture.TryCapture(sourceX, sourceY, width, height, out SKBitmap? xcbFallback) && xcbFallback is not null)
             {
@@ -61,14 +63,9 @@ internal static unsafe class X11ScreenCapture
             throw new PlatformNotSupportedException("Required X11 exports are unavailable for Graphics.CopyFromScreen.");
         }
 
-        var xOpenDisplay = (delegate* unmanaged[Cdecl]<nint, nint>)openDisplayPtr;
-        var xDefaultRootWindow = (delegate* unmanaged[Cdecl]<nint, nint>)rootWindowPtr;
-        var xGetImage = (delegate* unmanaged[Cdecl]<nint, nint, int, int, uint, uint, nuint, int, nint>)getImagePtr;
-        var xGetPixel = (delegate* unmanaged[Cdecl]<nint, int, int, nuint>)getPixelPtr;
-        var xDestroyImage = (delegate* unmanaged[Cdecl]<nint, int>)destroyImagePtr;
-        var xCloseDisplay = (delegate* unmanaged[Cdecl]<nint, int>)closeDisplayPtr;
+        UnixDllImportResolver.Register(X11Lib, x11);
 
-        nint display = xOpenDisplay(0);
+        nint display = XOpenDisplay(0);
         if (display == 0)
         {
             throw new PlatformNotSupportedException("Cannot open X11 display for Graphics.CopyFromScreen (Wayland or headless session).");
@@ -80,26 +77,26 @@ internal static unsafe class X11ScreenCapture
         nint xImage = 0;
         try
         {
-            nint root = xDefaultRootWindow(display);
-            xImage = xGetImage(display, root, sourceX, sourceY, (uint)width, (uint)height, allPlanes, ZPixmap);
+            nint root = XDefaultRootWindow(display);
+            xImage = XGetImage(display, root, sourceX, sourceY, (uint)width, (uint)height, allPlanes, ZPixmap);
             if (xImage == 0)
             {
                 throw new InvalidOperationException("XGetImage failed during screen capture.");
             }
 
-            var hdr = (XImageHeader*)xImage;
-            nuint rMask = hdr->RedMask;
-            nuint gMask = hdr->GreenMask;
-            nuint bMask = hdr->BlueMask;
+            XImageHeader hdr = Marshal.PtrToStructure<XImageHeader>(xImage);
+            nuint rMask = hdr.RedMask;
+            nuint gMask = hdr.GreenMask;
+            nuint bMask = hdr.BlueMask;
 
             var bitmap = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Opaque);
-            uint* dst = (uint*)bitmap.GetPixels();
+            Span<uint> dst = MemoryMarshal.Cast<byte, uint>(bitmap.GetPixelSpan());
             for (int y = 0; y < height; y++)
             {
                 int rowOffset = y * width;
                 for (int x = 0; x < width; x++)
                 {
-                    nuint pixel = xGetPixel(xImage, x, y);
+                    nuint pixel = XGetPixel(xImage, x, y);
                     dst[rowOffset + x] = XcbScreenCapture.PackTrueColorPixel(pixel, rMask, gMask, bMask);
                 }
             }
@@ -110,11 +107,29 @@ internal static unsafe class X11ScreenCapture
         {
             if (xImage != 0)
             {
-                _ = xDestroyImage(xImage);
+                _ = XDestroyImage(xImage);
             }
 
-            _ = xCloseDisplay(display);
+            _ = XCloseDisplay(display);
         }
     }
+
+    [DllImport(X11Lib, CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint XOpenDisplay(nint displayName);
+
+    [DllImport(X11Lib, CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint XDefaultRootWindow(nint display);
+
+    [DllImport(X11Lib, CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint XGetImage(nint display, nint drawable, int x, int y, uint width, uint height, nuint planeMask, int format);
+
+    [DllImport(X11Lib, CallingConvention = CallingConvention.Cdecl)]
+    private static extern nuint XGetPixel(nint ximage, int x, int y);
+
+    [DllImport(X11Lib, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int XDestroyImage(nint ximage);
+
+    [DllImport(X11Lib, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int XCloseDisplay(nint display);
 }
 #endif

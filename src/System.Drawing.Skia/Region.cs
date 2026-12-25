@@ -58,108 +58,131 @@ public sealed class Region : MarshalByRefObject, IDisposable
     public Region(RegionData rgnData)
     {
         ArgumentNullException.ThrowIfNull(rgnData);
-        if (rgnData.Data is { Length: >= 5 })
+        if (rgnData.Data is not { Length: >= 5 })
         {
-            using var ms = new MemoryStream(rgnData.Data);
-            using var br = new BinaryReader(ms);
-            int magic = br.ReadInt32();
-            if (magic == PathRegionDataHeaderMagic)
-            {
-                _isInfinite = br.ReadBoolean();
-                if (!_isInfinite && ms.Length - ms.Position >= 8)
+            return;
+        }
+
+        using var ms = new MemoryStream(rgnData.Data);
+        using var br = new BinaryReader(ms);
+        int magic = br.ReadInt32();
+        if (magic == PathRegionDataHeaderMagic)
+        {
+            ReadPathRegionData(br, ms);
+        }
+        else if (magic == LegacyRegionDataHeaderMagic)
+        {
+            ReadLegacyRegionData(br, ms);
+        }
+    }
+
+    private void ReadPathRegionData(BinaryReader br, MemoryStream ms)
+    {
+        _isInfinite = br.ReadBoolean();
+        if (_isInfinite || ms.Length - ms.Position < 8)
+        {
+            return;
+        }
+
+        var fillType = (SKPathFillType)br.ReadInt32();
+        int verbCount = br.ReadInt32();
+        if (verbCount <= 0)
+        {
+            return;
+        }
+
+        var rebuilt = new SKPath { FillType = fillType };
+        for (int i = 0; i < verbCount && ms.Position < ms.Length; i++)
+        {
+            ReadPathVerb(br, rebuilt);
+        }
+
+        if (!rebuilt.IsEmpty)
+        {
+            _path = rebuilt;
+        }
+        else
+        {
+            rebuilt.Dispose();
+        }
+    }
+
+    private static void ReadPathVerb(BinaryReader br, SKPath rebuilt)
+    {
+        var verb = (SKPathVerb)br.ReadByte();
+        switch (verb)
+        {
+            case SKPathVerb.Move:
                 {
-                    var fillType = (SKPathFillType)br.ReadInt32();
-                    int verbCount = br.ReadInt32();
-                    if (verbCount > 0)
-                    {
-                        var rebuilt = new SKPath { FillType = fillType };
-                        for (int i = 0; i < verbCount && ms.Position < ms.Length; i++)
-                        {
-                            var verb = (SKPathVerb)br.ReadByte();
-                            switch (verb)
-                            {
-                                case SKPathVerb.Move:
-                                    {
-                                        rebuilt.MoveTo(br.ReadSingle(), br.ReadSingle());
-                                        break;
-                                    }
-
-                                case SKPathVerb.Line:
-                                    {
-                                        rebuilt.LineTo(br.ReadSingle(), br.ReadSingle());
-                                        break;
-                                    }
-
-                                case SKPathVerb.Quad:
-                                    {
-                                        float x1 = br.ReadSingle();
-                                        float y1 = br.ReadSingle();
-                                        float x2 = br.ReadSingle();
-                                        float y2 = br.ReadSingle();
-                                        rebuilt.QuadTo(x1, y1, x2, y2);
-                                        break;
-                                    }
-
-                                case SKPathVerb.Conic:
-                                    {
-                                        float x1 = br.ReadSingle();
-                                        float y1 = br.ReadSingle();
-                                        float x2 = br.ReadSingle();
-                                        float y2 = br.ReadSingle();
-                                        float w = br.ReadSingle();
-                                        rebuilt.ConicTo(x1, y1, x2, y2, w);
-                                        break;
-                                    }
-
-                                case SKPathVerb.Cubic:
-                                    {
-                                        float x1 = br.ReadSingle();
-                                        float y1 = br.ReadSingle();
-                                        float x2 = br.ReadSingle();
-                                        float y2 = br.ReadSingle();
-                                        float x3 = br.ReadSingle();
-                                        float y3 = br.ReadSingle();
-                                        rebuilt.CubicTo(x1, y1, x2, y2, x3, y3);
-                                        break;
-                                    }
-
-                                case SKPathVerb.Close:
-                                    {
-                                        rebuilt.Close();
-                                        break;
-                                    }
-                            }
-                        }
-
-                        if (!rebuilt.IsEmpty)
-                        {
-                            _path = rebuilt;
-                        }
-                        else
-                        {
-                            rebuilt.Dispose();
-                        }
-                    }
+                    rebuilt.MoveTo(br.ReadSingle(), br.ReadSingle());
+                    break;
                 }
-            }
-            else if (magic == LegacyRegionDataHeaderMagic)
-            {
-                _isInfinite = br.ReadBoolean();
-                int count = br.ReadInt32();
-                if (!_isInfinite && count > 0)
+
+            case SKPathVerb.Line:
                 {
-                    for (int i = 0; i < count && ms.Position + 16 <= ms.Length; i++)
-                    {
-                        int l = br.ReadInt32();
-                        int t = br.ReadInt32();
-                        int r = br.ReadInt32();
-                        int b = br.ReadInt32();
-                        if (r > l && b > t)
-                        {
-                            Union(new RectangleF(l, t, r - l, b - t));
-                        }
-                    }
+                    rebuilt.LineTo(br.ReadSingle(), br.ReadSingle());
+                    break;
                 }
+
+            case SKPathVerb.Quad:
+                {
+                    float x0 = br.ReadSingle();
+                    float y0 = br.ReadSingle();
+                    float x1 = br.ReadSingle();
+                    float y1 = br.ReadSingle();
+                    rebuilt.QuadTo(x0, y0, x1, y1);
+                    break;
+                }
+
+            case SKPathVerb.Conic:
+                {
+                    float x0 = br.ReadSingle();
+                    float y0 = br.ReadSingle();
+                    float x1 = br.ReadSingle();
+                    float y1 = br.ReadSingle();
+                    float w = br.ReadSingle();
+                    rebuilt.ConicTo(x0, y0, x1, y1, w);
+                    break;
+                }
+
+            case SKPathVerb.Cubic:
+                {
+                    float x0 = br.ReadSingle();
+                    float y0 = br.ReadSingle();
+                    float x1 = br.ReadSingle();
+                    float y1 = br.ReadSingle();
+                    float x2 = br.ReadSingle();
+                    float y2 = br.ReadSingle();
+                    rebuilt.CubicTo(x0, y0, x1, y1, x2, y2);
+                    break;
+                }
+
+            case SKPathVerb.Close:
+                {
+                    rebuilt.Close();
+                    break;
+                }
+        }
+    }
+
+    private void ReadLegacyRegionData(BinaryReader br, MemoryStream ms)
+    {
+        _isInfinite = br.ReadBoolean();
+        int count = br.ReadInt32();
+        if (_isInfinite || count <= 0)
+        {
+            return;
+        }
+
+        for (int i = 0; i < count && ms.Position + 16 <= ms.Length; i++)
+        {
+            int l = br.ReadInt32();
+            int t = br.ReadInt32();
+            int r = br.ReadInt32();
+            int b = br.ReadInt32();
+            if (r > l && b > t)
+            {
+                Union(new RectangleF(l, t, r - l, b - t));
             }
         }
     }
@@ -634,59 +657,70 @@ public sealed class Region : MarshalByRefObject, IDisposable
             }
             else
             {
-                bw.Write((int)_path.FillType);
-                bw.Write(_path.VerbCount);
-                using SKPath.RawIterator iter = _path.CreateRawIterator();
-                var pts = new SKPoint[4];
-                SKPathVerb verb;
-                while ((verb = iter.Next(pts)) != SKPathVerb.Done)
-                {
-                    bw.Write((byte)verb);
-                    switch (verb)
-                    {
-                        case SKPathVerb.Move:
-                        case SKPathVerb.Line:
-                            {
-                                bw.Write(pts[verb == SKPathVerb.Move ? 0 : 1].X);
-                                bw.Write(pts[verb == SKPathVerb.Move ? 0 : 1].Y);
-                                break;
-                            }
-
-                        case SKPathVerb.Quad:
-                            {
-                                bw.Write(pts[1].X);
-                                bw.Write(pts[1].Y);
-                                bw.Write(pts[2].X);
-                                bw.Write(pts[2].Y);
-                                break;
-                            }
-
-                        case SKPathVerb.Conic:
-                            {
-                                bw.Write(pts[1].X);
-                                bw.Write(pts[1].Y);
-                                bw.Write(pts[2].X);
-                                bw.Write(pts[2].Y);
-                                bw.Write(iter.ConicWeight());
-                                break;
-                            }
-
-                        case SKPathVerb.Cubic:
-                            {
-                                bw.Write(pts[1].X);
-                                bw.Write(pts[1].Y);
-                                bw.Write(pts[2].X);
-                                bw.Write(pts[2].Y);
-                                bw.Write(pts[3].X);
-                                bw.Write(pts[3].Y);
-                                break;
-                            }
-                    }
-                }
+                WritePathRegionData(bw, _path);
             }
         }
 
         return new RegionData(ms.ToArray());
+    }
+
+    private static void WritePathRegionData(BinaryWriter bw, SKPath path)
+    {
+        bw.Write((int)path.FillType);
+        bw.Write(path.VerbCount);
+        using SKPath.RawIterator iter = path.CreateRawIterator();
+        var pts = new SKPoint[4];
+        SKPathVerb verb;
+        while ((verb = iter.Next(pts)) != SKPathVerb.Done)
+        {
+            WritePathVerb(bw, verb, pts, iter);
+        }
+    }
+
+    private static void WritePathVerb(BinaryWriter bw, SKPathVerb verb, SKPoint[] pts, SKPath.RawIterator iter)
+    {
+        bw.Write((byte)verb);
+        switch (verb)
+        {
+            case SKPathVerb.Move:
+            case SKPathVerb.Line:
+                {
+                    SKPoint pt = pts[verb == SKPathVerb.Move ? 0 : 1];
+                    bw.Write(pt.X);
+                    bw.Write(pt.Y);
+                    break;
+                }
+
+            case SKPathVerb.Quad:
+                {
+                    bw.Write(pts[1].X);
+                    bw.Write(pts[1].Y);
+                    bw.Write(pts[2].X);
+                    bw.Write(pts[2].Y);
+                    break;
+                }
+
+            case SKPathVerb.Conic:
+                {
+                    bw.Write(pts[1].X);
+                    bw.Write(pts[1].Y);
+                    bw.Write(pts[2].X);
+                    bw.Write(pts[2].Y);
+                    bw.Write(iter.ConicWeight());
+                    break;
+                }
+
+            case SKPathVerb.Cubic:
+                {
+                    bw.Write(pts[1].X);
+                    bw.Write(pts[1].Y);
+                    bw.Write(pts[2].X);
+                    bw.Write(pts[2].Y);
+                    bw.Write(pts[3].X);
+                    bw.Write(pts[3].Y);
+                    break;
+                }
+        }
     }
 
     public bool IsVisible(float x, float y) => IsVisible(x, y, null);
@@ -856,14 +890,50 @@ public sealed class Region : MarshalByRefObject, IDisposable
     internal static bool TryExtractAxisAlignedRect(SKPath path, out SKRect rect)
     {
         rect = default;
-        int pointCount = path.PointCount;
-        if (pointCount is < 4 or > 5 || path.VerbCount is < 4 or > 6)
+        if (path.PointCount is < 4 or > 5 || path.VerbCount is < 4 or > 6)
         {
             return false;
         }
 
-        using SKPath.RawIterator iter = path.CreateRawIterator();
         Span<SKPoint> vertices = stackalloc SKPoint[5];
+        if (!TryCollectQuadVertices(path, vertices))
+        {
+            return false;
+        }
+
+        ReadOnlySpan<SKPoint> quad = vertices[..4];
+        float minX = quad[0].X;
+        float maxX = quad[0].X;
+        float minY = quad[0].Y;
+        float maxY = quad[0].Y;
+        for (int i = 1; i < 4; i++)
+        {
+            minX = MathF.Min(minX, quad[i].X);
+            maxX = MathF.Max(maxX, quad[i].X);
+            minY = MathF.Min(minY, quad[i].Y);
+            maxY = MathF.Max(maxY, quad[i].Y);
+        }
+
+        float width = maxX - minX;
+        float height = maxY - minY;
+        if (width <= 0f || height <= 0f || !AreEdgesAxisAligned(quad))
+        {
+            return false;
+        }
+
+        float area = ComputeQuadArea(quad);
+        if (MathF.Abs(area - (width * height)) > MathF.Max(1e-2f, width * height * 1e-4f))
+        {
+            return false;
+        }
+
+        rect = new SKRect(minX, minY, maxX, maxY);
+        return true;
+    }
+
+    private static bool TryCollectQuadVertices(SKPath path, Span<SKPoint> vertices)
+    {
+        using SKPath.RawIterator iter = path.CreateRawIterator();
         var verbPts = new SKPoint[4];
         int vCount = 0;
         int moveCount = 0;
@@ -917,34 +987,15 @@ public sealed class Region : MarshalByRefObject, IDisposable
             vCount = 4;
         }
 
-        if (vCount != 4)
-        {
-            return false;
-        }
+        return vCount == 4;
+    }
 
-        float minX = vertices[0].X;
-        float maxX = vertices[0].X;
-        float minY = vertices[0].Y;
-        float maxY = vertices[0].Y;
-        for (int i = 1; i < 4; i++)
-        {
-            minX = MathF.Min(minX, vertices[i].X);
-            maxX = MathF.Max(maxX, vertices[i].X);
-            minY = MathF.Min(minY, vertices[i].Y);
-            maxY = MathF.Max(maxY, vertices[i].Y);
-        }
-
-        float width = maxX - minX;
-        float height = maxY - minY;
-        if (width <= 0f || height <= 0f)
-        {
-            return false;
-        }
-
+    private static bool AreEdgesAxisAligned(ReadOnlySpan<SKPoint> quad)
+    {
         for (int i = 0; i < 4; i++)
         {
-            SKPoint a = vertices[i];
-            SKPoint b = vertices[(i + 1) & 3];
+            SKPoint a = quad[i];
+            SKPoint b = quad[(i + 1) & 3];
             bool horizontal = MathF.Abs(a.Y - b.Y) <= 1e-3f;
             bool vertical = MathF.Abs(a.X - b.X) <= 1e-3f;
             if (!horizontal && !vertical)
@@ -953,22 +1004,20 @@ public sealed class Region : MarshalByRefObject, IDisposable
             }
         }
 
+        return true;
+    }
+
+    private static float ComputeQuadArea(ReadOnlySpan<SKPoint> quad)
+    {
         float twiceArea = 0f;
         for (int i = 0; i < 4; i++)
         {
-            SKPoint a = vertices[i];
-            SKPoint b = vertices[(i + 1) & 3];
+            SKPoint a = quad[i];
+            SKPoint b = quad[(i + 1) & 3];
             twiceArea += (a.X * b.Y) - (b.X * a.Y);
         }
 
-        float area = MathF.Abs(twiceArea) * 0.5f;
-        if (MathF.Abs(area - (width * height)) > MathF.Max(1e-2f, width * height * 1e-4f))
-        {
-            return false;
-        }
-
-        rect = new SKRect(minX, minY, maxX, maxY);
-        return true;
+        return MathF.Abs(twiceArea) * 0.5f;
     }
 
     private static SKPath CreateRectPath(RectangleF rect)

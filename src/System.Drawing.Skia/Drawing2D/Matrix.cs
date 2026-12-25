@@ -278,12 +278,6 @@ public sealed class Matrix : MarshalByRefObject, IDisposable
         }
     }
 
-    /// <summary>Multiplies each vector in an array by the matrix. The translation elements of this matrix are ignored.</summary>
-    public void VectorTransformPoints(Point[] pts) => TransformVectors(pts);
-
-    /// <summary>Multiplies each vector in a span by the matrix. The translation elements of this matrix are ignored.</summary>
-    public void VectorTransformPoints(ReadOnlySpan<Point> pts) => TransformVectors(pts);
-
     /// <summary>Applies only the scale and rotate components of this <see cref="Matrix"/> to the specified array of points.</summary>
     public void TransformVectors(Point[] pts)
     {
@@ -304,6 +298,12 @@ public sealed class Matrix : MarshalByRefObject, IDisposable
             mutable[i] = new Point((int)MathF.Round(x), (int)MathF.Round(y));
         }
     }
+
+    /// <summary>Multiplies each vector in an array by the matrix. The translation elements of this matrix are ignored.</summary>
+    public void VectorTransformPoints(Point[] pts) => TransformVectors(pts);
+
+    /// <summary>Multiplies each vector in a span by the matrix. The translation elements of this matrix are ignored.</summary>
+    public void VectorTransformPoints(ReadOnlySpan<Point> pts) => TransformVectors(pts);
 
     internal SKMatrix ToSKMatrix()
     {

@@ -53,7 +53,7 @@ public class StandardPrintController : PrintController
         {
             _session?.Dispose();
             _session = null;
-            base.OnEndPrint(document, e!);
+            base.OnEndPrint(document, e);
         }
     }
 }

@@ -2,12 +2,15 @@
 using System.Buffers.Binary;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
+using System.Text;
 using SkiaSharp;
 
 namespace System.Drawing.Internals;
 
-internal static unsafe class WindowsGdiHandleInterop
+internal static class WindowsGdiHandleInterop
 {
+    private const int LogFontWByteSize = 92;
+
     public static nint CreateHbitmap(SKBitmap source)
     {
         int width = source.Width;
@@ -15,7 +18,7 @@ internal static unsafe class WindowsGdiHandleInterop
 
         var bmi = new BitmapInfoHeader
         {
-            Size = (uint)sizeof(BitmapInfoHeader),
+            Size = (uint)Marshal.SizeOf<BitmapInfoHeader>(),
             Width = width,
             Height = -height,
             Planes = 1,
@@ -33,7 +36,9 @@ internal static unsafe class WindowsGdiHandleInterop
             }
 
             int byteCount = width * height * 4;
-            Buffer.MemoryCopy((void*)source.GetPixels(), (void*)bits, byteCount, byteCount);
+            byte[] pixels = new byte[byteCount];
+            source.GetPixelSpan().Slice(0, byteCount).CopyTo(pixels);
+            Marshal.Copy(pixels, 0, bits, byteCount);
             return hbitmap;
         }
         finally
@@ -47,7 +52,7 @@ internal static unsafe class WindowsGdiHandleInterop
 
     public static SKBitmap ReadHbitmap(nint hbitmap, nint hpalette)
     {
-        if (GetObjectBitmap(hbitmap, sizeof(GdiBitmap), out GdiBitmap bmpInfo) == 0
+        if (GetObjectBitmap(hbitmap, Marshal.SizeOf<GdiBitmap>(), out GdiBitmap bmpInfo) == 0
             || bmpInfo.Width <= 0
             || bmpInfo.Height <= 0)
         {
@@ -60,7 +65,7 @@ internal static unsafe class WindowsGdiHandleInterop
 
         var bmi = new BitmapInfoHeader
         {
-            Size = (uint)sizeof(BitmapInfoHeader),
+            Size = (uint)Marshal.SizeOf<BitmapInfoHeader>(),
             Width = width,
             Height = -height,
             Planes = 1,
@@ -226,12 +231,22 @@ internal static unsafe class WindowsGdiHandleInterop
 
     public static Font ReadHfont(nint hfont)
     {
-        if (GetObjectLogFont(hfont, sizeof(LogFontW), out LogFontW lf) == 0)
+        byte[] lfBytes = new byte[LogFontWByteSize];
+        if (GetObjectLogFont(hfont, lfBytes.Length, lfBytes) == 0)
         {
             throw new ArgumentException("Invalid Win32 HFONT handle.", nameof(hfont));
         }
 
-        string faceName = new string(lf.FaceName).TrimEnd('\0');
+        int lfHeight = BinaryPrimitives.ReadInt32LittleEndian(lfBytes.AsSpan(0, 4));
+        int lfWeight = BinaryPrimitives.ReadInt32LittleEndian(lfBytes.AsSpan(16, 4));
+        byte lfItalic = lfBytes[20];
+        byte lfUnderline = lfBytes[21];
+        byte lfStrikeOut = lfBytes[22];
+        byte lfCharSet = lfBytes[23];
+
+        string rawFaceName = Encoding.Unicode.GetString(lfBytes, 28, 64);
+        int nulIdx = rawFaceName.IndexOf('\0');
+        string faceName = nulIdx >= 0 ? rawFaceName[..nulIdx] : rawFaceName;
         if (string.IsNullOrEmpty(faceName))
         {
             faceName = "Arial";
@@ -244,29 +259,29 @@ internal static unsafe class WindowsGdiHandleInterop
         }
 
         FontStyle style = FontStyle.Regular;
-        if (lf.Weight >= 600)
+        if (lfWeight >= 600)
         {
             style |= FontStyle.Bold;
         }
 
-        if (lf.Italic != 0)
+        if (lfItalic != 0)
         {
             style |= FontStyle.Italic;
         }
 
-        if (lf.Underline != 0)
+        if (lfUnderline != 0)
         {
             style |= FontStyle.Underline;
         }
 
-        if (lf.StrikeOut != 0)
+        if (lfStrikeOut != 0)
         {
             style |= FontStyle.Strikeout;
         }
 
-        float pixelHeight = lf.Height != 0 ? MathF.Abs(lf.Height) : 12f;
+        float pixelHeight = lfHeight != 0 ? MathF.Abs(lfHeight) : 12f;
         float emSizePoints = pixelHeight * SkiaExtensions.PointsPerInch / SystemDisplayDpi.DpiY;
-        return new Font(faceName, emSizePoints, style, GraphicsUnit.Point, lf.CharSet, vertical);
+        return new Font(faceName, emSizePoints, style, GraphicsUnit.Point, lfCharSet, vertical);
     }
 
     public static Font? TryReadFontFromHdc(nint hdc)
@@ -314,7 +329,7 @@ internal static unsafe class WindowsGdiHandleInterop
 
         var bmi = new BitmapInfoHeader
         {
-            Size = (uint)sizeof(BitmapInfoHeader),
+            Size = (uint)Marshal.SizeOf<BitmapInfoHeader>(),
             Width = width,
             Height = -height,
             Planes = 1,
@@ -326,7 +341,7 @@ internal static unsafe class WindowsGdiHandleInterop
         if (hDib != 0 && dibBits != 0)
         {
             oldBmp = SelectObject(memDc, hDib);
-            PopulateDibSentinelPixels((uint*)backing.GetPixels(), (uint*)dibBits, width * height);
+            PopulateDibSentinelPixels(backing, dibBits, width * height);
             return true;
         }
 
@@ -345,7 +360,7 @@ internal static unsafe class WindowsGdiHandleInterop
     public static void ReleaseMemoryDc(SKBitmap backing, nint memDc, nint dibBitmap, nint oldBitmap, nint dibBits)
     {
         GdiFlush();
-        MergeDibPixelsBack((uint*)backing.GetPixels(), (uint*)dibBits, backing.Width * backing.Height);
+        MergeDibPixelsBack(backing, dibBits, backing.Width * backing.Height);
         if (oldBitmap != 0)
         {
             SelectObject(memDc, oldBitmap);
@@ -362,16 +377,16 @@ internal static unsafe class WindowsGdiHandleInterop
     {
         GdiFlush();
         int pixelCount = backing.Width * backing.Height;
-        MergeDibPixelsBack((uint*)backing.GetPixels(), (uint*)dibBits, pixelCount);
+        MergeDibPixelsBack(backing, dibBits, pixelCount);
         if (repopulateSentinels)
         {
-            PopulateDibSentinelPixels((uint*)backing.GetPixels(), (uint*)dibBits, pixelCount);
+            PopulateDibSentinelPixels(backing, dibBits, pixelCount);
         }
     }
 
     public static void RepopulateLeasedDib(SKBitmap backing, nint dibBits)
     {
-        PopulateDibSentinelPixels((uint*)backing.GetPixels(), (uint*)dibBits, backing.Width * backing.Height);
+        PopulateDibSentinelPixels(backing, dibBits, backing.Width * backing.Height);
     }
 
     public static void BlitBitmapToNativeHdc(SKBitmap source, nint targetDc, Rectangle destRect)
@@ -395,7 +410,7 @@ internal static unsafe class WindowsGdiHandleInterop
         {
             var bmi = new BitmapInfoHeader
             {
-                Size = (uint)sizeof(BitmapInfoHeader),
+                Size = (uint)Marshal.SizeOf<BitmapInfoHeader>(),
                 Width = bgra.Width,
                 Height = -bgra.Height,
                 Planes = 1,
@@ -564,28 +579,22 @@ internal static unsafe class WindowsGdiHandleInterop
         BinaryPrimitives.WriteInt32LittleEndian(span.Slice(24, 4), maxR);
         BinaryPrimitives.WriteInt32LittleEndian(span.Slice(28, 4), maxB);
 
-        fixed (byte* pData = rgnData)
-        {
-            nint hrgn = ExtCreateRegion(0, (uint)finalBytes, (nint)pData);
-            return hrgn != 0 ? hrgn : CreateRectRgn(minL, minT, maxR, maxB);
-        }
+        nint hrgn = ExtCreateRegion(0, (uint)finalBytes, rgnData);
+        return hrgn != 0 ? hrgn : CreateRectRgn(minL, minT, maxR, maxB);
     }
 
     public static Region ReadHrgn(nint hrgn)
     {
-        uint byteCount = GetRegionData(hrgn, 0, 0);
+        uint byteCount = GetRegionData(hrgn, 0, null);
         if (byteCount < 32)
         {
             throw new ArgumentException("Invalid Win32 HRGN handle.", nameof(hrgn));
         }
 
         byte[] buffer = new byte[byteCount];
-        fixed (byte* pBuf = buffer)
+        if (GetRegionData(hrgn, byteCount, buffer) == 0)
         {
-            if (GetRegionData(hrgn, byteCount, (nint)pBuf) == 0)
-            {
-                throw new ArgumentException("GetRegionData failed for Win32 HRGN handle.", nameof(hrgn));
-            }
+            throw new ArgumentException("GetRegionData failed for Win32 HRGN handle.", nameof(hrgn));
         }
 
         ReadOnlySpan<byte> span = buffer;
@@ -637,24 +646,44 @@ internal static unsafe class WindowsGdiHandleInterop
         return Region.FromSKPath(path, takeOwnership: true);
     }
 
-    public static void DeleteWin32Object(nint handle) => DeleteObject(handle);
-
-    private static void PopulateDibSentinelPixels(uint* source, uint* dest, int count)
+    public static bool DeleteWin32Object(nint handle)
     {
-        for (int i = 0; i < count; i++)
+        if (handle == 0)
         {
-            uint p = source[i];
-            dest[i] = p == 0u ? 0x0100_0000u : p;
+            return false;
         }
+
+        return DeleteObject(handle);
     }
 
-    private static void MergeDibPixelsBack(uint* backing, uint* dib, int count)
+    private static void PopulateDibSentinelPixels(SKBitmap backing, nint dibBits, int count)
     {
+        int byteCount = count * 4;
+        ReadOnlySpan<int> sourcePixels = MemoryMarshal.Cast<byte, int>(backing.GetPixelSpan().Slice(0, byteCount));
+        int[] sentinelBuffer = new int[count];
+        const int Sentinel = 0x0100_0000;
         for (int i = 0; i < count; i++)
         {
-            uint orig = backing[i];
-            uint expected = orig == 0u ? 0x0100_0000u : orig;
-            uint cur = dib[i];
+            int p = sourcePixels[i];
+            sentinelBuffer[i] = p == 0 ? Sentinel : p;
+        }
+
+        Marshal.Copy(sentinelBuffer, 0, dibBits, count);
+    }
+
+    private static void MergeDibPixelsBack(SKBitmap backing, nint dibBits, int count)
+    {
+        int byteCount = count * 4;
+        Span<int> backingPixels = MemoryMarshal.Cast<byte, int>(backing.GetPixelSpan().Slice(0, byteCount));
+        int[] dibPixels = new int[count];
+        Marshal.Copy(dibBits, dibPixels, 0, count);
+
+        const uint Sentinel = 0x0100_0000u;
+        for (int i = 0; i < count; i++)
+        {
+            uint orig = (uint)backingPixels[i];
+            uint expected = orig == 0u ? Sentinel : orig;
+            uint cur = (uint)dibPixels[i];
             if (cur != expected)
             {
                 if ((cur & 0xFF00_0000u) == 0u)
@@ -662,7 +691,7 @@ internal static unsafe class WindowsGdiHandleInterop
                     cur |= 0xFF00_0000u;
                 }
 
-                backing[i] = cur;
+                backingPixels[i] = (int)cur;
             }
         }
     }
@@ -714,25 +743,6 @@ internal static unsafe class WindowsGdiHandleInterop
         public nint ColorBitmap;
     }
 
-    [StructLayout(LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
-    private struct LogFontW
-    {
-        public int Height;
-        public int Width;
-        public int Escapement;
-        public int Orientation;
-        public int Weight;
-        public byte Italic;
-        public byte Underline;
-        public byte StrikeOut;
-        public byte CharSet;
-        public byte OutPrecision;
-        public byte ClipPrecision;
-        public byte Quality;
-        public byte PitchAndFamily;
-        public fixed char FaceName[32];
-    }
-
     [DllImport("user32.dll")]
     private static extern nint GetDC(nint hWnd);
 
@@ -764,7 +774,7 @@ internal static unsafe class WindowsGdiHandleInterop
     private static extern int GetObjectBitmap(nint h, int c, out GdiBitmap pv);
 
     [DllImport("gdi32.dll", EntryPoint = "GetObjectW")]
-    private static extern int GetObjectLogFont(nint h, int c, out LogFontW pv);
+    private static extern int GetObjectLogFont(nint h, int c, [Out] byte[] pv);
 
     [DllImport("gdi32.dll")]
     private static extern nint GetCurrentObject(nint hdc, uint type);
@@ -833,10 +843,10 @@ internal static unsafe class WindowsGdiHandleInterop
     private static extern nint CreateRectRgn(int x1, int y1, int x2, int y2);
 
     [DllImport("gdi32.dll")]
-    private static extern nint ExtCreateRegion(nint lpx, uint nCount, nint lpData);
+    private static extern nint ExtCreateRegion(nint lpx, uint nCount, byte[] lpData);
 
     [DllImport("gdi32.dll")]
-    private static extern uint GetRegionData(nint hrgn, uint nCount, nint lpRgnData);
+    private static extern uint GetRegionData(nint hrgn, uint nCount, [Out] byte[]? lpRgnData);
 
     [DllImport("gdi32.dll")]
     private static extern bool DeleteObject(nint ho);

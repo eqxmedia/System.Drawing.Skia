@@ -81,6 +81,27 @@ jobs:
           dotnet build src/samples/RedirectSamples/ScottPlotRedirectSample/ScottPlotRedirectSample.WinForms/ScottPlotRedirectSample.WinForms.csproj -c Release -p:DotNetTargetFramework=${{ matrix.tfm }}
           dotnet run --no-build -c Release -p:DotNetTargetFramework=${{ matrix.tfm }} --project src/samples/RedirectSamples/ScottPlotRedirectSample/ScottPlotRedirectSample.WinForms/ScottPlotRedirectSample.WinForms.csproj -- --verify
 
+  parity-gate:
+    name: Parity & Speed Regression Gate (Windows, .NET 10)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10.0
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build parity regression gate
+        shell: pwsh
+        run: dotnet build tests/System.Drawing.Skia.ParityGate/System.Drawing.Skia.ParityGate.csproj -c Release -p:DotNetTargetFramework=net10.0 -warnaserror
+
+      - name: Run parity, match-level, and speed regression gate
+        shell: pwsh
+        run: dotnet run --no-build -c Release -p:DotNetTargetFramework=net10.0 --project tests/System.Drawing.Skia.ParityGate/System.Drawing.Skia.ParityGate.csproj -- --baselines tests/System.Drawing.Skia.ParityGate/parity-baselines.json
+
   sonarqube-cloud:
     name: SonarQube Cloud Analysis
     runs-on: ubuntu-latest
@@ -154,6 +175,7 @@ jobs:
             /d:sonar.token="${SONAR_TOKEN}" \
             /d:sonar.host.url="https://sonarcloud.io" \
             /d:sonar.scanner.skipJreProvisioning=true \
+            /d:sonar.coverage.exclusions="scripts/**,tools/**,src/samples/**,tests/**" \
             /d:sonar.cs.opencover.reportsPaths="**/coverage.opencover.xml" \
             /d:sonar.cs.vstest.reportsPaths="**/*.trx"
           dotnet build src/System.Drawing.Skia/System.Drawing.Skia.csproj -c Release -f net10.0 -p:DotNetTargetFramework=net10.0 --no-incremental

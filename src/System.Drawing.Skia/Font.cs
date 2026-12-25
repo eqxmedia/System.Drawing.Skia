@@ -164,6 +164,36 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
     {
     }
 
+    private Font(SerializationInfo info, StreamingContext context)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        string name = info.GetString("Name")
+            ?? throw new SerializationException("Serialized font name is missing.");
+        float size = info.GetSingle("Size");
+        if (size <= 0f || float.IsNaN(size) || float.IsInfinity(size))
+        {
+            throw new SerializationException("Serialized font size must be a positive finite number.");
+        }
+
+        if (info.GetValue("Style", typeof(FontStyle)) is not FontStyle style)
+        {
+            throw new SerializationException("Serialized font style is missing.");
+        }
+
+        if (info.GetValue("Unit", typeof(GraphicsUnit)) is not GraphicsUnit unit)
+        {
+            throw new SerializationException("Serialized font unit is missing.");
+        }
+
+        FontFamily = new FontFamily(name);
+        Size = size;
+        Style = style;
+        Unit = unit;
+        GdiCharSet = DefaultGdiCharSet;
+        GdiVerticalFont = false;
+        _originalFontName = name;
+    }
+
     /// <summary>Gets the <see cref="FontFamily"/> associated with this <see cref="Font"/>.</summary>
     public FontFamily FontFamily { get; }
 
@@ -249,6 +279,26 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
         SetLogFontField(type, logFont, "lfFaceName", GdiVerticalFont ? "@" + Name : Name, Flags);
     }
 
+    /// <summary>Creates a GDI <see cref="LOGFONT"/> structure from this <see cref="Font"/>.</summary>
+    public void ToLogFont(out LOGFONT logFont) => ToLogFont(out logFont, null);
+
+    /// <summary>Creates a GDI <see cref="LOGFONT"/> structure from this <see cref="Font"/>.</summary>
+    public void ToLogFont(out LOGFONT logFont, Graphics? graphics)
+    {
+        logFont = default;
+        float dpi = graphics?.DpiY ?? SystemDisplayDpi.DpiY;
+        logFont.lfHeight = -(int)MathF.Round(SkiaExtensions.ToPixels(Size, Unit, dpi));
+        logFont.lfWeight = Bold ? 700 : 400;
+        logFont.lfItalic = Italic ? (byte)1 : (byte)0;
+        logFont.lfUnderline = Underline ? (byte)1 : (byte)0;
+        logFont.lfStrikeOut = Strikeout ? (byte)1 : (byte)0;
+        logFont.lfCharSet = GdiCharSet;
+        Span<char> span = logFont.lfFaceName;
+        int len = Math.Min(Name.Length, span.Length - 1);
+        Name.AsSpan(0, len).CopyTo(span);
+        span[len] = '\0';
+    }
+
     /// <summary>Creates a <see cref="Font"/> from the specified GDI logical font (LOGFONT) structure.</summary>
     public static Font FromLogFont(object lf) => FromLogFont(lf, IntPtr.Zero);
 
@@ -299,6 +349,46 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
         return new Font(faceName, emSizePoints, style, GraphicsUnit.Point, lfCharSet, vertical);
     }
 
+    /// <summary>Creates a <see cref="Font"/> from the specified GDI <see cref="LOGFONT"/> structure.</summary>
+    public static Font FromLogFont(in LOGFONT logFont) => FromLogFont(in logFont, IntPtr.Zero);
+
+    /// <summary>Creates a <see cref="Font"/> from the specified GDI <see cref="LOGFONT"/> structure.</summary>
+    public static Font FromLogFont(in LOGFONT logFont, IntPtr hdc)
+    {
+        LOGFONT copy = logFont;
+        Span<char> span = copy.lfFaceName;
+        int zero = span.IndexOf('\0');
+        string name = (zero >= 0 ? span[..zero] : span).ToString();
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            name = "DejaVu Sans";
+        }
+
+        float size = MathF.Max(1f, MathF.Abs(logFont.lfHeight));
+        FontStyle style = FontStyle.Regular;
+        if (logFont.lfWeight >= 700)
+        {
+            style |= FontStyle.Bold;
+        }
+
+        if (logFont.lfItalic != 0)
+        {
+            style |= FontStyle.Italic;
+        }
+
+        if (logFont.lfUnderline != 0)
+        {
+            style |= FontStyle.Underline;
+        }
+
+        if (logFont.lfStrikeOut != 0)
+        {
+            style |= FontStyle.Strikeout;
+        }
+
+        return new Font(name, size, style, GraphicsUnit.Pixel, logFont.lfCharSet);
+    }
+
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "LOGFONT struct/class fields are caller-defined reflection targets matching System.Drawing.Common.")]
     private static void SetLogFontField(Type type, object target, string name, object value, BindingFlags flags)
     {
@@ -336,7 +426,12 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
         FieldInfo? field = type.GetField(name, flags);
         if (field?.GetValue(source) is { } val)
         {
-            return val is bool b ? (b ? 1 : 0) : Convert.ToInt32(val);
+            if (val is bool b)
+            {
+                return b ? 1 : 0;
+            }
+
+            return Convert.ToInt32(val);
         }
 
         return defaultValue;
@@ -352,51 +447,20 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
     /// <summary>Returns the line spacing, in pixels, of this font.</summary>
     public float GetHeight() => GetHeight(SystemDisplayDpi.DpiY);
 
+    /// <summary>Returns the line spacing, in pixels, of this font in the context of the specified <see cref="Graphics"/>.</summary>
+    public float GetHeight(Graphics graphics)
+    {
+        ArgumentNullException.ThrowIfNull(graphics);
+        return GetHeight(graphics.DpiY);
+    }
+
     /// <summary>Returns the line spacing, in pixels, of this font at the specified DPI.</summary>
     public float GetHeight(float dpi)
     {
-        var pixelSize = SkiaExtensions.ToPixels(Size, Unit, dpi);
-        FontStyle styleKey = Style & (FontStyle.Bold | FontStyle.Italic);
-        if (!FontFamily.IsPrivateCollection)
+        float pixelSize = SkiaExtensions.ToPixels(Size, Unit, dpi);
+        if (TryGetDesignLineHeightRatio(out float ratio))
         {
-            (string Name, FontStyle styleKey) key = (FontFamily.Name, styleKey);
-            if (!s_namedLineHeightRatioCache.TryGetValue(key, out float cachedRatio))
-            {
-                SKTypeface? typeface = GetSKFont().Typeface;
-                if (typeface is not null)
-                {
-                    TrueTypeMetricsCache.DesignMetrics dm = TrueTypeMetricsCache.GetMetrics(typeface);
-                    cachedRatio = dm.EmHeight > 0 && dm.LineSpacing > 0
-                        ? (float)dm.LineSpacing / dm.EmHeight
-                        : 0f;
-                }
-                s_namedLineHeightRatioCache.TryAdd(key, cachedRatio);
-            }
-
-            if (cachedRatio > 0f)
-            {
-                return pixelSize * cachedRatio;
-            }
-        }
-        else
-        {
-            SKTypeface? typeface = GetSKFont().Typeface;
-            if (typeface is not null)
-            {
-                StrongBox<float> ratioBox = s_lineHeightRatioCache.GetValue(typeface, static tf =>
-                {
-                    TrueTypeMetricsCache.DesignMetrics dm = TrueTypeMetricsCache.GetMetrics(tf);
-                    float r = dm.EmHeight > 0 && dm.LineSpacing > 0
-                        ? (float)dm.LineSpacing / dm.EmHeight
-                        : 0f;
-                    return new StrongBox<float>(r);
-                });
-
-                if (ratioBox.Value > 0f)
-                {
-                    return pixelSize * ratioBox.Value;
-                }
-            }
+            return pixelSize * ratio;
         }
 
         EnsureSKFontMetrics();
@@ -410,11 +474,42 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
         return pixelSize * FallbackLineHeightRatio;
     }
 
-    /// <summary>Returns the line spacing, in pixels, of this font in the context of the specified <see cref="Graphics"/>.</summary>
-    public float GetHeight(Graphics graphics)
+    private bool TryGetDesignLineHeightRatio(out float ratio)
     {
-        ArgumentNullException.ThrowIfNull(graphics);
-        return GetHeight(graphics.DpiY);
+        if (!FontFamily.IsPrivateCollection)
+        {
+            FontStyle styleKey = Style & (FontStyle.Bold | FontStyle.Italic);
+            (string Name, FontStyle Style) key = (FontFamily.Name, styleKey);
+            if (!s_namedLineHeightRatioCache.TryGetValue(key, out ratio))
+            {
+                SKTypeface? typeface = GetSKFont().Typeface;
+                ratio = typeface is not null ? ComputeDesignLineHeightRatio(typeface) : 0f;
+                s_namedLineHeightRatioCache.TryAdd(key, ratio);
+            }
+
+            return ratio > 0f;
+        }
+
+        SKTypeface? privateTypeface = GetSKFont().Typeface;
+        if (privateTypeface is null)
+        {
+            ratio = 0f;
+            return false;
+        }
+
+        StrongBox<float> ratioBox = s_lineHeightRatioCache.GetValue(
+            privateTypeface,
+            static tf => new StrongBox<float>(ComputeDesignLineHeightRatio(tf)));
+        ratio = ratioBox.Value;
+        return ratio > 0f;
+    }
+
+    private static float ComputeDesignLineHeightRatio(SKTypeface typeface)
+    {
+        TrueTypeMetricsCache.DesignMetrics dm = TrueTypeMetricsCache.GetMetrics(typeface);
+        return dm.EmHeight > 0 && dm.LineSpacing > 0
+            ? (float)dm.LineSpacing / dm.EmHeight
+            : 0f;
     }
 
     internal SKFont GetSKFont() => GetSKFont(SkiaExtensions.DefaultDpi);
@@ -709,7 +804,7 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
     public override bool Equals(object? obj)
         => obj is Font other
            && FontFamily.Equals(other.FontFamily)
-           && Size.Equals(other.Size)
+           && MathF.Abs(Size - other.Size) < 1e-6f
            && Style == other.Style
            && Unit == other.Unit;
 
@@ -729,66 +824,6 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
         info.AddValue("Size", Size);
         info.AddValue("Style", Style);
         info.AddValue("Unit", Unit);
-    }
-
-    /// <summary>Creates a GDI <see cref="LOGFONT"/> structure from this <see cref="Font"/>.</summary>
-    public void ToLogFont(out LOGFONT logFont) => ToLogFont(out logFont, null);
-
-    /// <summary>Creates a GDI <see cref="LOGFONT"/> structure from this <see cref="Font"/>.</summary>
-    public void ToLogFont(out LOGFONT logFont, Graphics? graphics)
-    {
-        logFont = default;
-        float dpi = graphics?.DpiY ?? SystemDisplayDpi.DpiY;
-        logFont.lfHeight = -(int)MathF.Round(SkiaExtensions.ToPixels(Size, Unit, dpi));
-        logFont.lfWeight = Bold ? 700 : 400;
-        logFont.lfItalic = Italic ? (byte)1 : (byte)0;
-        logFont.lfUnderline = Underline ? (byte)1 : (byte)0;
-        logFont.lfStrikeOut = Strikeout ? (byte)1 : (byte)0;
-        logFont.lfCharSet = GdiCharSet;
-        Span<char> span = logFont.lfFaceName;
-        int len = Math.Min(Name.Length, span.Length - 1);
-        Name.AsSpan(0, len).CopyTo(span);
-        span[len] = '\0';
-    }
-
-    /// <summary>Creates a <see cref="Font"/> from the specified GDI <see cref="LOGFONT"/> structure.</summary>
-    public static Font FromLogFont(in LOGFONT logFont) => FromLogFont(in logFont, IntPtr.Zero);
-
-    /// <summary>Creates a <see cref="Font"/> from the specified GDI <see cref="LOGFONT"/> structure.</summary>
-    public static Font FromLogFont(in LOGFONT logFont, IntPtr hdc)
-    {
-        LOGFONT copy = logFont;
-        Span<char> span = copy.lfFaceName;
-        int zero = span.IndexOf('\0');
-        string name = (zero >= 0 ? span[..zero] : span).ToString();
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            name = "DejaVu Sans";
-        }
-
-        float size = MathF.Max(1f, MathF.Abs(logFont.lfHeight));
-        FontStyle style = FontStyle.Regular;
-        if (logFont.lfWeight >= 700)
-        {
-            style |= FontStyle.Bold;
-        }
-
-        if (logFont.lfItalic != 0)
-        {
-            style |= FontStyle.Italic;
-        }
-
-        if (logFont.lfUnderline != 0)
-        {
-            style |= FontStyle.Underline;
-        }
-
-        if (logFont.lfStrikeOut != 0)
-        {
-            style |= FontStyle.Strikeout;
-        }
-
-        return new Font(name, size, style, GraphicsUnit.Pixel, logFont.lfCharSet);
     }
 
     /// <summary>Creates a <see cref="Font"/> from the specified Windows handle to a device context.</summary>

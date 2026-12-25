@@ -34,12 +34,34 @@ internal static class TrueTypeMetricsCache
     {
         int emHeight = typeface.UnitsPerEm > 0 ? typeface.UnitsPerEm : FallbackUnitsPerEm;
 
-        int winAscent = -1;
-        int winDescent = -1;
-        int hheaAscent = 0;
-        int hheaDescent = 0;
-        int hheaLineGap = 0;
-        bool hasHhea = false;
+        bool hasWinMetrics = TryReadOs2WinMetrics(typeface, out int winAscent, out int winDescent);
+        bool hasHhea = TryReadHheaMetrics(typeface, out int hheaAscent, out int hheaDescent, out int hheaLineGap);
+
+        if (hasWinMetrics && winAscent > 0 && winDescent >= 0)
+        {
+            int lineSpacing = winAscent + winDescent;
+            if (hasHhea)
+            {
+                // GDI+ external leading = max(0, (hheaAscent - hheaDescent + hheaLineGap) - (usWinAscent + usWinDescent)).
+                int hheaTotal = hheaAscent - hheaDescent + hheaLineGap;
+                lineSpacing = Math.Max(lineSpacing, hheaTotal);
+            }
+
+            return new DesignMetrics(emHeight, winAscent, winDescent, lineSpacing);
+        }
+
+        using var emFont = new SKFont(typeface, emHeight);
+        SKFontMetrics metrics = emFont.Metrics;
+        int asc = (int)MathF.Round(-metrics.Ascent);
+        int desc = (int)MathF.Round(metrics.Descent);
+        int ls = Math.Max(asc + desc, (int)MathF.Round(emFont.Spacing));
+        return new DesignMetrics(emHeight, asc, desc, ls);
+    }
+
+    private static bool TryReadOs2WinMetrics(SKTypeface typeface, out int winAscent, out int winDescent)
+    {
+        winAscent = -1;
+        winDescent = -1;
 
         try
         {
@@ -51,13 +73,23 @@ internal static class TrueTypeMetricsCache
                     // OS/2 table: offset 74 = usWinAscent (uint16), offset 76 = usWinDescent (uint16).
                     winAscent = BinaryPrimitives.ReadUInt16BigEndian(os2.AsSpan(74, 2));
                     winDescent = BinaryPrimitives.ReadUInt16BigEndian(os2.AsSpan(76, 2));
+                    return true;
                 }
             }
         }
         catch
         {
-            // Fall back to SKFont.Metrics below if table reading fails.
+            // Fall back to SKFont.Metrics if table reading fails.
         }
+
+        return false;
+    }
+
+    private static bool TryReadHheaMetrics(SKTypeface typeface, out int hheaAscent, out int hheaDescent, out int hheaLineGap)
+    {
+        hheaAscent = 0;
+        hheaDescent = 0;
+        hheaLineGap = 0;
 
         try
         {
@@ -69,38 +101,15 @@ internal static class TrueTypeMetricsCache
                     hheaAscent = BinaryPrimitives.ReadInt16BigEndian(hhea.AsSpan(4, 2));
                     hheaDescent = BinaryPrimitives.ReadInt16BigEndian(hhea.AsSpan(6, 2));
                     hheaLineGap = BinaryPrimitives.ReadInt16BigEndian(hhea.AsSpan(8, 2));
-                    hasHhea = true;
+                    return true;
                 }
             }
         }
         catch
         {
-            // Fall back to SKFont.Metrics below if table reading fails.
+            // Fall back to SKFont.Metrics if table reading fails.
         }
 
-        if (winAscent > 0 && winDescent >= 0)
-        {
-            int cellAscent = winAscent;
-            int cellDescent = winDescent;
-            int lineSpacing = cellAscent + cellDescent;
-            if (hasHhea)
-            {
-                // GDI+ external leading = max(0, (hheaAscent - hheaDescent + hheaLineGap) - (usWinAscent + usWinDescent)).
-                int hheaTotal = hheaAscent - hheaDescent + hheaLineGap;
-                if (hheaTotal > lineSpacing)
-                {
-                    lineSpacing = hheaTotal;
-                }
-            }
-
-            return new DesignMetrics(emHeight, cellAscent, cellDescent, lineSpacing);
-        }
-
-        using var emFont = new SKFont(typeface, emHeight);
-        SKFontMetrics metrics = emFont.Metrics;
-        int asc = (int)MathF.Round(-metrics.Ascent);
-        int desc = (int)MathF.Round(metrics.Descent);
-        int ls = Math.Max(asc + desc, (int)MathF.Round(emFont.Spacing));
-        return new DesignMetrics(emHeight, asc, desc, ls);
+        return false;
     }
 }

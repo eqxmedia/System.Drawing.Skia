@@ -70,6 +70,18 @@ internal static class TrueTypeVdmxCache
         }
 
         // Locate the 1:1 aspect ratio group (xRatio=1, yStart<=1<=yEnd), falling back to default (0,0,0).
+        int chosenGroup = FindAspectRatioGroup(span, ratioOffset, numRatios);
+        if (chosenGroup < 0)
+        {
+            return VdmxTable.Empty;
+        }
+
+        int groupOffset = BinaryPrimitives.ReadUInt16BigEndian(span.Slice(groupOffsetTable + chosenGroup * 2, 2));
+        return ParseGroupRecords(span, groupOffset);
+    }
+
+    private static int FindAspectRatioGroup(ReadOnlySpan<byte> span, int ratioOffset, int numRatios)
+    {
         int chosenGroup = -1;
         for (int i = 0; i < numRatios; i++)
         {
@@ -79,8 +91,7 @@ internal static class TrueTypeVdmxCache
             byte yEnd = span[off + 3];
             if (xRatio == 1 && yStart <= 1 && yEnd >= 1)
             {
-                chosenGroup = i;
-                break;
+                return i;
             }
 
             if (xRatio == 0 && yStart == 0 && yEnd == 0 && chosenGroup < 0)
@@ -89,12 +100,11 @@ internal static class TrueTypeVdmxCache
             }
         }
 
-        if (chosenGroup < 0)
-        {
-            return VdmxTable.Empty;
-        }
+        return chosenGroup;
+    }
 
-        int groupOffset = BinaryPrimitives.ReadUInt16BigEndian(span.Slice(groupOffsetTable + chosenGroup * 2, 2));
+    private static VdmxTable ParseGroupRecords(ReadOnlySpan<byte> span, int groupOffset)
+    {
         if (groupOffset + 4 > span.Length)
         {
             return VdmxTable.Empty;

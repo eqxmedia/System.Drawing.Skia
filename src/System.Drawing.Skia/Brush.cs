@@ -35,6 +35,7 @@ public abstract class Brush : MarshalByRefObject, ICloneable, IDisposable
     /// <summary>In a derived class, sets a reference to a GDI+ brush object.</summary>
     protected internal void SetNativeBrush(IntPtr brush)
     {
+        // Intentionally empty: System.Drawing.Skia uses pure SkiaSharp brushes with no native GDI+ handle.
     }
 
     internal bool IsDisposed => _disposed;

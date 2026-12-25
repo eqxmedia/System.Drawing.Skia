@@ -68,40 +68,45 @@ public class ImageFormatConverter : TypeConverter
         {
             if (destinationType == typeof(string))
             {
-                foreach ((string? name, ImageFormat? known) in s_knownFormats)
-                {
-                    if (known.Equals(format))
-                    {
-                        return name;
-                    }
-                }
-
-                return format.Guid.ToString();
+                return FindKnownFormatName(format) ?? format.Guid.ToString();
             }
 
-            if (destinationType == typeof(InstanceDescriptor))
+            if (destinationType == typeof(InstanceDescriptor) && CreateInstanceDescriptor(format) is { } descriptor)
             {
-                foreach ((string? name, ImageFormat? known) in s_knownFormats)
-                {
-                    if (known.Equals(format))
-                    {
-                        PropertyInfo? prop = typeof(ImageFormat).GetProperty(name);
-                        if (prop is not null)
-                        {
-                            return new InstanceDescriptor(prop, null);
-                        }
-                    }
-                }
-
-                ConstructorInfo? ctor = typeof(ImageFormat).GetConstructor([typeof(Guid)]);
-                if (ctor is not null)
-                {
-                    return new InstanceDescriptor(ctor, new object[] { format.Guid });
-                }
+                return descriptor;
             }
         }
 
         return base.ConvertTo(context, culture, value, destinationType);
+    }
+
+    private static string? FindKnownFormatName(ImageFormat format)
+    {
+        foreach ((string name, ImageFormat known) in s_knownFormats)
+        {
+            if (known.Equals(format))
+            {
+                return name;
+            }
+        }
+
+        return null;
+    }
+
+    private static InstanceDescriptor? CreateInstanceDescriptor(ImageFormat format)
+    {
+        string? name = FindKnownFormatName(format);
+        if (name is not null)
+        {
+            PropertyInfo? prop = typeof(ImageFormat).GetProperty(name);
+            if (prop is not null)
+            {
+                return new InstanceDescriptor(prop, null);
+            }
+        }
+
+        ConstructorInfo? ctor = typeof(ImageFormat).GetConstructor([typeof(Guid)]);
+        return ctor is not null ? new InstanceDescriptor(ctor, new object[] { format.Guid }) : null;
     }
 
     public override StandardValuesCollection GetStandardValues(ITypeDescriptorContext? context)
