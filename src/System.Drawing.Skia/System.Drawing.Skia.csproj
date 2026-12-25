@@ -1,16 +1,51 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>$(DotNetTargetFramework);$(DotNetBrowserTargetFramework)</TargetFrameworks>
+    <_DotNetPacksDir Condition="'$(MSBuildSDKsPath)' != ''">$([System.IO.Path]::GetFullPath('$(MSBuildSDKsPath)\..\..\..\packs'))</_DotNetPacksDir>
+    <_TargetMajor>$([System.Text.RegularExpressions.Regex]::Match('$(DotNetTargetFramework)', 'net(\d+)\.').Groups[1].Value)</_TargetMajor>
+    <_ExpectedAndroidRefPack Condition="'$(_TargetMajor)' == '8'">Microsoft.Android.Ref.34*</_ExpectedAndroidRefPack>
+    <_ExpectedAndroidRefPack Condition="'$(_TargetMajor)' == '9'">Microsoft.Android.Ref.35*</_ExpectedAndroidRefPack>
+    <_ExpectedAndroidRefPack Condition="'$(_TargetMajor)' == '10'">Microsoft.Android.Ref.36*</_ExpectedAndroidRefPack>
+    <_ExpectedAndroidRefPack Condition="'$(_TargetMajor)' == '11'">Microsoft.Android.Ref.37*</_ExpectedAndroidRefPack>
+
+    <IncludeBrowserTarget Condition="'$(IncludeBrowserTarget)' == '' and '$(_DotNetPacksDir)' != '' and Exists('$(_DotNetPacksDir)\Microsoft.NET.Runtime.WebAssembly.Sdk') and $([System.IO.Directory]::GetDirectories('$(_DotNetPacksDir)\Microsoft.NET.Runtime.WebAssembly.Sdk', '$(_TargetMajor).*').Length) &gt; 0">true</IncludeBrowserTarget>
+    <IncludeAndroidTarget Condition="'$(IncludeAndroidTarget)' == '' and '$(_DotNetPacksDir)' != '' and '$(_ExpectedAndroidRefPack)' != '' and Exists('$(_DotNetPacksDir)') and $([System.IO.Directory]::GetDirectories('$(_DotNetPacksDir)', '$(_ExpectedAndroidRefPack)').Length) &gt; 0">true</IncludeAndroidTarget>
+    <IncludeIosTarget Condition="'$(IncludeIosTarget)' == '' and '$(_DotNetPacksDir)' != '' and Exists('$(_DotNetPacksDir)') and $([System.IO.Directory]::GetDirectories('$(_DotNetPacksDir)', 'Microsoft.iOS.Ref.$(DotNetTargetFramework)*').Length) &gt; 0">true</IncludeIosTarget>
+    <IncludeMacCatalystTarget Condition="'$(IncludeMacCatalystTarget)' == '' and '$(_DotNetPacksDir)' != '' and Exists('$(_DotNetPacksDir)') and $([System.IO.Directory]::GetDirectories('$(_DotNetPacksDir)', 'Microsoft.MacCatalyst.Ref.$(DotNetTargetFramework)*').Length) &gt; 0">true</IncludeMacCatalystTarget>
+    <IncludeMacosTarget Condition="'$(IncludeMacosTarget)' == '' and '$(_DotNetPacksDir)' != '' and Exists('$(_DotNetPacksDir)') and $([System.IO.Directory]::GetDirectories('$(_DotNetPacksDir)', 'Microsoft.macOS.Ref.$(DotNetTargetFramework)*').Length) &gt; 0">true</IncludeMacosTarget>
+    <IncludeTvosTarget Condition="'$(IncludeTvosTarget)' == '' and '$(_DotNetPacksDir)' != '' and Exists('$(_DotNetPacksDir)') and $([System.IO.Directory]::GetDirectories('$(_DotNetPacksDir)', 'Microsoft.tvOS.Ref.$(DotNetTargetFramework)*').Length) &gt; 0">true</IncludeTvosTarget>
+
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <TargetFrameworks>$(DotNetTargetFramework);$(DotNetWindowsTargetFramework)</TargetFrameworks>
+    <TargetFrameworks Condition="'$(IncludeBrowserTarget)' == 'true'">$(TargetFrameworks);$(DotNetBrowserTargetFramework)</TargetFrameworks>
+    <TargetFrameworks Condition="'$(IncludeAndroidTarget)' == 'true'">$(TargetFrameworks);$(DotNetAndroidTargetFramework)</TargetFrameworks>
+    <TargetFrameworks Condition="'$(IncludeIosTarget)' == 'true'">$(TargetFrameworks);$(DotNetIosTargetFramework)</TargetFrameworks>
+    <TargetFrameworks Condition="'$(IncludeMacCatalystTarget)' == 'true'">$(TargetFrameworks);$(DotNetMacCatalystTargetFramework)</TargetFrameworks>
+    <TargetFrameworks Condition="'$(IncludeMacosTarget)' == 'true'">$(TargetFrameworks);$(DotNetMacosTargetFramework)</TargetFrameworks>
+    <TargetFrameworks Condition="'$(IncludeTvosTarget)' == 'true'">$(TargetFrameworks);$(DotNetTvosTargetFramework)</TargetFrameworks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <RootNamespace>System.Drawing</RootNamespace>
     <AssemblyName>System.Drawing.Skia</AssemblyName>
+    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-windows'))">7.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-android'))">21.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-ios'))">15.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-maccatalyst'))">15.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-macos'))">14.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-tvos'))">15.0</SupportedOSPlatformVersion>
   </PropertyGroup>
+
+  <ItemGroup Condition="$(TargetFramework.Contains('-ios')) or $(TargetFramework.Contains('-maccatalyst')) or $(TargetFramework.Contains('-macos')) or $(TargetFramework.Contains('-tvos'))">
+    <Using Remove="CoreGraphics" />
+    <Using Remove="Foundation" />
+    <Using Remove="UIKit" />
+    <Using Remove="AppKit" />
+  </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Avalonia.Forms" />

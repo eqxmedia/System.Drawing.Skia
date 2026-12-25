@@ -28,4 +28,24 @@ public static class SystemFonts
 
     /// <summary>Gets the font used by dialog boxes.</summary>
     public static Font DialogFont => new(DefaultFontFamilyName, DefaultFontSizePoints, FontStyle.Regular);
+
+    /// <summary>Gets the font used for icon titles.</summary>
+    public static Font IconTitleFont => new(DefaultFontFamilyName, DefaultFontSizePoints, FontStyle.Regular);
+
+    /// <summary>Returns a font object that corresponds to the specified system font name.</summary>
+    public static Font? GetFontByName(string systemFontName)
+    {
+        return systemFontName switch
+        {
+            nameof(CaptionFont) => CaptionFont,
+            nameof(DefaultFont) => DefaultFont,
+            nameof(DialogFont) => DialogFont,
+            nameof(IconTitleFont) => IconTitleFont,
+            nameof(MenuFont) => MenuFont,
+            nameof(MessageBoxFont) => MessageBoxFont,
+            nameof(SmallCaptionFont) => SmallCaptionFont,
+            nameof(StatusFont) => StatusFont,
+            _ => null,
+        };
+    }
 }

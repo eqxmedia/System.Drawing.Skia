@@ -12,12 +12,48 @@
     <icon>icon.png</icon>
     <readme>README.md</readme>
     <description>A fast, cross-platform, binary-compatible drop-in replacement for System.Drawing.Common powered purely by SkiaSharp. Run existing System.Drawing 2D graphics, imaging, typography, and print-preview code unmodified across Windows, Linux, macOS, Android, iOS, and WebAssembly / Browser without libgdiplus or Windows-only GDI+ dependencies.</description>
-    <releaseNotes>Initial multi-platform release for .NET 9 and .NET 10 (including WebAssembly / Browser) with full 2D vector drawing, imaging codecs, high-fidelity GDI+-compatible typography, and print preview support.</releaseNotes>
+    <releaseNotes>Multi-platform release for .NET 8, .NET 9, .NET 10, and .NET 11 (Windows, Linux, FreeBSD, macOS, Android, iOS, Mac Catalyst, tvOS, and WebAssembly / Browser) with 100% System.Drawing.Common API parity, cross-platform screen capture, GDI handle interop, imaging codecs, high-fidelity GDI+-compatible typography, and print preview support.</releaseNotes>
     <copyright>Copyright © 2026 EQX Media B.V.</copyright>
-    <tags>System.Drawing System.Drawing.Common GDI GDI+ Graphics Bitmap Image Font Typography Skia SkiaSharp Cross-Platform Linux macOS Windows Android iOS WebAssembly WASM Avalonia</tags>
+    <tags>System.Drawing System.Drawing.Common GDI GDI+ Graphics Bitmap Image Font Typography Skia SkiaSharp Cross-Platform Linux FreeBSD macOS Windows Android iOS MacCatalyst tvOS WebAssembly WASM Avalonia AOT NativeAOT Trimming</tags>
     <repository type="git" url="https://github.com/eqxmedia/System.Drawing.Skia.git" />
 
     <dependencies>
+      <!-- .NET 8.0 -->
+      <group targetFramework="net8.0">
+        <dependency id="SkiaSharp" version="3.116.1" exclude="Build,Analyzers" />
+        <dependency id="SkiaSharp.NativeAssets.Win32" version="3.116.1" exclude="Build,Analyzers" />
+        <dependency id="SkiaSharp.NativeAssets.macOS" version="3.116.1" exclude="Build,Analyzers" />
+        <dependency id="SkiaSharp.NativeAssets.Linux" version="3.116.1" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net8.0-windows7.0">
+        <dependency id="SkiaSharp" version="3.116.1" exclude="Build,Analyzers" />
+        <dependency id="SkiaSharp.NativeAssets.Win32" version="3.116.1" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net8.0-macos14.0">
+        <dependency id="SkiaSharp" version="3.116.1" exclude="Build,Analyzers" />
+        <dependency id="SkiaSharp.NativeAssets.macOS" version="3.116.1" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net8.0-android34.0">
+        <dependency id="SkiaSharp" version="3.116.1" exclude="Build,Analyzers" />
+        <dependency id="SkiaSharp.NativeAssets.Android" version="3.116.1" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net8.0-ios17.0">
+        <dependency id="SkiaSharp" version="3.116.1" exclude="Build,Analyzers" />
+        <dependency id="SkiaSharp.NativeAssets.iOS" version="3.116.1" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net8.0-maccatalyst17.0">
+        <dependency id="SkiaSharp" version="3.116.1" exclude="Build,Analyzers" />
+        <dependency id="SkiaSharp.NativeAssets.MacCatalyst" version="3.116.1" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net8.0-tvos17.0">
+        <dependency id="SkiaSharp" version="3.116.1" exclude="Build,Analyzers" />
+        <dependency id="SkiaSharp.NativeAssets.tvOS" version="3.116.1" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net8.0-browser1.0">
+        <dependency id="SkiaSharp" version="3.116.1" exclude="Build,Analyzers" />
+        <dependency id="SkiaSharp.NativeAssets.WebAssembly" version="3.116.1" exclude="Build,Analyzers" />
+      </group>
+
       <!-- .NET 9.0 -->
       <group targetFramework="net9.0">
         <dependency id="SkiaSharp" version="3.116.1" exclude="Build,Analyzers" />
@@ -89,6 +125,42 @@
         <dependency id="SkiaSharp" version="3.116.1" exclude="Build,Analyzers" />
         <dependency id="SkiaSharp.NativeAssets.WebAssembly" version="3.116.1" exclude="Build,Analyzers" />
       </group>
+
+      <!-- .NET 11.0 -->
+      <group targetFramework="net11.0">
+        <dependency id="SkiaSharp" version="3.116.1" exclude="Build,Analyzers" />
+        <dependency id="SkiaSharp.NativeAssets.Win32" version="3.116.1" exclude="Build,Analyzers" />
+        <dependency id="SkiaSharp.NativeAssets.macOS" version="3.116.1" exclude="Build,Analyzers" />
+        <dependency id="SkiaSharp.NativeAssets.Linux" version="3.116.1" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net11.0-windows7.0">
+        <dependency id="SkiaSharp" version="3.116.1" exclude="Build,Analyzers" />
+        <dependency id="SkiaSharp.NativeAssets.Win32" version="3.116.1" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net11.0-macos14.0">
+        <dependency id="SkiaSharp" version="3.116.1" exclude="Build,Analyzers" />
+        <dependency id="SkiaSharp.NativeAssets.macOS" version="3.116.1" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net11.0-android34.0">
+        <dependency id="SkiaSharp" version="3.116.1" exclude="Build,Analyzers" />
+        <dependency id="SkiaSharp.NativeAssets.Android" version="3.116.1" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net11.0-ios17.0">
+        <dependency id="SkiaSharp" version="3.116.1" exclude="Build,Analyzers" />
+        <dependency id="SkiaSharp.NativeAssets.iOS" version="3.116.1" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net11.0-maccatalyst17.0">
+        <dependency id="SkiaSharp" version="3.116.1" exclude="Build,Analyzers" />
+        <dependency id="SkiaSharp.NativeAssets.MacCatalyst" version="3.116.1" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net11.0-tvos17.0">
+        <dependency id="SkiaSharp" version="3.116.1" exclude="Build,Analyzers" />
+        <dependency id="SkiaSharp.NativeAssets.tvOS" version="3.116.1" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net11.0-browser1.0">
+        <dependency id="SkiaSharp" version="3.116.1" exclude="Build,Analyzers" />
+        <dependency id="SkiaSharp.NativeAssets.WebAssembly" version="3.116.1" exclude="Build,Analyzers" />
+      </group>
     </dependencies>
   </metadata>
 
@@ -98,33 +170,65 @@
     <file src="README.md" target="README.md" />
     <file src="LICENSE" target="LICENSE" />
 
+    <!-- .NET 8.0 (Portable, Linux & FreeBSD) -->
+    <file src="bin\Release\net8.0\System.Drawing.Skia.dll" target="lib\net8.0\System.Drawing.Skia.dll" />
+    <file src="bin\Release\net8.0\System.Drawing.Skia.pdb" target="lib\net8.0\System.Drawing.Skia.pdb" />
+
+    <!-- .NET 8.0 Windows -->
+    <file src="bin\Release\net8.0-windows\System.Drawing.Skia.dll" target="lib\net8.0-windows7.0\System.Drawing.Skia.dll" />
+    <file src="bin\Release\net8.0-windows\System.Drawing.Skia.pdb" target="lib\net8.0-windows7.0\System.Drawing.Skia.pdb" />
+
+    <!-- .NET 8.0 macOS -->
+    <file src="bin\Release\net8.0-macos\System.Drawing.Skia.dll" target="lib\net8.0-macos14.0\System.Drawing.Skia.dll" />
+    <file src="bin\Release\net8.0-macos\System.Drawing.Skia.pdb" target="lib\net8.0-macos14.0\System.Drawing.Skia.pdb" />
+
+    <!-- .NET 8.0 Android -->
+    <file src="bin\Release\net8.0-android\System.Drawing.Skia.dll" target="lib\net8.0-android34.0\System.Drawing.Skia.dll" />
+    <file src="bin\Release\net8.0-android\System.Drawing.Skia.pdb" target="lib\net8.0-android34.0\System.Drawing.Skia.pdb" />
+
+    <!-- .NET 8.0 iOS -->
+    <file src="bin\Release\net8.0-ios\System.Drawing.Skia.dll" target="lib\net8.0-ios17.0\System.Drawing.Skia.dll" />
+    <file src="bin\Release\net8.0-ios\System.Drawing.Skia.pdb" target="lib\net8.0-ios17.0\System.Drawing.Skia.pdb" />
+
+    <!-- .NET 8.0 Mac Catalyst -->
+    <file src="bin\Release\net8.0-maccatalyst\System.Drawing.Skia.dll" target="lib\net8.0-maccatalyst17.0\System.Drawing.Skia.dll" />
+    <file src="bin\Release\net8.0-maccatalyst\System.Drawing.Skia.pdb" target="lib\net8.0-maccatalyst17.0\System.Drawing.Skia.pdb" />
+
+    <!-- .NET 8.0 tvOS -->
+    <file src="bin\Release\net8.0-tvos\System.Drawing.Skia.dll" target="lib\net8.0-tvos17.0\System.Drawing.Skia.dll" />
+    <file src="bin\Release\net8.0-tvos\System.Drawing.Skia.pdb" target="lib\net8.0-tvos17.0\System.Drawing.Skia.pdb" />
+
+    <!-- .NET 8.0 Browser / WebAssembly -->
+    <file src="bin\Release\net8.0-browser\System.Drawing.Skia.dll" target="lib\net8.0-browser1.0\System.Drawing.Skia.dll" />
+    <file src="bin\Release\net8.0-browser\System.Drawing.Skia.pdb" target="lib\net8.0-browser1.0\System.Drawing.Skia.pdb" />
+
     <!-- .NET 9.0 (Portable & Linux) -->
     <file src="bin\Release\net9.0\System.Drawing.Skia.dll" target="lib\net9.0\System.Drawing.Skia.dll" />
     <file src="bin\Release\net9.0\System.Drawing.Skia.pdb" target="lib\net9.0\System.Drawing.Skia.pdb" />
 
     <!-- .NET 9.0 Windows -->
-    <file src="bin\Release\net9.0\System.Drawing.Skia.dll" target="lib\net9.0-windows7.0\System.Drawing.Skia.dll" />
-    <file src="bin\Release\net9.0\System.Drawing.Skia.pdb" target="lib\net9.0-windows7.0\System.Drawing.Skia.pdb" />
+    <file src="bin\Release\net9.0-windows\System.Drawing.Skia.dll" target="lib\net9.0-windows7.0\System.Drawing.Skia.dll" />
+    <file src="bin\Release\net9.0-windows\System.Drawing.Skia.pdb" target="lib\net9.0-windows7.0\System.Drawing.Skia.pdb" />
 
     <!-- .NET 9.0 macOS -->
-    <file src="bin\Release\net9.0\System.Drawing.Skia.dll" target="lib\net9.0-macos14.0\System.Drawing.Skia.dll" />
-    <file src="bin\Release\net9.0\System.Drawing.Skia.pdb" target="lib\net9.0-macos14.0\System.Drawing.Skia.pdb" />
+    <file src="bin\Release\net9.0-macos\System.Drawing.Skia.dll" target="lib\net9.0-macos14.0\System.Drawing.Skia.dll" />
+    <file src="bin\Release\net9.0-macos\System.Drawing.Skia.pdb" target="lib\net9.0-macos14.0\System.Drawing.Skia.pdb" />
 
     <!-- .NET 9.0 Android -->
-    <file src="bin\Release\net9.0\System.Drawing.Skia.dll" target="lib\net9.0-android34.0\System.Drawing.Skia.dll" />
-    <file src="bin\Release\net9.0\System.Drawing.Skia.pdb" target="lib\net9.0-android34.0\System.Drawing.Skia.pdb" />
+    <file src="bin\Release\net9.0-android\System.Drawing.Skia.dll" target="lib\net9.0-android34.0\System.Drawing.Skia.dll" />
+    <file src="bin\Release\net9.0-android\System.Drawing.Skia.pdb" target="lib\net9.0-android34.0\System.Drawing.Skia.pdb" />
 
     <!-- .NET 9.0 iOS -->
-    <file src="bin\Release\net9.0\System.Drawing.Skia.dll" target="lib\net9.0-ios17.0\System.Drawing.Skia.dll" />
-    <file src="bin\Release\net9.0\System.Drawing.Skia.pdb" target="lib\net9.0-ios17.0\System.Drawing.Skia.pdb" />
+    <file src="bin\Release\net9.0-ios\System.Drawing.Skia.dll" target="lib\net9.0-ios17.0\System.Drawing.Skia.dll" />
+    <file src="bin\Release\net9.0-ios\System.Drawing.Skia.pdb" target="lib\net9.0-ios17.0\System.Drawing.Skia.pdb" />
 
     <!-- .NET 9.0 Mac Catalyst -->
-    <file src="bin\Release\net9.0\System.Drawing.Skia.dll" target="lib\net9.0-maccatalyst17.0\System.Drawing.Skia.dll" />
-    <file src="bin\Release\net9.0\System.Drawing.Skia.pdb" target="lib\net9.0-maccatalyst17.0\System.Drawing.Skia.pdb" />
+    <file src="bin\Release\net9.0-maccatalyst\System.Drawing.Skia.dll" target="lib\net9.0-maccatalyst17.0\System.Drawing.Skia.dll" />
+    <file src="bin\Release\net9.0-maccatalyst\System.Drawing.Skia.pdb" target="lib\net9.0-maccatalyst17.0\System.Drawing.Skia.pdb" />
 
     <!-- .NET 9.0 tvOS -->
-    <file src="bin\Release\net9.0\System.Drawing.Skia.dll" target="lib\net9.0-tvos17.0\System.Drawing.Skia.dll" />
-    <file src="bin\Release\net9.0\System.Drawing.Skia.pdb" target="lib\net9.0-tvos17.0\System.Drawing.Skia.pdb" />
+    <file src="bin\Release\net9.0-tvos\System.Drawing.Skia.dll" target="lib\net9.0-tvos17.0\System.Drawing.Skia.dll" />
+    <file src="bin\Release\net9.0-tvos\System.Drawing.Skia.pdb" target="lib\net9.0-tvos17.0\System.Drawing.Skia.pdb" />
 
     <!-- .NET 9.0 Browser / WebAssembly -->
     <file src="bin\Release\net9.0-browser\System.Drawing.Skia.dll" target="lib\net9.0-browser1.0\System.Drawing.Skia.dll" />
@@ -135,31 +239,63 @@
     <file src="bin\Release\net10.0\System.Drawing.Skia.pdb" target="lib\net10.0\System.Drawing.Skia.pdb" />
 
     <!-- .NET 10.0 Windows -->
-    <file src="bin\Release\net10.0\System.Drawing.Skia.dll" target="lib\net10.0-windows7.0\System.Drawing.Skia.dll" />
-    <file src="bin\Release\net10.0\System.Drawing.Skia.pdb" target="lib\net10.0-windows7.0\System.Drawing.Skia.pdb" />
+    <file src="bin\Release\net10.0-windows\System.Drawing.Skia.dll" target="lib\net10.0-windows7.0\System.Drawing.Skia.dll" />
+    <file src="bin\Release\net10.0-windows\System.Drawing.Skia.pdb" target="lib\net10.0-windows7.0\System.Drawing.Skia.pdb" />
 
     <!-- .NET 10.0 macOS -->
-    <file src="bin\Release\net10.0\System.Drawing.Skia.dll" target="lib\net10.0-macos14.0\System.Drawing.Skia.dll" />
-    <file src="bin\Release\net10.0\System.Drawing.Skia.pdb" target="lib\net10.0-macos14.0\System.Drawing.Skia.pdb" />
+    <file src="bin\Release\net10.0-macos\System.Drawing.Skia.dll" target="lib\net10.0-macos14.0\System.Drawing.Skia.dll" />
+    <file src="bin\Release\net10.0-macos\System.Drawing.Skia.pdb" target="lib\net10.0-macos14.0\System.Drawing.Skia.pdb" />
 
     <!-- .NET 10.0 Android -->
-    <file src="bin\Release\net10.0\System.Drawing.Skia.dll" target="lib\net10.0-android34.0\System.Drawing.Skia.dll" />
-    <file src="bin\Release\net10.0\System.Drawing.Skia.pdb" target="lib\net10.0-android34.0\System.Drawing.Skia.pdb" />
+    <file src="bin\Release\net10.0-android\System.Drawing.Skia.dll" target="lib\net10.0-android34.0\System.Drawing.Skia.dll" />
+    <file src="bin\Release\net10.0-android\System.Drawing.Skia.pdb" target="lib\net10.0-android34.0\System.Drawing.Skia.pdb" />
 
     <!-- .NET 10.0 iOS -->
-    <file src="bin\Release\net10.0\System.Drawing.Skia.dll" target="lib\net10.0-ios17.0\System.Drawing.Skia.dll" />
-    <file src="bin\Release\net10.0\System.Drawing.Skia.pdb" target="lib\net10.0-ios17.0\System.Drawing.Skia.pdb" />
+    <file src="bin\Release\net10.0-ios\System.Drawing.Skia.dll" target="lib\net10.0-ios17.0\System.Drawing.Skia.dll" />
+    <file src="bin\Release\net10.0-ios\System.Drawing.Skia.pdb" target="lib\net10.0-ios17.0\System.Drawing.Skia.pdb" />
 
     <!-- .NET 10.0 Mac Catalyst -->
-    <file src="bin\Release\net10.0\System.Drawing.Skia.dll" target="lib\net10.0-maccatalyst17.0\System.Drawing.Skia.dll" />
-    <file src="bin\Release\net10.0\System.Drawing.Skia.pdb" target="lib\net10.0-maccatalyst17.0\System.Drawing.Skia.pdb" />
+    <file src="bin\Release\net10.0-maccatalyst\System.Drawing.Skia.dll" target="lib\net10.0-maccatalyst17.0\System.Drawing.Skia.dll" />
+    <file src="bin\Release\net10.0-maccatalyst\System.Drawing.Skia.pdb" target="lib\net10.0-maccatalyst17.0\System.Drawing.Skia.pdb" />
 
     <!-- .NET 10.0 tvOS -->
-    <file src="bin\Release\net10.0\System.Drawing.Skia.dll" target="lib\net10.0-tvos17.0\System.Drawing.Skia.dll" />
-    <file src="bin\Release\net10.0\System.Drawing.Skia.pdb" target="lib\net10.0-tvos17.0\System.Drawing.Skia.pdb" />
+    <file src="bin\Release\net10.0-tvos\System.Drawing.Skia.dll" target="lib\net10.0-tvos17.0\System.Drawing.Skia.dll" />
+    <file src="bin\Release\net10.0-tvos\System.Drawing.Skia.pdb" target="lib\net10.0-tvos17.0\System.Drawing.Skia.pdb" />
 
     <!-- .NET 10.0 Browser / WebAssembly -->
     <file src="bin\Release\net10.0-browser\System.Drawing.Skia.dll" target="lib\net10.0-browser1.0\System.Drawing.Skia.dll" />
     <file src="bin\Release\net10.0-browser\System.Drawing.Skia.pdb" target="lib\net10.0-browser1.0\System.Drawing.Skia.pdb" />
+
+    <!-- .NET 11.0 (Portable, Linux & FreeBSD) -->
+    <file src="bin\Release\net11.0\System.Drawing.Skia.dll" target="lib\net11.0\System.Drawing.Skia.dll" />
+    <file src="bin\Release\net11.0\System.Drawing.Skia.pdb" target="lib\net11.0\System.Drawing.Skia.pdb" />
+
+    <!-- .NET 11.0 Windows -->
+    <file src="bin\Release\net11.0-windows\System.Drawing.Skia.dll" target="lib\net11.0-windows7.0\System.Drawing.Skia.dll" />
+    <file src="bin\Release\net11.0-windows\System.Drawing.Skia.pdb" target="lib\net11.0-windows7.0\System.Drawing.Skia.pdb" />
+
+    <!-- .NET 11.0 macOS -->
+    <file src="bin\Release\net11.0-macos\System.Drawing.Skia.dll" target="lib\net11.0-macos14.0\System.Drawing.Skia.dll" />
+    <file src="bin\Release\net11.0-macos\System.Drawing.Skia.pdb" target="lib\net11.0-macos14.0\System.Drawing.Skia.pdb" />
+
+    <!-- .NET 11.0 Android -->
+    <file src="bin\Release\net11.0-android\System.Drawing.Skia.dll" target="lib\net11.0-android34.0\System.Drawing.Skia.dll" />
+    <file src="bin\Release\net11.0-android\System.Drawing.Skia.pdb" target="lib\net11.0-android34.0\System.Drawing.Skia.pdb" />
+
+    <!-- .NET 11.0 iOS -->
+    <file src="bin\Release\net11.0-ios\System.Drawing.Skia.dll" target="lib\net11.0-ios17.0\System.Drawing.Skia.dll" />
+    <file src="bin\Release\net11.0-ios\System.Drawing.Skia.pdb" target="lib\net11.0-ios17.0\System.Drawing.Skia.pdb" />
+
+    <!-- .NET 11.0 Mac Catalyst -->
+    <file src="bin\Release\net11.0-maccatalyst\System.Drawing.Skia.dll" target="lib\net11.0-maccatalyst17.0\System.Drawing.Skia.dll" />
+    <file src="bin\Release\net11.0-maccatalyst\System.Drawing.Skia.pdb" target="lib\net11.0-maccatalyst17.0\System.Drawing.Skia.pdb" />
+
+    <!-- .NET 11.0 tvOS -->
+    <file src="bin\Release\net11.0-tvos\System.Drawing.Skia.dll" target="lib\net11.0-tvos17.0\System.Drawing.Skia.dll" />
+    <file src="bin\Release\net11.0-tvos\System.Drawing.Skia.pdb" target="lib\net11.0-tvos17.0\System.Drawing.Skia.pdb" />
+
+    <!-- .NET 11.0 Browser / WebAssembly -->
+    <file src="bin\Release\net11.0-browser\System.Drawing.Skia.dll" target="lib\net11.0-browser1.0\System.Drawing.Skia.dll" />
+    <file src="bin\Release\net11.0-browser\System.Drawing.Skia.pdb" target="lib\net11.0-browser1.0\System.Drawing.Skia.pdb" />
   </files>
 </package>

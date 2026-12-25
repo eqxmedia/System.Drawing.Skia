@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Drawing.Internals;
 using System.Drawing.Interop;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Serialization;
 using SkiaSharp;
@@ -221,6 +223,131 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
 
     /// <summary>Gets the line spacing of this font.</summary>
     public int Height => (int)Math.Ceiling(GetHeight());
+
+    /// <summary>Creates a GDI logical font (LOGFONT) structure from this <see cref="Font"/>.</summary>
+    public void ToLogFont(object logFont) => ToLogFont(logFont, null);
+
+    /// <summary>Creates a GDI logical font (LOGFONT) structure from this <see cref="Font"/>.</summary>
+    public void ToLogFont(object logFont, Graphics? graphics)
+    {
+        ArgumentNullException.ThrowIfNull(logFont);
+        Type type = logFont.GetType();
+        const BindingFlags Flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+        float dpi = graphics?.DpiY ?? SystemDisplayDpi.DpiY;
+        int lfHeight = -(int)MathF.Round(SkiaExtensions.ToPixels(Size, Unit, dpi));
+
+        SetLogFontField(type, logFont, "lfHeight", lfHeight, Flags);
+        SetLogFontField(type, logFont, "lfWidth", 0, Flags);
+        SetLogFontField(type, logFont, "lfEscapement", 0, Flags);
+        SetLogFontField(type, logFont, "lfOrientation", 0, Flags);
+        SetLogFontField(type, logFont, "lfWeight", Bold ? 700 : 400, Flags);
+        SetLogFontField(type, logFont, "lfItalic", (byte)(Italic ? 1 : 0), Flags);
+        SetLogFontField(type, logFont, "lfUnderline", (byte)(Underline ? 1 : 0), Flags);
+        SetLogFontField(type, logFont, "lfStrikeOut", (byte)(Strikeout ? 1 : 0), Flags);
+        SetLogFontField(type, logFont, "lfCharSet", GdiCharSet, Flags);
+        SetLogFontField(type, logFont, "lfFaceName", GdiVerticalFont ? "@" + Name : Name, Flags);
+    }
+
+    /// <summary>Creates a <see cref="Font"/> from the specified GDI logical font (LOGFONT) structure.</summary>
+    public static Font FromLogFont(object lf) => FromLogFont(lf, IntPtr.Zero);
+
+    /// <summary>Creates a <see cref="Font"/> from the specified GDI logical font (LOGFONT) structure and device context.</summary>
+    public static Font FromLogFont(object lf, IntPtr hdc)
+    {
+        ArgumentNullException.ThrowIfNull(lf);
+        Type type = lf.GetType();
+        const BindingFlags Flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+        string faceName = GetLogFontString(type, lf, "lfFaceName", Flags) ?? "Arial";
+        bool vertical = faceName.StartsWith('@');
+        if (vertical)
+        {
+            faceName = faceName[1..];
+        }
+
+        int lfHeight = GetLogFontInt(type, lf, "lfHeight", Flags, -12);
+        int lfWeight = GetLogFontInt(type, lf, "lfWeight", Flags, 400);
+        byte lfItalic = (byte)GetLogFontInt(type, lf, "lfItalic", Flags, 0);
+        byte lfUnderline = (byte)GetLogFontInt(type, lf, "lfUnderline", Flags, 0);
+        byte lfStrikeOut = (byte)GetLogFontInt(type, lf, "lfStrikeOut", Flags, 0);
+        byte lfCharSet = (byte)GetLogFontInt(type, lf, "lfCharSet", Flags, 1);
+
+        FontStyle style = FontStyle.Regular;
+        if (lfWeight >= 600)
+        {
+            style |= FontStyle.Bold;
+        }
+
+        if (lfItalic != 0)
+        {
+            style |= FontStyle.Italic;
+        }
+
+        if (lfUnderline != 0)
+        {
+            style |= FontStyle.Underline;
+        }
+
+        if (lfStrikeOut != 0)
+        {
+            style |= FontStyle.Strikeout;
+        }
+
+        float pixelHeight = lfHeight != 0 ? MathF.Abs(lfHeight) : 12f;
+        float emSizePoints = pixelHeight * SkiaExtensions.PointsPerInch / SystemDisplayDpi.DpiY;
+        return new Font(faceName, emSizePoints, style, GraphicsUnit.Point, lfCharSet, vertical);
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "LOGFONT struct/class fields are caller-defined reflection targets matching System.Drawing.Common.")]
+    private static void SetLogFontField(Type type, object target, string name, object value, BindingFlags flags)
+    {
+        FieldInfo? field = type.GetField(name, flags);
+        if (field is null)
+        {
+            return;
+        }
+
+        if (field.FieldType == value.GetType())
+        {
+            field.SetValue(target, value);
+        }
+        else if (field.FieldType == typeof(int))
+        {
+            field.SetValue(target, Convert.ToInt32(value));
+        }
+        else if (field.FieldType == typeof(byte))
+        {
+            field.SetValue(target, Convert.ToByte(value));
+        }
+        else if (field.FieldType == typeof(bool))
+        {
+            field.SetValue(target, Convert.ToInt32(value) != 0);
+        }
+        else if (field.FieldType == typeof(string))
+        {
+            field.SetValue(target, Convert.ToString(value) ?? string.Empty);
+        }
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "LOGFONT struct/class fields are caller-defined reflection targets matching System.Drawing.Common.")]
+    private static int GetLogFontInt(Type type, object source, string name, BindingFlags flags, int defaultValue)
+    {
+        FieldInfo? field = type.GetField(name, flags);
+        if (field?.GetValue(source) is { } val)
+        {
+            return val is bool b ? (b ? 1 : 0) : Convert.ToInt32(val);
+        }
+
+        return defaultValue;
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "LOGFONT struct/class fields are caller-defined reflection targets matching System.Drawing.Common.")]
+    private static string? GetLogFontString(Type type, object source, string name, BindingFlags flags)
+    {
+        FieldInfo? field = type.GetField(name, flags);
+        return field?.GetValue(source) as string;
+    }
 
     /// <summary>Returns the line spacing, in pixels, of this font.</summary>
     public float GetHeight() => GetHeight(SystemDisplayDpi.DpiY);
@@ -663,6 +790,22 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
 
         return new Font(name, size, style, GraphicsUnit.Pixel, logFont.lfCharSet);
     }
+
+    /// <summary>Creates a <see cref="Font"/> from the specified Windows handle to a device context.</summary>
+    public static Font FromHdc(IntPtr hdc) => GdiHandleInterop.FontFromHdc(hdc);
+
+    /// <summary>Creates a <see cref="Font"/> from the specified Windows handle.</summary>
+    public static Font FromHfont(IntPtr hfont) => GdiHandleInterop.FontFromHfont(hfont);
+
+    /// <summary>Returns a handle to this <see cref="Font"/>.</summary>
+    public IntPtr ToHfont()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return GdiHandleInterop.CreateHfont(this);
+    }
+
+    /// <summary>Allows an object to try to free resources and perform other cleanup operations before it is reclaimed by garbage collection.</summary>
+    ~Font() => Dispose();
 
     /// <summary>Releases all resources used by this <see cref="Font"/>.</summary>
     public void Dispose()

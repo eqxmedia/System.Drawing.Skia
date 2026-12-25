@@ -185,9 +185,7 @@ public static class SystemIcons
                 break;
         }
 
-        using SKData data = bmp.Encode(SKEncodedImageFormat.Png, 100);
-        using var ms = new MemoryStream(data.ToArray());
-        return new Icon(ms, size, size);
+        return new Icon(bmp.Copy());
     }
 
     private static void DrawGlossyCircle(SKCanvas canvas, float cx, float cy, float r, int size, SKColor topColor, SKColor bottomColor, SKColor rimColor)

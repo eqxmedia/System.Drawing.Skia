@@ -1,0 +1,148 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - master
+      - dev
+  pull_request:
+    branches:
+      - master
+      - dev
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' && github.ref != 'refs/heads/dev' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }}, .NET ${{ matrix.dotnet-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            dotnet-version: '8.0.x'
+          - os: ubuntu-latest
+            dotnet-version: '9.0.x'
+          - os: ubuntu-latest
+            dotnet-version: '10.0.x'
+          - os: ubuntu-latest
+            dotnet-version: '11.0.x'
+            verify-format: true
+          - os: windows-latest
+            dotnet-version: '10.0.x'
+            verify-samples: true
+          - os: macos-latest
+            dotnet-version: '10.0.x'
+            full-workloads: true
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET ${{ matrix.dotnet-version }}
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ matrix.dotnet-version }}
+
+      - name: Install mobile, Apple & WebAssembly workloads
+        if: matrix.full-workloads == true
+        run: |
+          dotnet workload install android ios maccatalyst macos tvos wasm-tools
+          dotnet build src/System.Drawing.Skia/System.Drawing.Skia.csproj -t:InstallAndroidDependencies -f net10.0-android -p:AcceptAndroidSDKLicenses=True
+
+      - name: Verify code formatting
+        if: matrix.verify-format == true
+        run: dotnet format src/System.Drawing.Skia/System.Drawing.Skia.csproj --verify-no-changes
+
+      - name: Build System.Drawing.Skia
+        run: dotnet build src/System.Drawing.Skia/System.Drawing.Skia.csproj -c Release -warnaserror
+
+      - name: Verify ScottPlot redirection sample (Windows)
+        if: matrix.verify-samples == true
+        shell: pwsh
+        run: |
+          dotnet build src/samples/ScottPlotRedirectSample/ScottPlotRedirectSample.WinForms/ScottPlotRedirectSample.WinForms.csproj -c Release
+          dotnet run --no-build -c Release --project src/samples/ScottPlotRedirectSample/ScottPlotRedirectSample.WinForms/ScottPlotRedirectSample.WinForms.csproj -- --verify
+
+  sonarqube-cloud:
+    name: SonarQube Cloud Analysis
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check SonarQube Cloud token
+        id: check-token
+        shell: bash
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [ -z "${SONAR_TOKEN}" ]; then
+            echo "::warning::SONAR_TOKEN secret is not configured. Skipping SonarQube Cloud analysis."
+            echo "configured=false" >> "${GITHUB_OUTPUT}"
+          else
+            echo "configured=true" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Setup .NET 10.0
+        if: steps.check-token.outputs.configured == 'true'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Setup Java 21
+        if: steps.check-token.outputs.configured == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Cache SonarQube Cloud packages
+        if: steps.check-token.outputs.configured == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.sonar/cache
+          key: ${{ runner.os }}-sonar
+          restore-keys: ${{ runner.os }}-sonar
+
+      - name: Cache SonarQube Cloud scanner
+        if: steps.check-token.outputs.configured == 'true'
+        id: cache-sonar-scanner
+        uses: actions/cache@v4
+        with:
+          path: ~/.dotnet/tools
+          key: ${{ runner.os }}-dotnet-sonarscanner
+          restore-keys: ${{ runner.os }}-dotnet-sonarscanner
+
+      - name: Install SonarScanner for .NET
+        if: steps.check-token.outputs.configured == 'true' && steps.cache-sonar-scanner.outputs.cache-hit != 'true'
+        run: dotnet tool install --global dotnet-sonarscanner
+
+      - name: Build and analyze with SonarQube Cloud
+        if: steps.check-token.outputs.configured == 'true'
+        shell: bash
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          export PATH="${HOME}/.dotnet/tools:${PATH}"
+          dotnet sonarscanner begin \
+            /k:"eqxmedianl_System.Drawing.Skia" \
+            /n:"System.Drawing.Skia" \
+            /o:"eqxmedianl" \
+            /d:sonar.token="${SONAR_TOKEN}" \
+            /d:sonar.host.url="https://sonarcloud.io" \
+            /d:sonar.scanner.skipJreProvisioning=true
+          dotnet build src/System.Drawing.Skia/System.Drawing.Skia.csproj -c Release -f net10.0 --no-incremental
+          dotnet sonarscanner end /d:sonar.token="${SONAR_TOKEN}"

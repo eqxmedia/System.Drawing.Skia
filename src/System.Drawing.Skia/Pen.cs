@@ -329,6 +329,11 @@ public sealed class Pen : MarshalByRefObject, ICloneable, IDisposable
         return Width;
     }
 
+    internal bool RequiresExplicitLineCaps
+        => StartCap != EndCap
+            || StartCap == LineCap.Triangle
+            || EndCap == LineCap.Triangle;
+
     private static SKStrokeCap MapLineCap(LineCap start, LineCap end)
     {
         LineCap effective = start != LineCap.Flat ? start : end;

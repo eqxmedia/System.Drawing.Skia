@@ -8,13 +8,21 @@
   <!-- Standalone defaults when System.Drawing.Skia lives in its own Git repository -->
   <PropertyGroup>
     <_DetectedSdkMajor Condition="'$(_DetectedSdkMajor)' == '' and '$(MSBuildSDKsPath)' != ''">$([System.Text.RegularExpressions.Regex]::Match('$(MSBuildSDKsPath)', '(?i)sdk[\\/](\d+)\.').Groups[1].Value)</_DetectedSdkMajor>
+    <DotNetTargetFramework Condition="'$(DotNetTargetFramework)' == '' and '$(_DetectedSdkMajor)' == '8'">net8.0</DotNetTargetFramework>
     <DotNetTargetFramework Condition="'$(DotNetTargetFramework)' == '' and '$(_DetectedSdkMajor)' == '9'">net9.0</DotNetTargetFramework>
+    <DotNetTargetFramework Condition="'$(DotNetTargetFramework)' == '' and '$(_DetectedSdkMajor)' == '11'">net11.0</DotNetTargetFramework>
     <DotNetTargetFramework Condition="'$(DotNetTargetFramework)' == '' and '$(_DetectedSdkMajor)' == '' and $([MSBuild]::VersionLessThan('$(MSBuildVersion)', '18.0'))">net9.0</DotNetTargetFramework>
     <DotNetTargetFramework Condition="'$(DotNetTargetFramework)' == ''">net10.0</DotNetTargetFramework>
 
     <DotNetWindowsTargetFramework Condition="'$(DotNetWindowsTargetFramework)' == ''">$(DotNetTargetFramework)-windows</DotNetWindowsTargetFramework>
+    <DotNetMacosTargetFramework Condition="'$(DotNetMacosTargetFramework)' == ''">$(DotNetTargetFramework)-macos</DotNetMacosTargetFramework>
     <DotNetBrowserTargetFramework Condition="'$(DotNetBrowserTargetFramework)' == ''">$(DotNetTargetFramework)-browser</DotNetBrowserTargetFramework>
     <DotNetAndroidTargetFramework Condition="'$(DotNetAndroidTargetFramework)' == ''">$(DotNetTargetFramework)-android</DotNetAndroidTargetFramework>
+    <DotNetIosTargetFramework Condition="'$(DotNetIosTargetFramework)' == ''">$(DotNetTargetFramework)-ios</DotNetIosTargetFramework>
+    <DotNetMacCatalystTargetFramework Condition="'$(DotNetMacCatalystTargetFramework)' == ''">$(DotNetTargetFramework)-maccatalyst</DotNetMacCatalystTargetFramework>
+    <DotNetTvosTargetFramework Condition="'$(DotNetTvosTargetFramework)' == ''">$(DotNetTargetFramework)-tvos</DotNetTvosTargetFramework>
+
+    <AvaloniaVersion Condition="'$(AvaloniaVersion)' == ''">12.2.2</AvaloniaVersion>
   </PropertyGroup>
 
   <!-- Place bin\ and obj\ at the repository root instead of inside src\ -->
