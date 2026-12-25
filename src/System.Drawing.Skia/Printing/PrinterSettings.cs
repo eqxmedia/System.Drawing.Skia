@@ -212,7 +212,7 @@ public class PrinterSettings : ICloneable
         => $"[PrinterSettings {PrinterName} Copies={Copies} Collate={Collate} Duplex={Duplex} FromPage={FromPage} LandscapeAngle={LandscapeAngle} MaximumCopies={MaximumCopies} OutputPort= ToPage={ToPage}]";
 
     /// <summary>Contains a collection of <see cref="PaperSize"/> objects.</summary>
-    public class PaperSizeCollection : ICollection, IEnumerable
+    public class PaperSizeCollection : ICollection
     {
         private readonly List<PaperSize> _items;
 
@@ -237,7 +237,7 @@ public class PrinterSettings : ICloneable
     }
 
     /// <summary>Contains a collection of <see cref="PaperSource"/> objects.</summary>
-    public class PaperSourceCollection : ICollection, IEnumerable
+    public class PaperSourceCollection : ICollection
     {
         private readonly List<PaperSource> _items;
 
@@ -262,7 +262,7 @@ public class PrinterSettings : ICloneable
     }
 
     /// <summary>Contains a collection of <see cref="PrinterResolution"/> objects.</summary>
-    public class PrinterResolutionCollection : ICollection, IEnumerable
+    public class PrinterResolutionCollection : ICollection
     {
         private readonly List<PrinterResolution> _items;
 
@@ -287,7 +287,7 @@ public class PrinterSettings : ICloneable
     }
 
     /// <summary>Contains a collection of <see cref="string"/> objects.</summary>
-    public class StringCollection : ICollection, IEnumerable, IEnumerable<string>
+    public class StringCollection : ICollection, IEnumerable<string>
     {
         private readonly List<string> _items;
 

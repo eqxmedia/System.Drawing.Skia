@@ -88,35 +88,7 @@ internal sealed class AsciiGlyphMetricsCache
         var gdiWidths = gdiMetricsFont.GetGlyphWidths(glyphs);
         var linearWidths = linearMetricsFont.GetGlyphWidths(glyphs);
         TrueTypeKerningCache.KerningMap kernMap = TrueTypeKerningCache.GetMap(typeface);
-        bool[]? canKernLeft = null;
-        if (!kernMap.IsEmpty)
-        {
-            var flags = new bool[AsciiCount];
-            bool any = false;
-            for (int l = 32; l < AsciiCount; l++)
-            {
-                ushort gl = glyphs[l];
-                if (gl == 0)
-                {
-                    continue;
-                }
-
-                for (int r = 32; r < AsciiCount; r++)
-                {
-                    ushort gr = glyphs[r];
-                    if (gr != 0 && kernMap.TryGetValue(gl, gr, out _))
-                    {
-                        flags[l] = true;
-                        any = true;
-                        break;
-                    }
-                }
-            }
-            if (any)
-            {
-                canKernLeft = flags;
-            }
-        }
+        bool[]? canKernLeft = kernMap.IsEmpty ? null : BuildCanKernLeft(glyphs, kernMap);
 
         var created = new AsciiGlyphMetricsCache(glyphs, gdiWidths, linearWidths, kernMap, canKernLeft);
         if (table.Count < MaxEntriesPerTypeface)
@@ -125,5 +97,36 @@ internal sealed class AsciiGlyphMetricsCache
         }
 
         return created;
+    }
+
+    private static bool[]? BuildCanKernLeft(ushort[] glyphs, TrueTypeKerningCache.KerningMap kernMap)
+    {
+        var flags = new bool[AsciiCount];
+        bool any = false;
+        for (int l = 32; l < AsciiCount; l++)
+        {
+            ushort gl = glyphs[l];
+            if (gl != 0 && HasAnyRightKernPair(gl, glyphs, kernMap))
+            {
+                flags[l] = true;
+                any = true;
+            }
+        }
+
+        return any ? flags : null;
+    }
+
+    private static bool HasAnyRightKernPair(ushort leftGlyph, ushort[] glyphs, TrueTypeKerningCache.KerningMap kernMap)
+    {
+        for (int r = 32; r < AsciiCount; r++)
+        {
+            ushort gr = glyphs[r];
+            if (gr != 0 && kernMap.TryGetValue(leftGlyph, gr, out _))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

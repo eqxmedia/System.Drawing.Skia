@@ -113,32 +113,42 @@ internal static class TextPreprocessHelper
             return true;
         }
 
-        if (method == StringDigitSubstitute.Traditional)
+        if (method != StringDigitSubstitute.Traditional)
         {
-            if (isRtlBase)
+            return false;
+        }
+
+        return isRtlBase || HasPrecedingRtlScriptLetter(text, index);
+    }
+
+    private static bool HasPrecedingRtlScriptLetter(ReadOnlySpan<char> text, int index)
+    {
+        // Look backwards for the nearest strong directional letter.
+        for (int i = index - 1; i >= 0; i--)
+        {
+            char c = text[i];
+            if (IsRtlOrIndicScriptChar(c))
             {
                 return true;
             }
 
-            // Look backwards for the nearest strong directional letter.
-            for (int i = index - 1; i >= 0; i--)
+            if (IsAsciiLetter(c))
             {
-                char c = text[i];
-                if ((c >= '\u0590' && c <= '\u08FF') || (c >= '\u0900' && c <= '\u18AF')
-                    || (c >= '\uFB1D' && c <= '\uFDFF') || (c >= '\uFE70' && c <= '\uFEFF'))
-                {
-                    return true;
-                }
-
-                if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'))
-                {
-                    return false;
-                }
+                return false;
             }
         }
 
         return false;
     }
+
+    private static bool IsRtlOrIndicScriptChar(char c)
+        => (c >= '\u0590' && c <= '\u08FF')
+            || (c >= '\u0900' && c <= '\u18AF')
+            || (c >= '\uFB1D' && c <= '\uFDFF')
+            || (c >= '\uFE70' && c <= '\uFEFF');
+
+    private static bool IsAsciiLetter(char c)
+        => (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
 
     /// <summary>
     /// Fast scan checking whether <paramref name="text"/> contains any format control characters.

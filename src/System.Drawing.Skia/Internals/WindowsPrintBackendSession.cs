@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 
 namespace System.Drawing.Internals;
 
-internal sealed unsafe class WindowsPrintBackendSession : IPrintBackendSession
+internal sealed class WindowsPrintBackendSession : IPrintBackendSession
 {
 #if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)
     private nint _printerDc;
@@ -68,7 +68,7 @@ internal sealed unsafe class WindowsPrintBackendSession : IPrintBackendSession
         {
             var docInfo = new DocInfoW
             {
-                Size = sizeof(DocInfoW),
+                Size = Marshal.SizeOf<DocInfoW>(),
                 DocName = pDocName,
                 Output = pOutput,
                 Datatype = 0,
@@ -220,7 +220,7 @@ internal sealed unsafe class WindowsPrintBackendSession : IPrintBackendSession
 
             var bmi = new BitmapInfoHeader
             {
-                Size = (uint)sizeof(BitmapInfoHeader),
+                Size = (uint)Marshal.SizeOf<BitmapInfoHeader>(),
                 Width = skBmp.Width,
                 Height = -skBmp.Height,
                 Planes = 1,

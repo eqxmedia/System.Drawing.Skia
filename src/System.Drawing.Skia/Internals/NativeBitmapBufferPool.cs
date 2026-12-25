@@ -8,14 +8,19 @@ namespace System.Drawing.Internals;
 /// Reuses already-committed memory pages via <see cref="SKBitmap.InstallPixels(SKImageInfo, IntPtr, int, SKBitmapReleaseDelegate, object?)"/>
 /// to avoid repeated OS page-fault and unmap overhead on desktop platforms.
 /// </summary>
-internal static unsafe class NativeBitmapBufferPool
+internal static class NativeBitmapBufferPool
 {
     private const int MinPooledBytes = 16 * 1024;
     private const int MaxSingleBufferBytes = 8 * 1024 * 1024;
     private const int MaxTotalPooledBytes = 24 * 1024 * 1024;
     private const int MaxPooledBuffers = 8;
 
+#if NET9_0_OR_GREATER
+    private static readonly Lock s_lock = new();
+#else
     private static readonly object s_lock = new();
+#endif
+    private static readonly byte[] s_zeroChunk = new byte[64 * 1024];
     private static readonly PooledBuffer?[] s_pool = new PooledBuffer?[MaxPooledBuffers];
     private static readonly SKBitmapReleaseDelegate s_releaseDelegate = OnReleasePixels;
     private static int s_count;
@@ -80,17 +85,31 @@ internal static unsafe class NativeBitmapBufferPool
         {
             if (zeroInitialize)
             {
-                NativeMemory.Clear((void*)found.Ptr, (nuint)byteCount);
+                ZeroMemory(found.Ptr, byteCount);
             }
 
             return found;
         }
 
         int capacity = (byteCount + 4095) & ~4095;
-        nint ptr = (nint)(zeroInitialize
-            ? NativeMemory.AllocZeroed((nuint)capacity)
-            : NativeMemory.Alloc((nuint)capacity));
+        nint ptr = Marshal.AllocHGlobal(capacity);
+        if (zeroInitialize)
+        {
+            ZeroMemory(ptr, byteCount);
+        }
+
         return new PooledBuffer(ptr, capacity);
+    }
+
+    private static void ZeroMemory(nint ptr, int byteCount)
+    {
+        int offset = 0;
+        while (offset < byteCount)
+        {
+            int chunk = Math.Min(s_zeroChunk.Length, byteCount - offset);
+            Marshal.Copy(s_zeroChunk, 0, ptr + offset, chunk);
+            offset += chunk;
+        }
     }
 
     private static void OnReleasePixels(IntPtr address, object? context)
@@ -102,7 +121,7 @@ internal static unsafe class NativeBitmapBufferPool
 
         if (context is not PooledBuffer buffer || buffer.Ptr != address)
         {
-            NativeMemory.Free((void*)address);
+            Marshal.FreeHGlobal(address);
             return;
         }
 
@@ -124,7 +143,7 @@ internal static unsafe class NativeBitmapBufferPool
             }
         }
 
-        NativeMemory.Free((void*)buffer.Ptr);
+        Marshal.FreeHGlobal(buffer.Ptr);
     }
 
     private sealed class PooledBuffer(nint ptr, int capacity)

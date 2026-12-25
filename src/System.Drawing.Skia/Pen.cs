@@ -1,4 +1,5 @@
 using System.Drawing.Drawing2D;
+using System.Drawing.Internals;
 using SkiaSharp;
 
 namespace System.Drawing;
@@ -165,30 +166,21 @@ public sealed class Pen : MarshalByRefObject, ICloneable, IDisposable
     internal bool TryGetReusableStrokeSettings(
         bool isAntialias,
         float deviceScale,
-        out SKColor color,
-        out float strokeWidth,
-        out SKStrokeCap cap,
-        out SKStrokeJoin join,
-        out float miterLimit,
-        out SKPathEffect? pathEffect)
+        out ReusableStrokeSettings settings)
     {
         if (Brush is not null and not SolidBrush)
         {
-            color = default;
-            strokeWidth = 0f;
-            cap = default;
-            join = default;
-            miterLimit = 0f;
-            pathEffect = null;
+            settings = default;
             return false;
         }
 
-        color = Color.ToSKColor();
-        strokeWidth = ComputeEffectiveStrokeWidth(isAntialias, deviceScale);
-        cap = MapLineCap(StartCap, EndCap);
-        join = MapLineJoin(LineJoin);
-        miterLimit = MiterLimit;
-        pathEffect = GetOrCreateDashPathEffect();
+        settings = new ReusableStrokeSettings(
+            Color.ToSKColor(),
+            ComputeEffectiveStrokeWidth(isAntialias, deviceScale),
+            MapLineCap(StartCap, EndCap),
+            MapLineJoin(LineJoin),
+            MiterLimit,
+            GetOrCreateDashPathEffect());
         return true;
     }
 
@@ -230,11 +222,12 @@ public sealed class Pen : MarshalByRefObject, ICloneable, IDisposable
             return null;
         }
 
+        const float Epsilon = 1e-6f;
         float scale = Math.Max(Width, DefaultPenWidth);
         if (_cachedPathEffect is not null
             && _cachedDashStyle == dashStyle
-            && _cachedDashWidth == scale
-            && _cachedDashOffset == DashOffset
+            && MathF.Abs(_cachedDashWidth - scale) < Epsilon
+            && MathF.Abs(_cachedDashOffset - DashOffset) < Epsilon
             && _cachedDashPatternVersion == _dashPatternVersion)
         {
             return _cachedPathEffect;

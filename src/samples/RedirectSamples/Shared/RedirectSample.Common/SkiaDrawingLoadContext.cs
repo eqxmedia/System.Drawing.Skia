@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 
 namespace RedirectSample.Common;
@@ -13,7 +14,9 @@ public sealed class SkiaDrawingLoadContext : AssemblyLoadContext
     private static readonly Assembly s_skiaAssembly = typeof(System.Drawing.Bitmap).Assembly;
     private readonly AssemblyDependencyResolver _resolver;
     private readonly string _facadeAssemblyPath;
+    private readonly bool _isolateLegacySystemDrawing;
     private Assembly? _facadeAssembly;
+    private Assembly? _legacySystemDrawingAssembly;
 
     public SkiaDrawingLoadContext(
         string pluginAssemblyPath,
@@ -23,6 +26,7 @@ public sealed class SkiaDrawingLoadContext : AssemblyLoadContext
     {
         _resolver = new AssemblyDependencyResolver(pluginAssemblyPath);
         _facadeAssemblyPath = facadeAssemblyPath;
+        _isolateLegacySystemDrawing = hookDefaultContextForLegacyNetFramework;
 
         if (hookDefaultContextForLegacyNetFramework)
         {
@@ -37,6 +41,16 @@ public sealed class SkiaDrawingLoadContext : AssemblyLoadContext
         if (string.Equals(assemblyName.Name, "System.Drawing.Common", StringComparison.OrdinalIgnoreCase))
         {
             return _facadeAssembly ??= LoadFromAssemblyPath(_facadeAssemblyPath);
+        }
+
+        if (_isolateLegacySystemDrawing &&
+            string.Equals(assemblyName.Name, "System.Drawing", StringComparison.OrdinalIgnoreCase))
+        {
+            string bclDrawingPath = Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "System.Drawing.dll");
+            if (File.Exists(bclDrawingPath))
+            {
+                return _legacySystemDrawingAssembly ??= LoadFromAssemblyPath(bclDrawingPath);
+            }
         }
 
         if (string.Equals(assemblyName.Name, "System.Drawing.Skia", StringComparison.OrdinalIgnoreCase))

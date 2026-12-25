@@ -58,7 +58,7 @@ public static class SystemIcons
         switch (stockIcon)
         {
             case StockIconId.Error:
-                DrawGlossyCircle(canvas, cx, cy, r, size, new SKColor(0xE0, 0x52, 0x52), new SKColor(0xA8, 0x0A, 0x0A), new SKColor(0xC8, 0xA8, 0xA8));
+                DrawGlossyCircle(canvas, cx, cy, r, size, new GlossyCirclePalette(new SKColor(0xE0, 0x52, 0x52), new SKColor(0xA8, 0x0A, 0x0A), new SKColor(0xC8, 0xA8, 0xA8)));
                 float d = r * 0.42f;
                 stroke.Color = SKColors.White;
                 stroke.StrokeWidth = MathF.Max(2f, size / 10f);
@@ -102,7 +102,7 @@ public static class SystemIcons
                 break;
 
             case StockIconId.Info:
-                DrawGlossyCircle(canvas, cx, cy, r, size, new SKColor(0x52, 0x7D, 0xE0), new SKColor(0x1C, 0x41, 0xB0), new SKColor(0xB8, 0xBC, 0xC6));
+                DrawGlossyCircle(canvas, cx, cy, r, size, new GlossyCirclePalette(new SKColor(0x52, 0x7D, 0xE0), new SKColor(0x1C, 0x41, 0xB0), new SKColor(0xB8, 0xBC, 0xC6)));
                 fill.Color = SKColors.White;
                 canvas.DrawCircle(cx, size * 0.29f, MathF.Max(1.4f, size * 0.06f), fill);
                 stroke.Color = SKColors.White;
@@ -111,7 +111,7 @@ public static class SystemIcons
                 break;
 
             case StockIconId.Help:
-                DrawGlossyCircle(canvas, cx, cy, r, size, new SKColor(0x46, 0x70, 0xD4), new SKColor(0x18, 0x40, 0xA2), new SKColor(0xB4, 0xB8, 0xC4));
+                DrawGlossyCircle(canvas, cx, cy, r, size, new GlossyCirclePalette(new SKColor(0x46, 0x70, 0xD4), new SKColor(0x18, 0x40, 0xA2), new SKColor(0xB4, 0xB8, 0xC4)));
                 fill.Color = SKColors.White;
                 using (SKTypeface tf = SKTypeface.FromFamilyName("Arial", SKFontStyle.Bold) ?? SKTypeface.Default)
                 using (var font = new SKFont(tf, size * 0.56f))
@@ -188,20 +188,22 @@ public static class SystemIcons
         return new Icon(bmp.Copy());
     }
 
-    private static void DrawGlossyCircle(SKCanvas canvas, float cx, float cy, float r, int size, SKColor topColor, SKColor bottomColor, SKColor rimColor)
+    private readonly record struct GlossyCirclePalette(SKColor TopColor, SKColor BottomColor, SKColor RimColor);
+
+    private static void DrawGlossyCircle(SKCanvas canvas, float cx, float cy, float r, int size, GlossyCirclePalette palette)
     {
         using var rim = new SKPaint
         {
             IsAntialias = true,
             Style = SKPaintStyle.Fill,
-            Color = rimColor,
+            Color = palette.RimColor,
         };
         canvas.DrawCircle(cx, cy, r + MathF.Max(1.2f, size * 0.045f), rim);
 
         using var grad = SKShader.CreateLinearGradient(
             new SKPoint(cx, cy - r),
             new SKPoint(cx, cy + r),
-            [topColor, bottomColor],
+            [palette.TopColor, palette.BottomColor],
             SKShaderTileMode.Clamp);
         using var fill = new SKPaint
         {

@@ -10,7 +10,7 @@ public abstract class ColorCurveEffect : Effect
 {
     private const int TableLength = 256;
 
-    internal ColorCurveEffect(CurveChannel channel)
+    private protected ColorCurveEffect(CurveChannel channel)
     {
         Channel = channel;
     }

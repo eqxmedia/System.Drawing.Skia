@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 
 namespace System.Drawing.Internals;
 
-internal static unsafe class DevModeInterop
+internal static class DevModeInterop
 {
     private const int DevModeWSize = 220;
     private const int CchDeviceName = 32;
@@ -39,14 +39,14 @@ internal static unsafe class DevModeInterop
         ArgumentNullException.ThrowIfNull(printer);
         ArgumentNullException.ThrowIfNull(page);
 
-        Span<byte> buffer = stackalloc byte[DevModeWSize];
-        buffer.Clear();
+        byte[] buffer = new byte[DevModeWSize];
+        Span<byte> span = buffer;
 
-        WriteFixedUtf16(buffer[..64], printer.PrinterName, CchDeviceName);
-        BinaryPrimitives.WriteUInt16LittleEndian(buffer.Slice(64, 2), SpecVersion);
-        BinaryPrimitives.WriteUInt16LittleEndian(buffer.Slice(66, 2), SpecVersion);
-        BinaryPrimitives.WriteUInt16LittleEndian(buffer.Slice(68, 2), DevModeWSize);
-        BinaryPrimitives.WriteUInt16LittleEndian(buffer.Slice(70, 2), 0);
+        WriteFixedUtf16(span[..64], printer.PrinterName, CchDeviceName);
+        BinaryPrimitives.WriteUInt16LittleEndian(span.Slice(64, 2), SpecVersion);
+        BinaryPrimitives.WriteUInt16LittleEndian(span.Slice(66, 2), SpecVersion);
+        BinaryPrimitives.WriteUInt16LittleEndian(span.Slice(68, 2), DevModeWSize);
+        BinaryPrimitives.WriteUInt16LittleEndian(span.Slice(70, 2), 0);
 
         uint fields = DmOrientation
             | DmPaperSize
@@ -62,13 +62,13 @@ internal static unsafe class DevModeInterop
             | DmCollate
             | DmFormName;
 
-        BinaryPrimitives.WriteUInt32LittleEndian(buffer.Slice(72, 4), fields);
-        BinaryPrimitives.WriteInt16LittleEndian(buffer.Slice(84, 2), 100);
-        BinaryPrimitives.WriteInt16LittleEndian(buffer.Slice(86, 2), printer.Copies);
-        BinaryPrimitives.WriteInt16LittleEndian(buffer.Slice(94, 2), MapDuplexToDevMode(printer.Duplex));
-        BinaryPrimitives.WriteInt16LittleEndian(buffer.Slice(100, 2), printer.Collate ? (short)1 : (short)0);
+        BinaryPrimitives.WriteUInt32LittleEndian(span.Slice(72, 4), fields);
+        BinaryPrimitives.WriteInt16LittleEndian(span.Slice(84, 2), 100);
+        BinaryPrimitives.WriteInt16LittleEndian(span.Slice(86, 2), printer.Copies);
+        BinaryPrimitives.WriteInt16LittleEndian(span.Slice(94, 2), MapDuplexToDevMode(printer.Duplex));
+        BinaryPrimitives.WriteInt16LittleEndian(span.Slice(100, 2), printer.Collate ? (short)1 : (short)0);
 
-        WritePageSettingsFields(buffer, page);
+        WritePageSettingsFields(span, page);
 
         return AllocateGlobalBuffer(buffer);
     }
@@ -89,7 +89,9 @@ internal static unsafe class DevModeInterop
 
         try
         {
-            var span = new Span<byte>((void*)ptr, DevModeWSize);
+            byte[] buffer = new byte[DevModeWSize];
+            Marshal.Copy(ptr, buffer, 0, DevModeWSize);
+            Span<byte> span = buffer;
             uint existingFields = BinaryPrimitives.ReadUInt32LittleEndian(span.Slice(72, 4));
             existingFields |= DmOrientation
                 | DmPaperSize
@@ -107,6 +109,7 @@ internal static unsafe class DevModeInterop
             }
 
             WritePageSettingsFields(span, page);
+            Marshal.Copy(buffer, 0, ptr, DevModeWSize);
         }
         finally
         {
@@ -130,7 +133,9 @@ internal static unsafe class DevModeInterop
 
         try
         {
-            var span = new ReadOnlySpan<byte>((void*)ptr, DevModeWSize);
+            byte[] buffer = new byte[DevModeWSize];
+            Marshal.Copy(ptr, buffer, 0, DevModeWSize);
+            ReadOnlySpan<byte> span = buffer;
             string deviceName = ReadFixedUtf16(span[..64]);
             if (!string.IsNullOrEmpty(deviceName))
             {
@@ -188,8 +193,9 @@ internal static unsafe class DevModeInterop
 
         try
         {
-            var span = new ReadOnlySpan<byte>((void*)ptr, DevModeWSize);
-            ApplySpanToPageSettings(span, page);
+            byte[] buffer = new byte[DevModeWSize];
+            Marshal.Copy(ptr, buffer, 0, DevModeWSize);
+            ApplySpanToPageSettings(buffer, page);
         }
         finally
         {
@@ -203,9 +209,19 @@ internal static unsafe class DevModeInterop
 
         const string Driver = "WINSPOOL";
         string device = printer.PrinterName ?? string.Empty;
-        string output = printer.PrintToFile
-            ? (!string.IsNullOrEmpty(printer.PrintFileName) ? printer.PrintFileName : "FILE:")
-            : "PORTPROMPT:";
+        string output;
+        if (!printer.PrintToFile)
+        {
+            output = "PORTPROMPT:";
+        }
+        else if (!string.IsNullOrEmpty(printer.PrintFileName))
+        {
+            output = printer.PrintFileName;
+        }
+        else
+        {
+            output = "FILE:";
+        }
 
         int headerChars = 4;
         int driverOffset = headerChars;
@@ -225,7 +241,7 @@ internal static unsafe class DevModeInterop
         WriteNullTerminatedUtf16(span[(deviceOffset * 2)..], device);
         WriteNullTerminatedUtf16(span[(outputOffset * 2)..], output);
 
-        return AllocateGlobalBuffer(span);
+        return AllocateGlobalBuffer(buffer);
     }
 
     public static void ApplyHdevnamesToPrinterSettings(nint hdevnames, PrinterSettings printer)
@@ -244,7 +260,9 @@ internal static unsafe class DevModeInterop
 
         try
         {
-            var header = new ReadOnlySpan<byte>((void*)ptr, 8);
+            byte[] headerBytes = new byte[8];
+            Marshal.Copy(ptr, headerBytes, 0, 8);
+            ReadOnlySpan<byte> header = headerBytes;
             ushort deviceOffset = BinaryPrimitives.ReadUInt16LittleEndian(header.Slice(2, 2));
             ushort outputOffset = BinaryPrimitives.ReadUInt16LittleEndian(header.Slice(4, 2));
 
@@ -307,24 +325,7 @@ internal static unsafe class DevModeInterop
 
         if ((fields & (DmPaperSize | DmPaperLength | DmPaperWidth | DmFormName)) != 0)
         {
-            short rawKind = (fields & DmPaperSize) != 0
-                ? BinaryPrimitives.ReadInt16LittleEndian(span.Slice(78, 2))
-                : (short)page.PaperSize.RawKind;
-            int height = (fields & DmPaperLength) != 0
-                ? Math.Max(1, (int)Math.Round(BinaryPrimitives.ReadInt16LittleEndian(span.Slice(80, 2)) * 100.0 / 254.0))
-                : page.PaperSize.Height;
-            int width = (fields & DmPaperWidth) != 0
-                ? Math.Max(1, (int)Math.Round(BinaryPrimitives.ReadInt16LittleEndian(span.Slice(82, 2)) * 100.0 / 254.0))
-                : page.PaperSize.Width;
-            string formName = (fields & DmFormName) != 0
-                ? ReadFixedUtf16(span.Slice(102, 64))
-                : page.PaperSize.PaperName;
-            if (string.IsNullOrEmpty(formName))
-            {
-                formName = ((PaperKind)rawKind).ToString();
-            }
-
-            page.PaperSize = new PaperSize((PaperKind)rawKind, formName, width, height);
+            ApplyPaperSizeFromSpan(span, fields, page);
         }
 
         if ((fields & DmDefaultSource) != 0)
@@ -336,29 +337,58 @@ internal static unsafe class DevModeInterop
 
         if ((fields & (DmPrintQuality | DmYResolution)) != 0)
         {
-            short quality = BinaryPrimitives.ReadInt16LittleEndian(span.Slice(90, 2));
-            short yRes = BinaryPrimitives.ReadInt16LittleEndian(span.Slice(96, 2));
-            if (quality < 0)
-            {
-                var resKind = (PrinterResolutionKind)quality;
-                int dpi = resKind switch
-                {
-                    PrinterResolutionKind.High => 600,
-                    PrinterResolutionKind.Medium => 300,
-                    PrinterResolutionKind.Low => 150,
-                    PrinterResolutionKind.Draft => 72,
-                    _ => yRes > 0 ? yRes : 300,
-                };
-                page.PrinterResolution = new PrinterResolution(resKind, dpi, yRes > 0 ? yRes : dpi);
-            }
-            else if (quality > 0 || yRes > 0)
-            {
-                int xDpi = quality > 0 ? quality : yRes;
-                int yDpi = yRes > 0 ? yRes : xDpi;
-                page.PrinterResolution = new PrinterResolution(PrinterResolutionKind.Custom, xDpi, yDpi);
-            }
+            ApplyResolutionFromSpan(span, page);
         }
     }
+
+    private static void ApplyPaperSizeFromSpan(ReadOnlySpan<byte> span, uint fields, PageSettings page)
+    {
+        short rawKind = (fields & DmPaperSize) != 0
+            ? BinaryPrimitives.ReadInt16LittleEndian(span.Slice(78, 2))
+            : (short)page.PaperSize.RawKind;
+        int height = (fields & DmPaperLength) != 0
+            ? Math.Max(1, (int)Math.Round(BinaryPrimitives.ReadInt16LittleEndian(span.Slice(80, 2)) * 100.0 / 254.0))
+            : page.PaperSize.Height;
+        int width = (fields & DmPaperWidth) != 0
+            ? Math.Max(1, (int)Math.Round(BinaryPrimitives.ReadInt16LittleEndian(span.Slice(82, 2)) * 100.0 / 254.0))
+            : page.PaperSize.Width;
+        string formName = (fields & DmFormName) != 0
+            ? ReadFixedUtf16(span.Slice(102, 64))
+            : page.PaperSize.PaperName;
+        if (string.IsNullOrEmpty(formName))
+        {
+            formName = ((PaperKind)rawKind).ToString();
+        }
+
+        page.PaperSize = new PaperSize((PaperKind)rawKind, formName, width, height);
+    }
+
+    private static void ApplyResolutionFromSpan(ReadOnlySpan<byte> span, PageSettings page)
+    {
+        short quality = BinaryPrimitives.ReadInt16LittleEndian(span.Slice(90, 2));
+        short yRes = BinaryPrimitives.ReadInt16LittleEndian(span.Slice(96, 2));
+        if (quality < 0)
+        {
+            var resKind = (PrinterResolutionKind)quality;
+            int dpi = MapResolutionKindToDpi(resKind, yRes);
+            page.PrinterResolution = new PrinterResolution(resKind, dpi, yRes > 0 ? yRes : dpi);
+        }
+        else if (quality > 0 || yRes > 0)
+        {
+            int xDpi = quality > 0 ? quality : yRes;
+            int yDpi = yRes > 0 ? yRes : xDpi;
+            page.PrinterResolution = new PrinterResolution(PrinterResolutionKind.Custom, xDpi, yDpi);
+        }
+    }
+
+    private static int MapResolutionKindToDpi(PrinterResolutionKind resKind, short yRes) => resKind switch
+    {
+        PrinterResolutionKind.High => 600,
+        PrinterResolutionKind.Medium => 300,
+        PrinterResolutionKind.Low => 150,
+        PrinterResolutionKind.Draft => 72,
+        _ => yRes > 0 ? yRes : 300,
+    };
 
     private static short MapDuplexToDevMode(Duplex duplex) => duplex switch
     {
@@ -411,7 +441,7 @@ internal static unsafe class DevModeInterop
         return length == 0 ? string.Empty : new string(chars[..length]);
     }
 
-    private static nint AllocateGlobalBuffer(ReadOnlySpan<byte> data)
+    private static nint AllocateGlobalBuffer(byte[] data)
     {
 #if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)
         if (OperatingSystem.IsWindows())
@@ -420,19 +450,19 @@ internal static unsafe class DevModeInterop
             nint hGlobal = GlobalAlloc(GmemMoveableZeroInit, (nuint)data.Length);
             if (hGlobal == 0)
             {
-                throw new OutOfMemoryException("GlobalAlloc failed.");
+                throw new InvalidOperationException("GlobalAlloc failed.");
             }
 
             nint locked = GlobalLock(hGlobal);
             if (locked == 0)
             {
                 GlobalFree(hGlobal);
-                throw new OutOfMemoryException("GlobalLock failed.");
+                throw new InvalidOperationException("GlobalLock failed.");
             }
 
             try
             {
-                data.CopyTo(new Span<byte>((void*)locked, data.Length));
+                Marshal.Copy(data, 0, locked, data.Length);
             }
             finally
             {
@@ -444,7 +474,7 @@ internal static unsafe class DevModeInterop
 #endif
 
         nint mem = Marshal.AllocHGlobal(data.Length);
-        data.CopyTo(new Span<byte>((void*)mem, data.Length));
+        Marshal.Copy(data, 0, mem, data.Length);
         return mem;
     }
 

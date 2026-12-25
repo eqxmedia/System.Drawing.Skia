@@ -1,5 +1,6 @@
 #if !BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !WINDOWS && !MACOS
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using SkiaSharp;
@@ -11,8 +12,10 @@ namespace System.Drawing.Internals;
 /// and FreeBSD environments where <c>libxcb</c> is installed without legacy <c>libX11.so.6</c>.
 /// <c>libxcb.so.1</c> has maintained a frozen binary ABI across Linux and BSD distributions since 2006.
 /// </summary>
-internal static unsafe class XcbScreenCapture
+internal static class XcbScreenCapture
 {
+    private const string XcbLibrary = "__sdskia_xcb";
+    private const string LibcLibrary = "__sdskia_xcb_libc";
     private const byte XcbImageFormatZPixmap = 2;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -39,7 +42,7 @@ internal static unsafe class XcbScreenCapture
     [StructLayout(LayoutKind.Sequential)]
     private struct XcbScreenIterator
     {
-        public XcbScreen* Data;
+        public nint Data;
         public int Rem;
         public int Index;
     }
@@ -53,6 +56,30 @@ internal static unsafe class XcbScreenCapture
     public static bool TryCapture(int sourceX, int sourceY, int width, int height, out SKBitmap? captured)
     {
         captured = null;
+        if (!TryLoadXcb())
+        {
+            return false;
+        }
+
+        bool hasFree = TryResolveLibcFree();
+        nint conn = XcbConnect(0, out _);
+        if (conn == 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            return TryCaptureFromConnection(conn, sourceX, sourceY, width, height, hasFree, out captured);
+        }
+        finally
+        {
+            XcbDisconnect(conn);
+        }
+    }
+
+    private static bool TryLoadXcb()
+    {
         ReadOnlySpan<string> candidates =
         [
             "libxcb.so.1",
@@ -65,153 +92,203 @@ internal static unsafe class XcbScreenCapture
             return false;
         }
 
-        if (!NativeLibrary.TryGetExport(xcb, "xcb_connect", out nint pConnect)
-            || !NativeLibrary.TryGetExport(xcb, "xcb_connection_has_error", out nint pHasError)
-            || !NativeLibrary.TryGetExport(xcb, "xcb_get_setup", out nint pGetSetup)
-            || !NativeLibrary.TryGetExport(xcb, "xcb_setup_roots_iterator", out nint pRootsIter)
-            || !NativeLibrary.TryGetExport(xcb, "xcb_get_image", out nint pGetImage)
-            || !NativeLibrary.TryGetExport(xcb, "xcb_get_image_reply", out nint pGetImageReply)
-            || !NativeLibrary.TryGetExport(xcb, "xcb_get_image_data", out nint pGetImageData)
-            || !NativeLibrary.TryGetExport(xcb, "xcb_get_image_data_length", out nint pGetImageDataLen)
-            || !NativeLibrary.TryGetExport(xcb, "xcb_disconnect", out nint pDisconnect))
+        if (!NativeLibrary.TryGetExport(xcb, "xcb_connect", out _)
+            || !NativeLibrary.TryGetExport(xcb, "xcb_connection_has_error", out _)
+            || !NativeLibrary.TryGetExport(xcb, "xcb_get_setup", out _)
+            || !NativeLibrary.TryGetExport(xcb, "xcb_setup_roots_iterator", out _)
+            || !NativeLibrary.TryGetExport(xcb, "xcb_get_image", out _)
+            || !NativeLibrary.TryGetExport(xcb, "xcb_get_image_reply", out _)
+            || !NativeLibrary.TryGetExport(xcb, "xcb_get_image_data", out _)
+            || !NativeLibrary.TryGetExport(xcb, "xcb_get_image_data_length", out _)
+            || !NativeLibrary.TryGetExport(xcb, "xcb_disconnect", out _))
         {
             return false;
         }
 
-        var xcbConnect = (delegate* unmanaged[Cdecl]<nint, int*, nint>)pConnect;
-        var xcbHasError = (delegate* unmanaged[Cdecl]<nint, int>)pHasError;
-        var xcbGetSetup = (delegate* unmanaged[Cdecl]<nint, nint>)pGetSetup;
-        var xcbRootsIter = (delegate* unmanaged[Cdecl]<nint, XcbScreenIterator>)pRootsIter;
-        var xcbGetImage = (delegate* unmanaged[Cdecl]<nint, byte, uint, short, short, ushort, ushort, uint, XcbGetImageCookie>)pGetImage;
-        var xcbGetImageReply = (delegate* unmanaged[Cdecl]<nint, XcbGetImageCookie, nint*, nint>)pGetImageReply;
-        var xcbGetImageData = (delegate* unmanaged[Cdecl]<nint, byte*>)pGetImageData;
-        var xcbGetImageDataLen = (delegate* unmanaged[Cdecl]<nint, int>)pGetImageDataLen;
-        var xcbDisconnect = (delegate* unmanaged[Cdecl]<nint, void>)pDisconnect;
+        UnixDllImportResolver.Register(XcbLibrary, xcb);
+        return true;
+    }
 
-        UnixNativeLibraryResolver.TryGetCFunction("free", out nint pFree);
-        var cFree = pFree != 0 ? (delegate* unmanaged[Cdecl]<nint, void>)pFree : null;
+    private static bool TryResolveLibcFree()
+    {
+        try
+        {
+            nint mainHandle = NativeLibrary.GetMainProgramHandle();
+            if (mainHandle != 0 && NativeLibrary.TryGetExport(mainHandle, "free", out _))
+            {
+                UnixDllImportResolver.Register(LibcLibrary, mainHandle);
+                return true;
+            }
+        }
+        catch (Exception ex)
+        {
+            // Fall through to explicit libc probing when main program handle lookup is unsupported.
+            Debug.WriteLine($"Main program handle lookup for libc free failed: {ex.Message}");
+        }
 
-        int preferredScreen = 0;
-        nint conn = xcbConnect(0, &preferredScreen);
-        if (conn == 0)
+        ReadOnlySpan<string> libcCandidates =
+        [
+            "libc.so.7",
+            "libc.so.6",
+            "libc.so",
+        ];
+
+        if (UnixNativeLibraryResolver.TryLoadFirst(libcCandidates, out nint libc)
+            && NativeLibrary.TryGetExport(libc, "free", out _))
+        {
+            UnixDllImportResolver.Register(LibcLibrary, libc);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryCaptureFromConnection(
+        nint conn,
+        int sourceX,
+        int sourceY,
+        int width,
+        int height,
+        bool hasFree,
+        out SKBitmap? captured)
+    {
+        captured = null;
+        if (!TryGetRootScreen(conn, out uint rootWindow, out byte imageByteOrder))
+        {
+            return false;
+        }
+
+        short sx = (short)Math.Clamp(sourceX, short.MinValue, short.MaxValue);
+        short sy = (short)Math.Clamp(sourceY, short.MinValue, short.MaxValue);
+        ushort uw = (ushort)Math.Clamp(width, 1, ushort.MaxValue);
+        ushort uh = (ushort)Math.Clamp(height, 1, ushort.MaxValue);
+
+        XcbGetImageCookie cookie = XcbGetImage(conn, XcbImageFormatZPixmap, rootWindow, sx, sy, uw, uh, uint.MaxValue);
+        nint reply = XcbGetImageReply(conn, cookie, out nint genericError);
+        if (genericError != 0)
+        {
+            TryFreeNative(genericError, hasFree);
+            TryFreeNative(reply, hasFree);
+            return false;
+        }
+
+        if (reply == 0)
         {
             return false;
         }
 
         try
         {
-            if (xcbHasError(conn) != 0)
-            {
-                return false;
-            }
-
-            nint setup = xcbGetSetup(conn);
-            if (setup == 0)
-            {
-                return false;
-            }
-
-            // xcb_setup_t byte 12 in X11 protocol setup header is image_byte_order (0 = LSBFirst, 1 = MSBFirst).
-            byte imageByteOrder = *((byte*)setup + 12);
-
-            XcbScreenIterator iter = xcbRootsIter(setup);
-            if (iter.Rem <= 0 || iter.Data is null)
-            {
-                return false;
-            }
-
-            XcbScreen* screen = iter.Data;
-            short sx = (short)Math.Clamp(sourceX, short.MinValue, short.MaxValue);
-            short sy = (short)Math.Clamp(sourceY, short.MinValue, short.MaxValue);
-            ushort uw = (ushort)Math.Clamp(width, 1, ushort.MaxValue);
-            ushort uh = (ushort)Math.Clamp(height, 1, ushort.MaxValue);
-
-            XcbGetImageCookie cookie = xcbGetImage(conn, XcbImageFormatZPixmap, screen->Root, sx, sy, uw, uh, uint.MaxValue);
-            nint genericError = 0;
-            nint reply = xcbGetImageReply(conn, cookie, &genericError);
-            if (genericError != 0)
-            {
-                if (cFree is not null)
-                {
-                    cFree(genericError);
-                }
-
-                if (reply != 0 && cFree is not null)
-                {
-                    cFree(reply);
-                }
-
-                return false;
-            }
-
-            if (reply == 0)
-            {
-                return false;
-            }
-
-            try
-            {
-                // xcb_get_image_reply_t byte 1 is depth.
-                byte depth = *((byte*)reply + 1);
-                byte* data = xcbGetImageData(reply);
-                int dataLen = xcbGetImageDataLen(reply);
-                if (data is null || dataLen <= 0)
-                {
-                    return false;
-                }
-
-                var bitmap = new SKBitmap(uw, uh, SKColorType.Bgra8888, SKAlphaType.Opaque);
-                uint* dst = (uint*)bitmap.GetPixels();
-                int pixelCount = uw * uh;
-                bool bigEndian = imageByteOrder == 1;
-
-                if (depth >= 24 && dataLen >= pixelCount * 4)
-                {
-                    uint* src32 = (uint*)data;
-                    for (int i = 0; i < pixelCount; i++)
-                    {
-                        uint raw = bigEndian
-                            ? BinaryPrimitives.ReadUInt32BigEndian(new ReadOnlySpan<byte>(data + (i * 4), 4))
-                            : src32[i];
-                        dst[i] = 0xFF00_0000u | (raw & 0x00FF_FFFFu);
-                    }
-                }
-                else if (depth == 16 && dataLen >= pixelCount * 2)
-                {
-                    for (int i = 0; i < pixelCount; i++)
-                    {
-                        ushort raw16 = bigEndian
-                            ? BinaryPrimitives.ReadUInt16BigEndian(new ReadOnlySpan<byte>(data + (i * 2), 2))
-                            : *((ushort*)(data + (i * 2)));
-                        uint r = (uint)((raw16 >> 11) & 0x1F);
-                        uint g = (uint)((raw16 >> 5) & 0x3F);
-                        uint b = (uint)(raw16 & 0x1F);
-                        r = (r * 255u + 15u) / 31u;
-                        g = (g * 255u + 31u) / 63u;
-                        b = (b * 255u + 15u) / 31u;
-                        dst[i] = 0xFF00_0000u | (r << 16) | (g << 8) | b;
-                    }
-                }
-                else
-                {
-                    bitmap.Dispose();
-                    return false;
-                }
-
-                captured = bitmap;
-                return true;
-            }
-            finally
-            {
-                if (cFree is not null)
-                {
-                    cFree(reply);
-                }
-            }
+            return TryDecodeImageReply(reply, uw, uh, imageByteOrder, out captured);
         }
         finally
         {
-            xcbDisconnect(conn);
+            TryFreeNative(reply, hasFree);
+        }
+    }
+
+    private static bool TryGetRootScreen(nint conn, out uint rootWindow, out byte imageByteOrder)
+    {
+        rootWindow = 0;
+        imageByteOrder = 0;
+        if (XcbConnectionHasError(conn) != 0)
+        {
+            return false;
+        }
+
+        nint setup = XcbGetSetup(conn);
+        if (setup == 0)
+        {
+            return false;
+        }
+
+        // xcb_setup_t byte 12 in X11 protocol setup header is image_byte_order (0 = LSBFirst, 1 = MSBFirst).
+        imageByteOrder = Marshal.ReadByte(setup, 12);
+        XcbScreenIterator iter = XcbSetupRootsIterator(setup);
+        if (iter.Rem <= 0 || iter.Data == 0)
+        {
+            return false;
+        }
+
+        XcbScreen screen = Marshal.PtrToStructure<XcbScreen>(iter.Data);
+        rootWindow = screen.Root;
+        return true;
+    }
+
+    private static bool TryDecodeImageReply(nint reply, ushort uw, ushort uh, byte imageByteOrder, out SKBitmap? captured)
+    {
+        captured = null;
+
+        // xcb_get_image_reply_t byte 1 is depth.
+        byte depth = Marshal.ReadByte(reply, 1);
+        nint data = XcbGetImageData(reply);
+        int dataLen = XcbGetImageDataLength(reply);
+        if (data == 0 || dataLen <= 0)
+        {
+            return false;
+        }
+
+        int pixelCount = uw * uh;
+        bool bigEndian = imageByteOrder == 1;
+        byte[] rawData = new byte[dataLen];
+        Marshal.Copy(data, rawData, 0, dataLen);
+
+        var bitmap = new SKBitmap(uw, uh, SKColorType.Bgra8888, SKAlphaType.Opaque);
+        Span<uint> dst = MemoryMarshal.Cast<byte, uint>(bitmap.GetPixelSpan());
+
+        if (depth >= 24 && dataLen >= pixelCount * 4)
+        {
+            DecodeTrueColorPixels(rawData, dst, pixelCount, bigEndian);
+        }
+        else if (depth == 16 && dataLen >= pixelCount * 2)
+        {
+            DecodeRgb565Pixels(rawData, dst, pixelCount, bigEndian);
+        }
+        else
+        {
+            bitmap.Dispose();
+            return false;
+        }
+
+        captured = bitmap;
+        return true;
+    }
+
+    private static void DecodeTrueColorPixels(ReadOnlySpan<byte> rawData, Span<uint> dst, int pixelCount, bool bigEndian)
+    {
+        for (int i = 0; i < pixelCount; i++)
+        {
+            ReadOnlySpan<byte> pixelBytes = rawData.Slice(i * 4, 4);
+            uint raw = bigEndian
+                ? BinaryPrimitives.ReadUInt32BigEndian(pixelBytes)
+                : BinaryPrimitives.ReadUInt32LittleEndian(pixelBytes);
+            dst[i] = 0xFF00_0000u | (raw & 0x00FF_FFFFu);
+        }
+    }
+
+    private static void DecodeRgb565Pixels(ReadOnlySpan<byte> rawData, Span<uint> dst, int pixelCount, bool bigEndian)
+    {
+        for (int i = 0; i < pixelCount; i++)
+        {
+            ReadOnlySpan<byte> pixelBytes = rawData.Slice(i * 2, 2);
+            ushort raw16 = bigEndian
+                ? BinaryPrimitives.ReadUInt16BigEndian(pixelBytes)
+                : BinaryPrimitives.ReadUInt16LittleEndian(pixelBytes);
+            uint r = (uint)((raw16 >> 11) & 0x1F);
+            uint g = (uint)((raw16 >> 5) & 0x3F);
+            uint b = (uint)(raw16 & 0x1F);
+            r = (r * 255u + 15u) / 31u;
+            g = (g * 255u + 31u) / 63u;
+            b = (b * 255u + 15u) / 31u;
+            dst[i] = 0xFF00_0000u | (r << 16) | (g << 8) | b;
+        }
+    }
+
+    private static void TryFreeNative(nint ptr, bool hasFree)
+    {
+        if (ptr != 0 && hasFree)
+        {
+            CFree(ptr);
         }
     }
 
@@ -246,5 +323,43 @@ internal static unsafe class XcbScreenCapture
         ulong value = masked >> shift;
         return maxVal == 255ul ? (uint)value : (uint)((value * 255ul + (maxVal >> 1)) / maxVal);
     }
+
+    [DllImport(XcbLibrary, EntryPoint = "xcb_connect", CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint XcbConnect(nint displayname, out int screenp);
+
+    [DllImport(XcbLibrary, EntryPoint = "xcb_connection_has_error", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int XcbConnectionHasError(nint c);
+
+    [DllImport(XcbLibrary, EntryPoint = "xcb_get_setup", CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint XcbGetSetup(nint c);
+
+    [DllImport(XcbLibrary, EntryPoint = "xcb_setup_roots_iterator", CallingConvention = CallingConvention.Cdecl)]
+    private static extern XcbScreenIterator XcbSetupRootsIterator(nint r);
+
+    [DllImport(XcbLibrary, EntryPoint = "xcb_get_image", CallingConvention = CallingConvention.Cdecl)]
+    private static extern XcbGetImageCookie XcbGetImage(
+        nint c,
+        byte format,
+        uint drawable,
+        short x,
+        short y,
+        ushort width,
+        ushort height,
+        uint planeMask);
+
+    [DllImport(XcbLibrary, EntryPoint = "xcb_get_image_reply", CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint XcbGetImageReply(nint c, XcbGetImageCookie cookie, out nint e);
+
+    [DllImport(XcbLibrary, EntryPoint = "xcb_get_image_data", CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint XcbGetImageData(nint r);
+
+    [DllImport(XcbLibrary, EntryPoint = "xcb_get_image_data_length", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int XcbGetImageDataLength(nint r);
+
+    [DllImport(XcbLibrary, EntryPoint = "xcb_disconnect", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void XcbDisconnect(nint c);
+
+    [DllImport(LibcLibrary, EntryPoint = "free", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void CFree(nint ptr);
 }
 #endif

@@ -21,7 +21,11 @@ public sealed class ImageAnimator
     }
 
     private static readonly Dictionary<Image, AnimatedImageInfo> s_animatedImages = [];
+#if NET9_0_OR_GREATER
+    private static readonly Lock s_syncRoot = new();
+#else
     private static readonly object s_syncRoot = new();
+#endif
     private static Timer? s_animationTimer;
     private static bool s_anyFrameDirty;
 
@@ -163,63 +167,84 @@ public sealed class ImageAnimator
 
     private static void OnTimerTick(object? state)
     {
-        List<(Image Target, EventHandler Handler)>? callbacks = null;
         long now = Stopwatch.GetTimestamp();
+        List<(Image Target, EventHandler Handler)>? callbacks;
 
         lock (s_syncRoot)
         {
-            List<Image>? disposed = null;
-            foreach (AnimatedImageInfo info in s_animatedImages.Values)
-            {
-                if (info.Image.NativeBitmap is null)
-                {
-                    (disposed ??= []).Add(info.Image);
-                    continue;
-                }
-
-                if (now >= info.NextSwitchTimestampTicks)
-                {
-                    info.CurrentFrame = (info.CurrentFrame + 1) % info.FrameCount;
-                    int delayMs = info.Image.GetFrameDurationMs(info.CurrentFrame);
-                    info.NextSwitchTimestampTicks = now + MillisecondsToStopwatchTicks(delayMs);
-                    info.FrameDirty = true;
-                    s_anyFrameDirty = true;
-
-                    if (info.FrameChangedHandler is { } handler)
-                    {
-                        (callbacks ??= []).Add((info.Image, handler));
-                    }
-                }
-            }
-
-            if (disposed is not null)
-            {
-                foreach (Image img in disposed)
-                {
-                    s_animatedImages.Remove(img);
-                }
-
-                if (s_animatedImages.Count == 0 && s_animationTimer is not null)
-                {
-                    s_animationTimer.Dispose();
-                    s_animationTimer = null;
-                    s_anyFrameDirty = false;
-                }
-            }
+            callbacks = AdvanceAnimatedImagesLocked(now);
         }
 
         if (callbacks is not null)
         {
-            foreach ((Image target, EventHandler handler) in callbacks)
+            InvokeFrameChangedCallbacks(callbacks);
+        }
+    }
+
+    private static List<(Image Target, EventHandler Handler)>? AdvanceAnimatedImagesLocked(long now)
+    {
+        List<(Image Target, EventHandler Handler)>? callbacks = null;
+        List<Image>? disposed = null;
+
+        foreach (AnimatedImageInfo info in s_animatedImages.Values)
+        {
+            if (info.Image.NativeBitmap is null)
             {
-                try
-                {
-                    handler(target, EventArgs.Empty);
-                }
-                catch
-                {
-                    // Match GDI+ ImageAnimator thread resilience.
-                }
+                (disposed ??= []).Add(info.Image);
+                continue;
+            }
+
+            if (now < info.NextSwitchTimestampTicks)
+            {
+                continue;
+            }
+
+            info.CurrentFrame = (info.CurrentFrame + 1) % info.FrameCount;
+            int delayMs = info.Image.GetFrameDurationMs(info.CurrentFrame);
+            info.NextSwitchTimestampTicks = now + MillisecondsToStopwatchTicks(delayMs);
+            info.FrameDirty = true;
+            s_anyFrameDirty = true;
+
+            if (info.FrameChangedHandler is { } handler)
+            {
+                (callbacks ??= []).Add((info.Image, handler));
+            }
+        }
+
+        if (disposed is not null)
+        {
+            RemoveDisposedImagesLocked(disposed);
+        }
+
+        return callbacks;
+    }
+
+    private static void RemoveDisposedImagesLocked(List<Image> disposed)
+    {
+        foreach (Image img in disposed)
+        {
+            s_animatedImages.Remove(img);
+        }
+
+        if (s_animatedImages.Count == 0 && s_animationTimer is not null)
+        {
+            s_animationTimer.Dispose();
+            s_animationTimer = null;
+            s_anyFrameDirty = false;
+        }
+    }
+
+    private static void InvokeFrameChangedCallbacks(List<(Image Target, EventHandler Handler)> callbacks)
+    {
+        foreach ((Image target, EventHandler handler) in callbacks)
+        {
+            try
+            {
+                handler(target, EventArgs.Empty);
+            }
+            catch
+            {
+                // Match GDI+ ImageAnimator thread resilience.
             }
         }
     }

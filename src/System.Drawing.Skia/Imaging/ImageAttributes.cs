@@ -312,13 +312,11 @@ public sealed class ImageAttributes : ICloneable, IDisposable
         {
             for (int i = 0; i < palette.Entries.Length; i++)
             {
-                foreach (ColorMap? entry in map)
+                int currentArgb = palette.Entries[i].ToArgb();
+                ColorMap? match = map.FirstOrDefault(entry => entry is not null && entry.OldColor.ToArgb() == currentArgb);
+                if (match is not null)
                 {
-                    if (entry is not null && palette.Entries[i].ToArgb() == entry.OldColor.ToArgb())
-                    {
-                        palette.Entries[i] = entry.NewColor;
-                        break;
-                    }
+                    palette.Entries[i] = match.NewColor;
                 }
             }
         }
@@ -337,63 +335,63 @@ public sealed class ImageAttributes : ICloneable, IDisposable
         // 1. Remap table (OldColor -> NewColor)
         if (TryResolve(_remapTables, type, out ColorMap[]? remap) && remap is { Length: > 0 })
         {
-            SKColorFilter? remapFilter = ImageAttributesFilterHelper.CreateRemapFilter(remap);
-            if (remapFilter is not null)
-            {
-                filter = ImageAttributesFilterHelper.AppendFilter(filter, remapFilter);
-            }
+            filter = AppendOptionalFilter(filter, ImageAttributesFilterHelper.CreateRemapFilter(remap));
         }
 
         // 2. Color key transparency range [Low, High]
         if (TryResolve(_colorKeys, type, out (Color Low, Color High) keyRange))
         {
-            SKColorFilter? keyFilter = ImageAttributesFilterHelper.CreateColorKeyFilter(keyRange.Low, keyRange.High);
-            if (keyFilter is not null)
-            {
-                filter = ImageAttributesFilterHelper.AppendFilter(filter, keyFilter);
-            }
+            filter = AppendOptionalFilter(filter, ImageAttributesFilterHelper.CreateColorKeyFilter(keyRange.Low, keyRange.High));
         }
 
         // 3. ColorMatrix (including SkipGrays / AltGrays modes)
-        if (TryResolveKey(_colorMatrices, type, out ColorAdjustType resolvedMatrixKey, out ColorMatrix? cm) && cm is not null)
-        {
-            ColorMatrixFlag mode = _colorMatrixFlags.GetValueOrDefault(resolvedMatrixKey, ColorMatrixFlag.Default);
-            _grayMatrices.TryGetValue(resolvedMatrixKey, out ColorMatrix? grayCm);
-            SKColorFilter matrixFilter = ImageAttributesFilterHelper.CreateColorMatrixFilter(cm, grayCm, mode);
-            filter = ImageAttributesFilterHelper.AppendFilter(filter, matrixFilter);
-        }
+        filter = AppendOptionalFilter(filter, TryCreateMatrixColorFilter(type));
 
         // 4. CMYK Output channel separation
         if (TryResolve(_outputChannels, type, out ColorChannelFlag channel))
         {
-            SKColorFilter? channelFilter = ImageAttributesFilterHelper.CreateOutputChannelFilter(channel);
-            if (channelFilter is not null)
-            {
-                filter = ImageAttributesFilterHelper.AppendFilter(filter, channelFilter);
-            }
+            filter = AppendOptionalFilter(filter, ImageAttributesFilterHelper.CreateOutputChannelFilter(channel));
         }
 
         // 5. Gamma LUT
         if (TryResolve(_gammas, type, out float gamma))
         {
-            var table = new byte[256];
-            for (int i = 0; i < 256; i++)
-            {
-                table[i] = (byte)Math.Clamp((int)MathF.Round(MathF.Pow(i / 255f, gamma) * 255f), 0, 255);
-            }
-
-            SKColorFilter gammaFilter = SKColorFilter.CreateTable(ImageAttributesFilterHelper.IdentityLut, table, table, table);
-            filter = ImageAttributesFilterHelper.AppendFilter(filter, gammaFilter);
+            filter = AppendOptionalFilter(filter, CreateGammaColorFilter(gamma));
         }
 
         // 6. Binary threshold LUT
         if (TryResolve(_thresholds, type, out float threshold))
         {
-            SKColorFilter thresholdFilter = ImageAttributesFilterHelper.CreateThresholdFilter(threshold);
-            filter = ImageAttributesFilterHelper.AppendFilter(filter, thresholdFilter);
+            filter = AppendOptionalFilter(filter, ImageAttributesFilterHelper.CreateThresholdFilter(threshold));
         }
 
         return filter;
+    }
+
+    private static SKColorFilter? AppendOptionalFilter(SKColorFilter? current, SKColorFilter? next)
+        => next is null ? current : ImageAttributesFilterHelper.AppendFilter(current, next);
+
+    private SKColorFilter? TryCreateMatrixColorFilter(ColorAdjustType type)
+    {
+        if (!TryResolveKey(_colorMatrices, type, out ColorAdjustType resolvedMatrixKey, out ColorMatrix? cm) || cm is null)
+        {
+            return null;
+        }
+
+        ColorMatrixFlag mode = _colorMatrixFlags.GetValueOrDefault(resolvedMatrixKey, ColorMatrixFlag.Default);
+        _grayMatrices.TryGetValue(resolvedMatrixKey, out ColorMatrix? grayCm);
+        return ImageAttributesFilterHelper.CreateColorMatrixFilter(cm, grayCm, mode);
+    }
+
+    private static SKColorFilter CreateGammaColorFilter(float gamma)
+    {
+        var table = new byte[256];
+        for (int i = 0; i < 256; i++)
+        {
+            table[i] = (byte)Math.Clamp((int)MathF.Round(MathF.Pow(i / 255f, gamma) * 255f), 0, 255);
+        }
+
+        return SKColorFilter.CreateTable(ImageAttributesFilterHelper.IdentityLut, table, table, table);
     }
 
     internal WrapMode WrapMode => _wrapMode;
@@ -424,16 +422,47 @@ public sealed class ImageAttributes : ICloneable, IDisposable
         return false;
     }
 
-    internal unsafe SKBitmap PreFilterBitmapCpu(SKBitmap source, ColorAdjustType type = ColorAdjustType.Bitmap)
+    private readonly struct CpuFilterState
     {
-        int width = source.Width;
-        int height = source.Height;
-        var result = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
-        int count = width * height;
-        long totalBytes = (long)count * 4;
+        public required (Color Old, Color New)[]? RemapEntries { get; init; }
+        public required bool HasKey { get; init; }
+        public required byte LowR { get; init; }
+        public required byte HighR { get; init; }
+        public required byte LowG { get; init; }
+        public required byte HighG { get; init; }
+        public required byte LowB { get; init; }
+        public required byte HighB { get; init; }
+        public required ColorMatrix? MainMatrix { get; init; }
+        public required ColorMatrix? GrayMatrix { get; init; }
+        public required ColorMatrixFlag MatrixFlag { get; init; }
+        public required bool HasChannel { get; init; }
+        public required ColorChannelFlag Channel { get; init; }
+        public required byte[]? PostLut { get; init; }
+    }
+
+    internal SKBitmap PreFilterBitmapCpu(SKBitmap source, ColorAdjustType type = ColorAdjustType.Bitmap)
+    {
+        SKBitmap result = CloneAsPremulBgra8888(source);
+        CpuFilterState state = BuildCpuFilterState(type);
+        Span<byte> pixelBytes = result.GetPixelSpan();
+        int totalBytes = source.Width * source.Height * 4;
+        int limit = Math.Min(totalBytes, pixelBytes.Length);
+
+        for (int offset = 0; offset + 3 < limit; offset += 4)
+        {
+            ProcessCpuPixel(pixelBytes.Slice(offset, 4), in state);
+        }
+
+        result.SetImmutable();
+        return result;
+    }
+
+    private static SKBitmap CloneAsPremulBgra8888(SKBitmap source)
+    {
+        var result = new SKBitmap(source.Width, source.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
         if (source.ColorType == SKColorType.Bgra8888 && source.AlphaType == SKAlphaType.Premul)
         {
-            Buffer.MemoryCopy((void*)source.GetPixels(), (void*)result.GetPixels(), totalBytes, totalBytes);
+            source.GetPixelSpan().CopyTo(result.GetPixelSpan());
         }
         else
         {
@@ -442,66 +471,12 @@ public sealed class ImageAttributes : ICloneable, IDisposable
             copyCanvas.DrawBitmap(source, 0f, 0f, srcPaint);
         }
 
-        // 1. Pre-unpack RemapTable
-        byte[]? oldA = null;
-        byte[]? oldR = null;
-        byte[]? oldG = null;
-        byte[]? oldB = null;
-        byte[]? newA = null;
-        byte[]? newR = null;
-        byte[]? newG = null;
-        byte[]? newB = null;
-        int remapCount = 0;
-        if (TryResolve(_remapTables, type, out ColorMap[]? remap) && remap is { Length: > 0 })
-        {
-            oldA = new byte[remap.Length];
-            oldR = new byte[remap.Length];
-            oldG = new byte[remap.Length];
-            oldB = new byte[remap.Length];
-            newA = new byte[remap.Length];
-            newR = new byte[remap.Length];
-            newG = new byte[remap.Length];
-            newB = new byte[remap.Length];
-            for (int i = 0; i < remap.Length; i++)
-            {
-                if (remap[i] is not { } entry)
-                {
-                    continue;
-                }
+        return result;
+    }
 
-                Color oc = entry.OldColor;
-                Color nc = entry.NewColor;
-                oldA[remapCount] = oc.A;
-                oldR[remapCount] = oc.R;
-                oldG[remapCount] = oc.G;
-                oldB[remapCount] = oc.B;
-                newA[remapCount] = nc.A;
-                newR[remapCount] = nc.R;
-                newG[remapCount] = nc.G;
-                newB[remapCount] = nc.B;
-                remapCount++;
-            }
-        }
-
-        // 2. Pre-unpack ColorKey
+    private CpuFilterState BuildCpuFilterState(ColorAdjustType type)
+    {
         bool hasKey = TryResolve(_colorKeys, type, out (Color Low, Color High) keyRange);
-        byte lowR = 0;
-        byte highR = 0;
-        byte lowG = 0;
-        byte highG = 0;
-        byte lowB = 0;
-        byte highB = 0;
-        if (hasKey)
-        {
-            lowR = Math.Min(keyRange.Low.R, keyRange.High.R);
-            highR = Math.Max(keyRange.Low.R, keyRange.High.R);
-            lowG = Math.Min(keyRange.Low.G, keyRange.High.G);
-            highG = Math.Max(keyRange.Low.G, keyRange.High.G);
-            lowB = Math.Min(keyRange.Low.B, keyRange.High.B);
-            highB = Math.Max(keyRange.Low.B, keyRange.High.B);
-        }
-
-        // 3. Pre-unpack ColorMatrix
         bool hasMatrix = TryResolveKey(_colorMatrices, type, out ColorAdjustType matrixKey, out ColorMatrix? mainCm) && mainCm is not null;
         ColorMatrixFlag matrixFlag = hasMatrix
             ? _colorMatrixFlags.GetValueOrDefault(matrixKey, ColorMatrixFlag.Default)
@@ -512,153 +487,218 @@ public sealed class ImageAttributes : ICloneable, IDisposable
             _grayMatrices.TryGetValue(matrixKey, out grayCm);
         }
 
-        // 4. Pre-unpack OutputChannel
         bool hasChannel = TryResolve(_outputChannels, type, out ColorChannelFlag channel);
 
-        // 5 & 6. Combined Gamma + Threshold LUT
+        return new CpuFilterState
+        {
+            RemapEntries = BuildRemapEntries(type),
+            HasKey = hasKey,
+            LowR = hasKey ? Math.Min(keyRange.Low.R, keyRange.High.R) : (byte)0,
+            HighR = hasKey ? Math.Max(keyRange.Low.R, keyRange.High.R) : (byte)0,
+            LowG = hasKey ? Math.Min(keyRange.Low.G, keyRange.High.G) : (byte)0,
+            HighG = hasKey ? Math.Max(keyRange.Low.G, keyRange.High.G) : (byte)0,
+            LowB = hasKey ? Math.Min(keyRange.Low.B, keyRange.High.B) : (byte)0,
+            HighB = hasKey ? Math.Max(keyRange.Low.B, keyRange.High.B) : (byte)0,
+            MainMatrix = mainCm,
+            GrayMatrix = grayCm,
+            MatrixFlag = matrixFlag,
+            HasChannel = hasChannel,
+            Channel = channel,
+            PostLut = BuildPostLut(type),
+        };
+    }
+
+    private (Color Old, Color New)[]? BuildRemapEntries(ColorAdjustType type)
+    {
+        if (!TryResolve(_remapTables, type, out ColorMap[]? remap) || remap is not { Length: > 0 })
+        {
+            return null;
+        }
+
+        var entries = new List<(Color Old, Color New)>(remap.Length);
+        for (int i = 0; i < remap.Length; i++)
+        {
+            if (remap[i] is { } entry)
+            {
+                entries.Add((entry.OldColor, entry.NewColor));
+            }
+        }
+
+        return entries.Count > 0 ? [.. entries] : null;
+    }
+
+    private byte[]? BuildPostLut(ColorAdjustType type)
+    {
         bool hasGamma = TryResolve(_gammas, type, out float gamma);
         bool hasThreshold = TryResolve(_thresholds, type, out float threshold);
-        byte[]? postLut = null;
-        if (hasGamma || hasThreshold)
+        if (!hasGamma && !hasThreshold)
         {
-            postLut = new byte[256];
-            float clampedThresh = Math.Clamp(threshold, 0f, 1f);
-            for (int i = 0; i < 256; i++)
-            {
-                float v = i / 255f;
-                if (hasGamma)
-                {
-                    v = Math.Clamp(MathF.Pow(v, gamma), 0f, 1f);
-                }
-
-                if (hasThreshold)
-                {
-                    postLut[i] = v >= clampedThresh ? (byte)255 : (byte)0;
-                }
-                else
-                {
-                    postLut[i] = (byte)Math.Clamp((int)MathF.Round(v * 255f), 0, 255);
-                }
-            }
+            return null;
         }
 
-        uint* pixels = (uint*)result.GetPixels();
-        for (int i = 0; i < count; i++)
+        var postLut = new byte[256];
+        float clampedThresh = Math.Clamp(threshold, 0f, 1f);
+        for (int i = 0; i < 256; i++)
         {
-            uint px = pixels[i];
-            byte a = (byte)(px >> 24);
-            if (a == 0)
+            float v = i / 255f;
+            if (hasGamma)
             {
-                continue;
+                v = Math.Clamp(MathF.Pow(v, gamma), 0f, 1f);
             }
 
-            byte r;
-            byte g;
-            byte b;
-            if (a == 255)
+            if (hasThreshold)
             {
-                r = (byte)(px >> 16);
-                g = (byte)(px >> 8);
-                b = (byte)px;
+                postLut[i] = v >= clampedThresh ? (byte)255 : (byte)0;
             }
             else
             {
-                r = (byte)Math.Min(255, (((int)(byte)(px >> 16) * 255) + (a / 2)) / a);
-                g = (byte)Math.Min(255, (((int)(byte)(px >> 8) * 255) + (a / 2)) / a);
-                b = (byte)Math.Min(255, (((int)(byte)px * 255) + (a / 2)) / a);
-            }
-
-            if (remapCount > 0)
-            {
-                for (int m = 0; m < remapCount; m++)
-                {
-                    if (a == oldA![m] && r == oldR![m] && g == oldG![m] && b == oldB![m])
-                    {
-                        a = newA![m];
-                        r = newR![m];
-                        g = newG![m];
-                        b = newB![m];
-                        break;
-                    }
-                }
-
-                if (a == 0)
-                {
-                    pixels[i] = 0;
-                    continue;
-                }
-            }
-
-            if (hasKey && r >= lowR && r <= highR && g >= lowG && g <= highG && b >= lowB && b <= highB)
-            {
-                pixels[i] = 0;
-                continue;
-            }
-
-            if (hasMatrix)
-            {
-                bool isGray = Math.Abs(r - g) <= 1 && Math.Abs(g - b) <= 1;
-                if (!(isGray && matrixFlag == ColorMatrixFlag.SkipGrays))
-                {
-                    ColorMatrix activeCm = (isGray && matrixFlag == ColorMatrixFlag.AltGrays && grayCm is not null)
-                        ? grayCm
-                        : mainCm!;
-                    ApplyColorMatrixPixel(activeCm, ref r, ref g, ref b, ref a);
-                    if (a == 0)
-                    {
-                        pixels[i] = 0;
-                        continue;
-                    }
-                }
-            }
-
-            if (hasChannel)
-            {
-                byte maxC = Math.Max(r, Math.Max(g, b));
-                float ink = 0f;
-                if (channel == ColorChannelFlag.ColorChannelK)
-                {
-                    ink = 1f - (maxC / 255f);
-                }
-                else if (maxC > 0)
-                {
-                    byte ch = channel switch
-                    {
-                        ColorChannelFlag.ColorChannelC => r,
-                        ColorChannelFlag.ColorChannelM => g,
-                        _ => b,
-                    };
-                    ink = (maxC - ch) / (float)maxC;
-                }
-
-                byte plate = (byte)Math.Clamp((int)MathF.Round((1f - ink) * 255f), 0, 255);
-                r = plate;
-                g = plate;
-                b = plate;
-            }
-
-            if (postLut is not null)
-            {
-                r = postLut[r];
-                g = postLut[g];
-                b = postLut[b];
-            }
-
-            if (a == 255)
-            {
-                pixels[i] = 0xFF00_0000u | ((uint)r << 16) | ((uint)g << 8) | b;
-            }
-            else
-            {
-                uint pr = (uint)(((r * a) + 127) / 255);
-                uint pg = (uint)(((g * a) + 127) / 255);
-                uint pb = (uint)(((b * a) + 127) / 255);
-                pixels[i] = ((uint)a << 24) | (pr << 16) | (pg << 8) | pb;
+                postLut[i] = (byte)Math.Clamp((int)MathF.Round(v * 255f), 0, 255);
             }
         }
 
-        result.SetImmutable();
-        return result;
+        return postLut;
+    }
+
+    private static void ProcessCpuPixel(Span<byte> pixel, in CpuFilterState state)
+    {
+        byte a = pixel[3];
+        if (a == 0)
+        {
+            return;
+        }
+
+        UnpremultiplyBgra(pixel, a, out byte r, out byte g, out byte b);
+
+        if (!TryApplyRemap(state.RemapEntries, ref r, ref g, ref b, ref a)
+            || IsColorKeyMatch(in state, r, g, b)
+            || !TryApplyColorMatrix(in state, ref r, ref g, ref b, ref a))
+        {
+            pixel.Clear();
+            return;
+        }
+
+        if (state.HasChannel)
+        {
+            ApplyOutputChannel(state.Channel, ref r, ref g, ref b);
+        }
+
+        if (state.PostLut is { } postLut)
+        {
+            r = postLut[r];
+            g = postLut[g];
+            b = postLut[b];
+        }
+
+        WritePremultipliedBgra(pixel, r, g, b, a);
+    }
+
+    private static void UnpremultiplyBgra(ReadOnlySpan<byte> pixel, byte a, out byte r, out byte g, out byte b)
+    {
+        if (a == 255)
+        {
+            b = pixel[0];
+            g = pixel[1];
+            r = pixel[2];
+        }
+        else
+        {
+            b = (byte)Math.Min(255, ((pixel[0] * 255) + (a / 2)) / a);
+            g = (byte)Math.Min(255, ((pixel[1] * 255) + (a / 2)) / a);
+            r = (byte)Math.Min(255, ((pixel[2] * 255) + (a / 2)) / a);
+        }
+    }
+
+    private static void WritePremultipliedBgra(Span<byte> pixel, byte r, byte g, byte b, byte a)
+    {
+        if (a == 255)
+        {
+            pixel[0] = b;
+            pixel[1] = g;
+            pixel[2] = r;
+            pixel[3] = 255;
+        }
+        else
+        {
+            pixel[0] = (byte)(((b * a) + 127) / 255);
+            pixel[1] = (byte)(((g * a) + 127) / 255);
+            pixel[2] = (byte)(((r * a) + 127) / 255);
+            pixel[3] = a;
+        }
+    }
+
+    private static bool TryApplyRemap((Color Old, Color New)[]? entries, ref byte r, ref byte g, ref byte b, ref byte a)
+    {
+        if (entries is null)
+        {
+            return true;
+        }
+
+        for (int m = 0; m < entries.Length; m++)
+        {
+            Color oc = entries[m].Old;
+            if (a == oc.A && r == oc.R && g == oc.G && b == oc.B)
+            {
+                Color nc = entries[m].New;
+                a = nc.A;
+                r = nc.R;
+                g = nc.G;
+                b = nc.B;
+                break;
+            }
+        }
+
+        return a != 0;
+    }
+
+    private static bool IsColorKeyMatch(in CpuFilterState state, byte r, byte g, byte b)
+        => state.HasKey
+            && r >= state.LowR && r <= state.HighR
+            && g >= state.LowG && g <= state.HighG
+            && b >= state.LowB && b <= state.HighB;
+
+    private static bool TryApplyColorMatrix(in CpuFilterState state, ref byte r, ref byte g, ref byte b, ref byte a)
+    {
+        if (state.MainMatrix is null)
+        {
+            return true;
+        }
+
+        bool isGray = Math.Abs(r - g) <= 1 && Math.Abs(g - b) <= 1;
+        if (isGray && state.MatrixFlag == ColorMatrixFlag.SkipGrays)
+        {
+            return true;
+        }
+
+        ColorMatrix activeCm = isGray && state.MatrixFlag == ColorMatrixFlag.AltGrays && state.GrayMatrix is not null
+            ? state.GrayMatrix
+            : state.MainMatrix;
+        ApplyColorMatrixPixel(activeCm, ref r, ref g, ref b, ref a);
+        return a != 0;
+    }
+
+    private static void ApplyOutputChannel(ColorChannelFlag channel, ref byte r, ref byte g, ref byte b)
+    {
+        byte maxC = Math.Max(r, Math.Max(g, b));
+        float ink = 0f;
+        if (channel == ColorChannelFlag.ColorChannelK)
+        {
+            ink = 1f - (maxC / 255f);
+        }
+        else if (maxC > 0)
+        {
+            byte ch = channel switch
+            {
+                ColorChannelFlag.ColorChannelC => r,
+                ColorChannelFlag.ColorChannelM => g,
+                _ => b,
+            };
+            ink = (maxC - ch) / (float)maxC;
+        }
+
+        byte plate = (byte)Math.Clamp((int)MathF.Round((1f - ink) * 255f), 0, 255);
+        r = plate;
+        g = plate;
+        b = plate;
     }
 
     private static void ApplyColorMatrixPixel(ColorMatrix cm, ref byte r, ref byte g, ref byte b, ref byte a)

@@ -1,0 +1,78 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>$(DotNetWindowsTargetFramework)</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <IsPackable>false</IsPackable>
+    <AssemblyName>System.Drawing.Skia.ParityGate</AssemblyName>
+    <RootNamespace>System.Drawing.Skia.ParityGate</RootNamespace>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SkiaSharp" Version="3.116.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\samples\DrawingShowcase\DrawingShowcase.Abstractions\DrawingShowcase.Abstractions.csproj" />
+    <ProjectReference Include="..\..\src\samples\DrawingShowcase\DrawingShowcase.Engine.Common\DrawingShowcase.Engine.Common.csproj" />
+    <ProjectReference Include="..\..\src\samples\DrawingShowcase\DrawingShowcase.Engine.Skia\DrawingShowcase.Engine.Skia.csproj" />
+    <ProjectReference Include="..\..\src\samples\TypographyStudio\TypographyStudio.Core\TypographyStudio.Core.csproj" />
+    <ProjectReference Include="..\..\src\samples\TypographyStudio\TypographyStudio.Engine.Common\TypographyStudio.Engine.Common.csproj" />
+    <ProjectReference Include="..\..\src\samples\TypographyStudio\TypographyStudio.Engine.Skia\TypographyStudio.Engine.Skia.csproj" />
+    <ProjectReference Include="..\..\src\samples\WeatherDashboard\WeatherDashboard.Core\WeatherDashboard.Core.csproj" />
+    <ProjectReference Include="..\..\src\samples\WeatherDashboard\WeatherDashboard.Engine.Common\WeatherDashboard.Engine.Common.csproj" />
+    <ProjectReference Include="..\..\src\samples\WeatherDashboard\WeatherDashboard.Engine.Skia\WeatherDashboard.Engine.Skia.csproj" />
+    <ProjectReference Include="..\..\src\samples\RedirectSamples\Shared\RedirectSample.Common\RedirectSample.Common.csproj" />
+
+    <!-- Build redirect plugins and shared facade without referencing them directly; loaded via isolated AssemblyLoadContexts -->
+    <ProjectReference Include="..\..\src\samples\RedirectSamples\ScottPlotRedirectSample\ScottPlotChartPlugin\ScottPlotChartPlugin.csproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>
+    </ProjectReference>
+    <ProjectReference Include="..\..\src\samples\RedirectSamples\SvgRedirectSample\SvgPlugin\SvgPlugin.csproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>
+    </ProjectReference>
+    <ProjectReference Include="..\..\src\samples\RedirectSamples\HtmlRendererRedirectSample\HtmlRendererPlugin\HtmlRendererPlugin.csproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>
+    </ProjectReference>
+    <ProjectReference Include="..\..\src\samples\RedirectSamples\QrCoderRedirectSample\QrCoderPlugin\QrCoderPlugin.csproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>
+    </ProjectReference>
+    <ProjectReference Include="..\..\src\samples\RedirectSamples\Shared\System.Drawing.Common.Facade\System.Drawing.Common.Facade.csproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>
+    </ProjectReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="parity-baselines.json" CopyToOutputDirectory="PreserveNewest" Condition="Exists('parity-baselines.json')" />
+  </ItemGroup>
+
+  <Target Name="CopyRedirectPluginsAndFacade" AfterTargets="Build">
+    <PropertyGroup>
+      <_ScottPlotDir>..\..\src\samples\RedirectSamples\ScottPlotRedirectSample\ScottPlotChartPlugin\bin\$(Configuration)\$(DotNetTargetFramework)\</_ScottPlotDir>
+      <_SvgDir>..\..\src\samples\RedirectSamples\SvgRedirectSample\SvgPlugin\bin\$(Configuration)\$(DotNetTargetFramework)\</_SvgDir>
+      <_HtmlDir>..\..\src\samples\RedirectSamples\HtmlRendererRedirectSample\HtmlRendererPlugin\bin\$(Configuration)\$(DotNetTargetFramework)\</_HtmlDir>
+      <_QrDir>..\..\src\samples\RedirectSamples\QrCoderRedirectSample\QrCoderPlugin\bin\$(Configuration)\$(DotNetWindowsTargetFramework)\</_QrDir>
+      <_FacadeDll>..\..\src\samples\RedirectSamples\Shared\System.Drawing.Common.Facade\bin\$(Configuration)\$(DotNetTargetFramework)\System.Drawing.Common.dll</_FacadeDll>
+    </PropertyGroup>
+    <ItemGroup>
+      <_ScottPlotFiles Include="$(_ScottPlotDir)**\*.*" />
+      <_SvgFiles Include="$(_SvgDir)**\*.*" />
+      <_HtmlFiles Include="$(_HtmlDir)**\*.*" />
+      <_QrFiles Include="$(_QrDir)**\*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_ScottPlotFiles)" DestinationFiles="@(_ScottPlotFiles->'$(TargetDir)plugins\ScottPlotChartPlugin\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_SvgFiles)" DestinationFiles="@(_SvgFiles->'$(TargetDir)plugins\SvgPlugin\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_HtmlFiles)" DestinationFiles="@(_HtmlFiles->'$(TargetDir)plugins\HtmlRendererPlugin\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_QrFiles)" DestinationFiles="@(_QrFiles->'$(TargetDir)plugins\QrCoderPlugin\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(_FacadeDll)" DestinationFolder="$(TargetDir)facade\" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

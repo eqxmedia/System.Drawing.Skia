@@ -1,3 +1,6 @@
+#if !WINDOWS && !BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS
+using System.Diagnostics;
+#endif
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.JavaScript;
@@ -34,13 +37,23 @@ internal static class SystemDisplayDpi
             return (s_cachedNonWindowsDpiX, s_cachedNonWindowsDpiY);
         }
 
-        (float DpiX, float DpiY) detected = OperatingSystem.IsMacOS()
-            ? QueryMacOsDpi()
-            : OperatingSystem.IsLinux() || OperatingSystem.IsFreeBSD()
-                ? QueryUnixDpi()
-                : OperatingSystem.IsBrowser()
-                    ? QueryBrowserDpi()
-                    : (FallbackDpi, FallbackDpi);
+        (float DpiX, float DpiY) detected;
+        if (OperatingSystem.IsMacOS())
+        {
+            detected = QueryMacOsDpi();
+        }
+        else if (OperatingSystem.IsLinux() || OperatingSystem.IsFreeBSD())
+        {
+            detected = QueryUnixDpi();
+        }
+        else if (OperatingSystem.IsBrowser())
+        {
+            detected = QueryBrowserDpi();
+        }
+        else
+        {
+            detected = (FallbackDpi, FallbackDpi);
+        }
 
         s_cachedNonWindowsDpiX = ClampDpi(detected.DpiX);
         s_cachedNonWindowsDpiY = ClampDpi(detected.DpiY);
@@ -171,7 +184,7 @@ internal static class SystemDisplayDpi
         return (FallbackDpi, FallbackDpi);
     }
 
-    private static unsafe bool TryQueryX11ResourceDpi(out float dpi)
+    private static bool TryQueryX11ResourceDpi(out float dpi)
     {
         dpi = FallbackDpi;
 #if !WINDOWS && !BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS
@@ -190,18 +203,16 @@ internal static class SystemDisplayDpi
             ];
 
             if (!UnixNativeLibraryResolver.TryLoadFirst(x11Candidates, out nint x11)
-                || !NativeLibrary.TryGetExport(x11, "XOpenDisplay", out nint pOpenDisplay)
-                || !NativeLibrary.TryGetExport(x11, "XResourceManagerString", out nint pResourceMgr)
-                || !NativeLibrary.TryGetExport(x11, "XCloseDisplay", out nint pCloseDisplay))
+                || !NativeLibrary.TryGetExport(x11, "XOpenDisplay", out _)
+                || !NativeLibrary.TryGetExport(x11, "XResourceManagerString", out _)
+                || !NativeLibrary.TryGetExport(x11, "XCloseDisplay", out _))
             {
                 return false;
             }
 
-            var xOpenDisplay = (delegate* unmanaged[Cdecl]<nint, nint>)pOpenDisplay;
-            var xResourceManagerString = (delegate* unmanaged[Cdecl]<nint, nint>)pResourceMgr;
-            var xCloseDisplay = (delegate* unmanaged[Cdecl]<nint, int>)pCloseDisplay;
+            UnixDllImportResolver.Register(X11Library, x11);
 
-            nint display = xOpenDisplay(0);
+            nint display = XOpenDisplay(0);
             if (display == 0)
             {
                 return false;
@@ -209,7 +220,7 @@ internal static class SystemDisplayDpi
 
             try
             {
-                nint resPtr = xResourceManagerString(display);
+                nint resPtr = XResourceManagerString(display);
                 if (resPtr == 0)
                 {
                     return false;
@@ -225,11 +236,13 @@ internal static class SystemDisplayDpi
             }
             finally
             {
-                _ = xCloseDisplay(display);
+                _ = XCloseDisplay(display);
             }
         }
-        catch
+        catch (Exception ex)
         {
+            // Headless or restricted X11 environment; fall back to file/env DPI detection.
+            Debug.WriteLine($"X11 resource DPI query failed: {ex.Message}");
             return false;
         }
 #else
@@ -388,4 +401,17 @@ internal static class SystemDisplayDpi
 
     [DllImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")]
     private static extern nuint CGDisplayModeGetHeight(nint mode);
+
+#if !WINDOWS && !BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS
+    private const string X11Library = "__sdskia_x11";
+
+    [DllImport(X11Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint XOpenDisplay(nint displayName);
+
+    [DllImport(X11Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint XResourceManagerString(nint display);
+
+    [DllImport(X11Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int XCloseDisplay(nint display);
+#endif
 }

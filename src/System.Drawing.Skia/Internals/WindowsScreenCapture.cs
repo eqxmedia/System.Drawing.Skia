@@ -4,7 +4,7 @@ using SkiaSharp;
 
 namespace System.Drawing.Internals;
 
-internal static unsafe class WindowsScreenCapture
+internal static class WindowsScreenCapture
 {
     public static SKBitmap Capture(int sourceX, int sourceY, int width, int height, uint rop)
     {
@@ -41,7 +41,7 @@ internal static unsafe class WindowsScreenCapture
             var bitmap = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Opaque);
             var bmi = new BitmapInfoHeader
             {
-                BiSize = (uint)sizeof(BitmapInfoHeader),
+                BiSize = (uint)Marshal.SizeOf<BitmapInfoHeader>(),
                 BiWidth = width,
                 BiHeight = -height, // Top-down DIB
                 BiPlanes = 1,

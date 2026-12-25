@@ -29,9 +29,19 @@ public abstract class PrintController
 
     internal void Print(PrintDocument document)
     {
-        PrintAction action = IsPreview
-            ? PrintAction.PrintToPreview
-            : document.PrinterSettings.PrintToFile ? PrintAction.PrintToFile : PrintAction.PrintToPrinter;
+        PrintAction action;
+        if (IsPreview)
+        {
+            action = PrintAction.PrintToPreview;
+        }
+        else if (document.PrinterSettings.PrintToFile)
+        {
+            action = PrintAction.PrintToFile;
+        }
+        else
+        {
+            action = PrintAction.PrintToPrinter;
+        }
 
         var startEvent = new PrintEventArgs(action);
         document.OnBeginPrint(startEvent);

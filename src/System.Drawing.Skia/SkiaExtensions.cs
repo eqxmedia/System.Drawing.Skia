@@ -23,12 +23,12 @@ public static class SkiaExtensions
     public static SKPoint ToSKPoint(this Point point)
         => new(point.X, point.Y);
 
-    /// <summary>Converts a <see cref="Point"/> to an <see cref="SKPointI"/>.</summary>
-    public static SKPointI ToSKPointI(this Point point)
-        => new(point.X, point.Y);
-
     /// <summary>Converts a <see cref="PointF"/> to an <see cref="SKPoint"/>.</summary>
     public static SKPoint ToSKPoint(this PointF point)
+        => new(point.X, point.Y);
+
+    /// <summary>Converts a <see cref="Point"/> to an <see cref="SKPointI"/>.</summary>
+    public static SKPointI ToSKPointI(this Point point)
         => new(point.X, point.Y);
 
     /// <summary>Converts an <see cref="SKPointI"/> to a <see cref="Point"/>.</summary>
@@ -47,12 +47,12 @@ public static class SkiaExtensions
     public static SKSize ToSKSize(this Size size)
         => new(size.Width, size.Height);
 
-    /// <summary>Converts a <see cref="Size"/> to an <see cref="SKSizeI"/>.</summary>
-    public static SKSizeI ToSKSizeI(this Size size)
-        => new(size.Width, size.Height);
-
     /// <summary>Converts a <see cref="SizeF"/> to an <see cref="SKSize"/>.</summary>
     public static SKSize ToSKSize(this SizeF size)
+        => new(size.Width, size.Height);
+
+    /// <summary>Converts a <see cref="Size"/> to an <see cref="SKSizeI"/>.</summary>
+    public static SKSizeI ToSKSizeI(this Size size)
         => new(size.Width, size.Height);
 
     /// <summary>Converts an <see cref="SKSizeI"/> to a <see cref="Size"/>.</summary>
@@ -71,12 +71,12 @@ public static class SkiaExtensions
     public static SKRect ToSKRect(this Rectangle rect)
         => new(rect.Left, rect.Top, rect.Right, rect.Bottom);
 
-    /// <summary>Converts a <see cref="Rectangle"/> to an <see cref="SKRectI"/>.</summary>
-    public static SKRectI ToSKRectI(this Rectangle rect)
-        => new(rect.Left, rect.Top, rect.Right, rect.Bottom);
-
     /// <summary>Converts a <see cref="RectangleF"/> to an <see cref="SKRect"/>.</summary>
     public static SKRect ToSKRect(this RectangleF rect)
+        => new(rect.Left, rect.Top, rect.Right, rect.Bottom);
+
+    /// <summary>Converts a <see cref="Rectangle"/> to an <see cref="SKRectI"/>.</summary>
+    public static SKRectI ToSKRectI(this Rectangle rect)
         => new(rect.Left, rect.Top, rect.Right, rect.Bottom);
 
     /// <summary>Converts an <see cref="SKRectI"/> to a <see cref="Rectangle"/>.</summary>

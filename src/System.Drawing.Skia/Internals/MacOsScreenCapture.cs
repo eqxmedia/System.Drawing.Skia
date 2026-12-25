@@ -1,17 +1,23 @@
 #if MACOS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !WINDOWS)
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using SkiaSharp;
 
 namespace System.Drawing.Internals;
 
-internal static unsafe class MacOsScreenCapture
+internal static class MacOsScreenCapture
 {
+    private const string ObjCLib = "/usr/lib/libobjc.A.dylib";
+    private const string SystemLib = "/usr/lib/libSystem.B.dylib";
+    private const string ScreenCaptureKitLib = "/System/Library/Frameworks/ScreenCaptureKit.framework/ScreenCaptureKit";
+    private const string CoreGraphicsLib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
+
     private static readonly ConcurrentDictionary<long, ScreenCaptureKitState> s_pendingCaptures = new();
     private static long s_nextCaptureId;
-    private static readonly BlockDescriptor* s_blockDescriptor = AllocateBlockDescriptor();
+    private static readonly Lazy<nint> s_blockDescriptor = new(AllocateBlockDescriptor);
+    private static readonly ScreenCaptureKitCompletionCallback s_completionCallback = OnScreenCaptureKitComplete;
+    private static readonly Lazy<nint> s_completionCallbackPtr = new(static () => Marshal.GetFunctionPointerForDelegate(s_completionCallback));
 
     public static SKBitmap Capture(int sourceX, int sourceY, int width, int height)
     {
@@ -35,11 +41,6 @@ internal static unsafe class MacOsScreenCapture
 
     private static SKBitmap? TryCaptureScreenCaptureKit(int sourceX, int sourceY, int width, int height)
     {
-        const string ObjCLib = "/usr/lib/libobjc.A.dylib";
-        const string SystemLib = "/usr/lib/libSystem.B.dylib";
-        const string ScreenCaptureKitLib = "/System/Library/Frameworks/ScreenCaptureKit.framework/ScreenCaptureKit";
-        const string CoreGraphicsLib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
-
         if (!NativeLibrary.TryLoad(ObjCLib, out nint objc)
             || !NativeLibrary.TryLoad(SystemLib, out nint libSystem)
             || !NativeLibrary.TryLoad(ScreenCaptureKitLib, out _)
@@ -48,38 +49,31 @@ internal static unsafe class MacOsScreenCapture
             return null;
         }
 
-        if (!NativeLibrary.TryGetExport(objc, "objc_getClass", out nint getClassPtr)
-            || !NativeLibrary.TryGetExport(objc, "sel_registerName", out nint selRegisterPtr)
-            || !NativeLibrary.TryGetExport(objc, "objc_msgSend", out nint msgSendPtr)
+        if (!NativeLibrary.TryGetExport(objc, "objc_getClass", out _)
+            || !NativeLibrary.TryGetExport(objc, "sel_registerName", out _)
+            || !NativeLibrary.TryGetExport(objc, "objc_msgSend", out _)
             || !NativeLibrary.TryGetExport(libSystem, "_NSConcreteStackBlock", out nint stackBlockIsa)
-            || !NativeLibrary.TryGetExport(cg, "CGImageRetain", out nint imageRetainPtr)
-            || !NativeLibrary.TryGetExport(cg, "CGImageRelease", out nint imageReleasePtr))
+            || !NativeLibrary.TryGetExport(cg, "CGImageRetain", out _)
+            || !NativeLibrary.TryGetExport(cg, "CGImageRelease", out _))
         {
             return null;
         }
 
-        var objcGetClass = (delegate* unmanaged[Cdecl]<nint, nint>)getClassPtr;
-        var selRegisterName = (delegate* unmanaged[Cdecl]<nint, nint>)selRegisterPtr;
-        var msgSendBoolSel = (delegate* unmanaged[Cdecl]<nint, nint, nint, byte>)msgSendPtr;
-        var msgSendCaptureRect = (delegate* unmanaged[Cdecl]<nint, nint, CGRect, BlockLiteral*, void>)msgSendPtr;
-        var cgImageRetain = (delegate* unmanaged[Cdecl]<nint, nint>)imageRetainPtr;
-        var cgImageRelease = (delegate* unmanaged[Cdecl]<nint, void>)imageReleasePtr;
-
-        nint cls = GetObjCClass(objcGetClass, "SCScreenshotManager");
+        nint cls = GetObjCClass("SCScreenshotManager");
         if (cls == 0)
         {
             return null;
         }
 
-        nint respondsSel = RegisterObjCSelector(selRegisterName, "respondsToSelector:");
-        nint captureSel = RegisterObjCSelector(selRegisterName, "captureImageInRect:completionHandler:");
-        if (respondsSel == 0 || captureSel == 0 || msgSendBoolSel(cls, respondsSel, captureSel) == 0)
+        nint respondsSel = RegisterObjCSelector("respondsToSelector:");
+        nint captureSel = RegisterObjCSelector("captureImageInRect:completionHandler:");
+        if (respondsSel == 0 || captureSel == 0 || ObjCMsgSendBoolSel(cls, respondsSel, captureSel) == 0)
         {
             return null;
         }
 
         long requestId = Interlocked.Increment(ref s_nextCaptureId);
-        using var state = new ScreenCaptureKitState(cgImageRetain);
+        using var state = new ScreenCaptureKitState();
         s_pendingCaptures[requestId] = state;
 
         try
@@ -89,12 +83,12 @@ internal static unsafe class MacOsScreenCapture
                 Isa = stackBlockIsa,
                 Flags = 0,
                 Reserved = 0,
-                Invoke = (nint)(delegate* unmanaged[Cdecl]<BlockLiteral*, nint, nint, void>)&OnScreenCaptureKitComplete,
-                Descriptor = s_blockDescriptor,
+                Invoke = s_completionCallbackPtr.Value,
+                Descriptor = s_blockDescriptor.Value,
                 RequestId = requestId,
             };
 
-            msgSendCaptureRect(cls, captureSel, new CGRect(sourceX, sourceY, width, height), &block);
+            ObjCMsgSendCaptureRect(cls, captureSel, new CGRect(sourceX, sourceY, width, height), ref block);
 
             if (!state.Completed.Wait(TimeSpan.FromSeconds(5)))
             {
@@ -114,7 +108,7 @@ internal static unsafe class MacOsScreenCapture
             }
             finally
             {
-                cgImageRelease(capturedImage);
+                CGImageRelease(capturedImage);
             }
         }
         finally
@@ -123,19 +117,19 @@ internal static unsafe class MacOsScreenCapture
         }
     }
 
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnScreenCaptureKitComplete(BlockLiteral* block, nint cgImage, nint nsError)
+    private static void OnScreenCaptureKitComplete(nint blockPtr, nint cgImage, nint nsError)
     {
-        if (block is null)
+        if (blockPtr == 0)
         {
             return;
         }
 
-        if (s_pendingCaptures.TryRemove(block->RequestId, out ScreenCaptureKitState? state))
+        long requestId = Marshal.PtrToStructure<BlockLiteral>(blockPtr).RequestId;
+        if (s_pendingCaptures.TryRemove(requestId, out ScreenCaptureKitState? state))
         {
             if (cgImage != 0 && nsError == 0)
             {
-                state.Image = state.RetainImage(cgImage);
+                state.Image = CGImageRetain(cgImage);
             }
 
             state.Completed.Set();
@@ -144,26 +138,21 @@ internal static unsafe class MacOsScreenCapture
 
     private static SKBitmap? TryCaptureCoreGraphics(int sourceX, int sourceY, int width, int height)
     {
-        const string CoreGraphicsLib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
         if (!NativeLibrary.TryLoad(CoreGraphicsLib, out nint cg))
         {
             return null;
         }
 
-        if (!NativeLibrary.TryGetExport(cg, "CGMainDisplayID", out nint mainDisplayPtr)
-            || !NativeLibrary.TryGetExport(cg, "CGDisplayCreateImageForRect", out nint createImagePtr)
-            || !NativeLibrary.TryGetExport(cg, "CGImageRelease", out nint releaseImagePtr))
+        if (!NativeLibrary.TryGetExport(cg, "CGMainDisplayID", out _)
+            || !NativeLibrary.TryGetExport(cg, "CGDisplayCreateImageForRect", out _)
+            || !NativeLibrary.TryGetExport(cg, "CGImageRelease", out _))
         {
             return null;
         }
 
-        var cgMainDisplayId = (delegate* unmanaged[Cdecl]<uint>)mainDisplayPtr;
-        var cgDisplayCreateImageForRect = (delegate* unmanaged[Cdecl]<uint, CGRect, nint>)createImagePtr;
-        var cgImageRelease = (delegate* unmanaged[Cdecl]<nint, void>)releaseImagePtr;
-
-        uint displayId = cgMainDisplayId();
+        uint displayId = CGMainDisplayID();
         var srcRect = new CGRect(sourceX, sourceY, width, height);
-        nint cgImage = cgDisplayCreateImageForRect(displayId, srcRect);
+        nint cgImage = CGDisplayCreateImageForRect(displayId, srcRect);
         if (cgImage == 0)
         {
             return null;
@@ -175,32 +164,26 @@ internal static unsafe class MacOsScreenCapture
         }
         finally
         {
-            cgImageRelease(cgImage);
+            CGImageRelease(cgImage);
         }
     }
 
     private static SKBitmap? CopyCgImageToSKBitmap(nint cg, nint cgImage, int width, int height)
     {
-        if (!NativeLibrary.TryGetExport(cg, "CGColorSpaceCreateDeviceRGB", out nint createColorSpacePtr)
-            || !NativeLibrary.TryGetExport(cg, "CGBitmapContextCreate", out nint createContextPtr)
-            || !NativeLibrary.TryGetExport(cg, "CGContextDrawImage", out nint drawImagePtr)
-            || !NativeLibrary.TryGetExport(cg, "CGContextRelease", out nint releaseContextPtr)
-            || !NativeLibrary.TryGetExport(cg, "CGColorSpaceRelease", out nint releaseColorSpacePtr))
+        if (!NativeLibrary.TryGetExport(cg, "CGColorSpaceCreateDeviceRGB", out _)
+            || !NativeLibrary.TryGetExport(cg, "CGBitmapContextCreate", out _)
+            || !NativeLibrary.TryGetExport(cg, "CGContextDrawImage", out _)
+            || !NativeLibrary.TryGetExport(cg, "CGContextRelease", out _)
+            || !NativeLibrary.TryGetExport(cg, "CGColorSpaceRelease", out _))
         {
             return null;
         }
-
-        var cgColorSpaceCreateDeviceRgb = (delegate* unmanaged[Cdecl]<nint>)createColorSpacePtr;
-        var cgBitmapContextCreate = (delegate* unmanaged[Cdecl]<nint, nuint, nuint, nuint, nuint, nint, uint, nint>)createContextPtr;
-        var cgContextDrawImage = (delegate* unmanaged[Cdecl]<nint, CGRect, nint, void>)drawImagePtr;
-        var cgContextRelease = (delegate* unmanaged[Cdecl]<nint, void>)releaseContextPtr;
-        var cgColorSpaceRelease = (delegate* unmanaged[Cdecl]<nint, void>)releaseColorSpacePtr;
 
         nint colorSpace = 0;
         nint context = 0;
         try
         {
-            colorSpace = cgColorSpaceCreateDeviceRgb();
+            colorSpace = CGColorSpaceCreateDeviceRGB();
             if (colorSpace == 0)
             {
                 return null;
@@ -209,7 +192,7 @@ internal static unsafe class MacOsScreenCapture
             var bitmap = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
             // kCGImageAlphaPremultipliedFirst (2) | kCGBitmapByteOrder32Little (2 << 12) = BGRA8888 premul
             const uint BgraPremulFlags = 2u | (2u << 12);
-            context = cgBitmapContextCreate(
+            context = CGBitmapContextCreate(
                 bitmap.GetPixels(),
                 (nuint)width,
                 (nuint)height,
@@ -224,29 +207,29 @@ internal static unsafe class MacOsScreenCapture
                 return null;
             }
 
-            cgContextDrawImage(context, new CGRect(0, 0, width, height), cgImage);
+            CGContextDrawImage(context, new CGRect(0, 0, width, height), cgImage);
             return bitmap;
         }
         finally
         {
             if (context != 0)
             {
-                cgContextRelease(context);
+                CGContextRelease(context);
             }
 
             if (colorSpace != 0)
             {
-                cgColorSpaceRelease(colorSpace);
+                CGColorSpaceRelease(colorSpace);
             }
         }
     }
 
-    private static nint GetObjCClass(delegate* unmanaged[Cdecl]<nint, nint> objcGetClass, string className)
+    private static nint GetObjCClass(string className)
     {
         nint ptr = Marshal.StringToCoTaskMemUTF8(className);
         try
         {
-            return objcGetClass(ptr);
+            return ObjCGetClass(ptr);
         }
         finally
         {
@@ -254,12 +237,12 @@ internal static unsafe class MacOsScreenCapture
         }
     }
 
-    private static nint RegisterObjCSelector(delegate* unmanaged[Cdecl]<nint, nint> selRegisterName, string selectorName)
+    private static nint RegisterObjCSelector(string selectorName)
     {
         nint ptr = Marshal.StringToCoTaskMemUTF8(selectorName);
         try
         {
-            return selRegisterName(ptr);
+            return SelRegisterName(ptr);
         }
         finally
         {
@@ -267,12 +250,17 @@ internal static unsafe class MacOsScreenCapture
         }
     }
 
-    private static BlockDescriptor* AllocateBlockDescriptor()
+    private static nint AllocateBlockDescriptor()
     {
-        BlockDescriptor* desc = (BlockDescriptor*)Marshal.AllocHGlobal(sizeof(BlockDescriptor));
-        desc->Reserved = 0;
-        desc->Size = (nuint)sizeof(BlockLiteral);
-        return desc;
+        var descriptor = new BlockDescriptor
+        {
+            Reserved = 0,
+            Size = (nuint)Marshal.SizeOf<BlockLiteral>(),
+        };
+
+        nint ptr = Marshal.AllocHGlobal(Marshal.SizeOf<BlockDescriptor>());
+        Marshal.StructureToPtr(descriptor, ptr, fDeleteOld: false);
+        return ptr;
     }
 
     private static SKBitmap CaptureViaCli(int sourceX, int sourceY, int width, int height)
@@ -336,9 +324,11 @@ internal static unsafe class MacOsScreenCapture
         }
     }
 
-    private sealed class ScreenCaptureKitState(delegate* unmanaged[Cdecl]<nint, nint> retainImage) : IDisposable
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void ScreenCaptureKitCompletionCallback(nint block, nint cgImage, nint nsError);
+
+    private sealed class ScreenCaptureKitState : IDisposable
     {
-        public readonly delegate* unmanaged[Cdecl]<nint, nint> RetainImage = retainImage;
         public readonly ManualResetEventSlim Completed = new(false);
         public nint Image;
 
@@ -359,7 +349,7 @@ internal static unsafe class MacOsScreenCapture
         public int Flags;
         public int Reserved;
         public nint Invoke;
-        public BlockDescriptor* Descriptor;
+        public nint Descriptor;
         public long RequestId;
     }
 
@@ -371,5 +361,51 @@ internal static unsafe class MacOsScreenCapture
         public readonly double Width = width;
         public readonly double Height = height;
     }
+
+    [DllImport(ObjCLib, EntryPoint = "objc_getClass", CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint ObjCGetClass(nint name);
+
+    [DllImport(ObjCLib, EntryPoint = "sel_registerName", CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint SelRegisterName(nint name);
+
+    [DllImport(ObjCLib, EntryPoint = "objc_msgSend", CallingConvention = CallingConvention.Cdecl)]
+    private static extern byte ObjCMsgSendBoolSel(nint receiver, nint selector, nint arg);
+
+    [DllImport(ObjCLib, EntryPoint = "objc_msgSend", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void ObjCMsgSendCaptureRect(nint receiver, nint selector, CGRect rect, ref BlockLiteral completionHandler);
+
+    [DllImport(CoreGraphicsLib, CallingConvention = CallingConvention.Cdecl)]
+    private static extern uint CGMainDisplayID();
+
+    [DllImport(CoreGraphicsLib, CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint CGDisplayCreateImageForRect(uint display, CGRect rect);
+
+    [DllImport(CoreGraphicsLib, CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint CGImageRetain(nint image);
+
+    [DllImport(CoreGraphicsLib, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void CGImageRelease(nint image);
+
+    [DllImport(CoreGraphicsLib, CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint CGColorSpaceCreateDeviceRGB();
+
+    [DllImport(CoreGraphicsLib, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void CGColorSpaceRelease(nint space);
+
+    [DllImport(CoreGraphicsLib, CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint CGBitmapContextCreate(
+        nint data,
+        nuint width,
+        nuint height,
+        nuint bitsPerComponent,
+        nuint bytesPerRow,
+        nint space,
+        uint bitmapInfo);
+
+    [DllImport(CoreGraphicsLib, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void CGContextDrawImage(nint context, CGRect rect, nint image);
+
+    [DllImport(CoreGraphicsLib, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void CGContextRelease(nint context);
 }
 #endif

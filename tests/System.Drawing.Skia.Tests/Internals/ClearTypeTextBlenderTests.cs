@@ -17,43 +17,43 @@ public sealed class ClearTypeTextBlenderTests
         using var paint = new SKPaint { Color = SKColors.Black };
         using SKTextBlob blob = SKTextBlob.Create(SampleText, font)!;
 
-        Assert.False(ClearTypeTextBlender.TryDrawText(surface.Canvas, null, SampleText, 10f, 30f, font, paint, 4));
+        Assert.False(ClearTypeTextBlender.TryDrawText(surface.Canvas, null, SampleText, new SKPoint(10f, 30f), font, paint, 4));
         Assert.False(ClearTypeTextBlender.TryDrawBlob(surface.Canvas, null, blob, font, paint, 4));
 
         // Alias edging is rejected.
         font.Edging = SKFontEdging.Alias;
-        Assert.False(ClearTypeTextBlender.TryDrawText(surface.Canvas, surface, SampleText, 10f, 30f, font, paint, 4));
+        Assert.False(ClearTypeTextBlender.TryDrawText(surface.Canvas, surface, SampleText, new SKPoint(10f, 30f), font, paint, 4));
         font.Edging = SKFontEdging.SubpixelAntialias;
 
         // Zero alpha is rejected.
         paint.Color = new SKColor(0, 0, 0, 0);
-        Assert.False(ClearTypeTextBlender.TryDrawText(surface.Canvas, surface, SampleText, 10f, 30f, font, paint, 4));
+        Assert.False(ClearTypeTextBlender.TryDrawText(surface.Canvas, surface, SampleText, new SKPoint(10f, 30f), font, paint, 4));
         paint.Color = SKColors.Black;
 
         // Non-SrcOver blend mode is rejected.
         paint.BlendMode = SKBlendMode.Multiply;
-        Assert.False(ClearTypeTextBlender.TryDrawText(surface.Canvas, surface, SampleText, 10f, 30f, font, paint, 4));
+        Assert.False(ClearTypeTextBlender.TryDrawText(surface.Canvas, surface, SampleText, new SKPoint(10f, 30f), font, paint, 4));
         paint.BlendMode = SKBlendMode.SrcOver;
 
         // Shader, ColorFilter, ImageFilter are rejected.
         using (SKShader shader = SKShader.CreateColor(SKColors.Red))
         {
             paint.Shader = shader;
-            Assert.False(ClearTypeTextBlender.TryDrawText(surface.Canvas, surface, SampleText, 10f, 30f, font, paint, 4));
+            Assert.False(ClearTypeTextBlender.TryDrawText(surface.Canvas, surface, SampleText, new SKPoint(10f, 30f), font, paint, 4));
             paint.Shader = null;
         }
 
         using (SKColorFilter cf = SKColorFilter.CreateBlendMode(SKColors.Blue, SKBlendMode.SrcIn))
         {
             paint.ColorFilter = cf;
-            Assert.False(ClearTypeTextBlender.TryDrawText(surface.Canvas, surface, SampleText, 10f, 30f, font, paint, 4));
+            Assert.False(ClearTypeTextBlender.TryDrawText(surface.Canvas, surface, SampleText, new SKPoint(10f, 30f), font, paint, 4));
             paint.ColorFilter = null;
         }
 
         using (SKImageFilter imgf = SKImageFilter.CreateBlur(1f, 1f))
         {
             paint.ImageFilter = imgf;
-            Assert.False(ClearTypeTextBlender.TryDrawText(surface.Canvas, surface, SampleText, 10f, 30f, font, paint, 4));
+            Assert.False(ClearTypeTextBlender.TryDrawText(surface.Canvas, surface, SampleText, new SKPoint(10f, 30f), font, paint, 4));
             paint.ImageFilter = null;
         }
 
@@ -63,26 +63,26 @@ public sealed class ClearTypeTextBlenderTests
         {
             ovalPath.AddOval(new SKRect(0, 0, 100, 50));
             surface.Canvas.ClipPath(ovalPath);
-            Assert.False(ClearTypeTextBlender.TryDrawText(surface.Canvas, surface, SampleText, 10f, 30f, font, paint, 4));
+            Assert.False(ClearTypeTextBlender.TryDrawText(surface.Canvas, surface, SampleText, new SKPoint(10f, 30f), font, paint, 4));
         }
         surface.Canvas.Restore();
 
         // Empty clip is rejected.
         surface.Canvas.Save();
         surface.Canvas.ClipRect(SKRect.Empty);
-        Assert.False(ClearTypeTextBlender.TryDrawText(surface.Canvas, surface, SampleText, 10f, 30f, font, paint, 4));
+        Assert.False(ClearTypeTextBlender.TryDrawText(surface.Canvas, surface, SampleText, new SKPoint(10f, 30f), font, paint, 4));
         surface.Canvas.Restore();
 
         // Arbitrary rotation/scale matrix is rejected.
         surface.Canvas.Save();
         surface.Canvas.RotateDegrees(45f);
-        Assert.False(ClearTypeTextBlender.TryDrawText(surface.Canvas, surface, SampleText, 10f, 30f, font, paint, 4));
+        Assert.False(ClearTypeTextBlender.TryDrawText(surface.Canvas, surface, SampleText, new SKPoint(10f, 30f), font, paint, 4));
         surface.Canvas.Restore();
 
         // Unsupported color type (Rgb565) is rejected.
         var info565 = new SKImageInfo(100, 40, SKColorType.Rgb565, SKAlphaType.Opaque);
         using SKSurface surface565 = SKSurface.Create(info565)!;
-        Assert.False(ClearTypeTextBlender.TryDrawText(surface565.Canvas, surface565, SampleText, 10f, 25f, font, paint, 4));
+        Assert.False(ClearTypeTextBlender.TryDrawText(surface565.Canvas, surface565, SampleText, new SKPoint(10f, 25f), font, paint, 4));
     }
 
     [Theory]
@@ -116,7 +116,7 @@ public sealed class ClearTypeTextBlenderTests
         using var font = new SKFont(SKTypeface.Default, 18f) { Edging = edging };
         using var paint = new SKPaint { Color = fgColor };
 
-        bool drewText = ClearTypeTextBlender.TryDrawText(surface.Canvas, surface, SampleText, 8f, 34f, font, paint, contrast);
+        bool drewText = ClearTypeTextBlender.TryDrawText(surface.Canvas, surface, SampleText, new SKPoint(8f, 34f), font, paint, contrast);
         Assert.True(drewText);
         Assert.True(CountDifferingPixels(surface, bgColor) > 0);
 
@@ -137,17 +137,17 @@ public sealed class ClearTypeTextBlenderTests
 
         // Empty bounds (whitespace only) returns true cleanly.
         surface.Canvas.Clear(SKColors.White);
-        Assert.True(ClearTypeTextBlender.TryDrawText(surface.Canvas, surface, "   ", 10f, 30f, font, paint, 4));
+        Assert.True(ClearTypeTextBlender.TryDrawText(surface.Canvas, surface, "   ", new SKPoint(10f, 30f), font, paint, 4));
 
         // Completely outside clip bounds returns true cleanly.
-        Assert.True(ClearTypeTextBlender.TryDrawText(surface.Canvas, surface, SampleText, 5000f, 5000f, font, paint, 4));
+        Assert.True(ClearTypeTextBlender.TryDrawText(surface.Canvas, surface, SampleText, new SKPoint(5000f, 5000f), font, paint, 4));
 
         // 90-degree clockwise rotation (vertical text path) is supported for both TryDrawText and TryDrawBlob.
         surface.Canvas.Clear(SKColors.White);
         surface.Canvas.Save();
         surface.Canvas.Translate(60f, 10f);
         surface.Canvas.RotateDegrees(90f);
-        Assert.True(ClearTypeTextBlender.TryDrawText(surface.Canvas, surface, SampleText, 0f, 0f, font, paint, 4));
+        Assert.True(ClearTypeTextBlender.TryDrawText(surface.Canvas, surface, SampleText, SKPoint.Empty, font, paint, 4));
         surface.Canvas.Restore();
         Assert.True(CountDifferingPixels(surface, SKColors.White) > 0);
 
@@ -172,7 +172,7 @@ public sealed class ClearTypeTextBlenderTests
         using var paint = new SKPaint { Color = SKColors.Black };
         string veryLong = new('W', 250);
 
-        bool result = ClearTypeTextBlender.TryDrawText(surface.Canvas, surface, veryLong, 0f, 30f, font, paint, 4);
+        bool result = ClearTypeTextBlender.TryDrawText(surface.Canvas, surface, veryLong, new SKPoint(0f, 30f), font, paint, 4);
         Assert.False(result);
     }
 

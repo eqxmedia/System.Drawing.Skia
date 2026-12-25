@@ -9,7 +9,7 @@ public abstract class Effect : IDisposable
 {
     private bool _disposed;
 
-    internal Effect()
+    private protected Effect()
     {
     }
 

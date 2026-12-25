@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 
 namespace System.Drawing.Internals;
 
-internal sealed unsafe class WindowsPrintSpoolerBackend : IPrintSpoolerBackend
+internal sealed class WindowsPrintSpoolerBackend : IPrintSpoolerBackend
 {
     public string[] GetInstalledPrinters()
     {
@@ -67,10 +67,11 @@ internal sealed unsafe class WindowsPrintSpoolerBackend : IPrintSpoolerBackend
             }
 
             var results = new List<string>((int)count);
-            var entries = (PrinterInfo4W*)buffer;
+            int entrySize = Marshal.SizeOf<PrinterInfo4W>();
             for (uint i = 0; i < count; i++)
             {
-                string? name = Marshal.PtrToStringUni(entries[i].PrinterName);
+                PrinterInfo4W entry = Marshal.PtrToStructure<PrinterInfo4W>(buffer + (nint)(i * (uint)entrySize));
+                string? name = Marshal.PtrToStringUni(entry.PrinterName);
                 if (!string.IsNullOrWhiteSpace(name))
                 {
                     results.Add(name);
@@ -94,17 +95,14 @@ internal sealed unsafe class WindowsPrintSpoolerBackend : IPrintSpoolerBackend
             return string.Empty;
         }
 
-        Span<char> chars = cch <= 260 ? stackalloc char[cch] : new char[cch];
-        fixed (char* pChars = chars)
+        char[] chars = new char[cch];
+        if (!GetDefaultPrinterW(chars, ref cch) || cch <= 0)
         {
-            if (!GetDefaultPrinterW(pChars, ref cch) || cch <= 0)
-            {
-                return string.Empty;
-            }
+            return string.Empty;
         }
 
-        int len = chars.IndexOf('\0');
-        return len >= 0 ? new string(chars[..len]) : new string(chars);
+        int len = Array.IndexOf(chars, '\0');
+        return len >= 0 ? new string(chars, 0, len) : new string(chars);
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -126,6 +124,6 @@ internal sealed unsafe class WindowsPrintSpoolerBackend : IPrintSpoolerBackend
         out uint pcReturned);
 
     [DllImport("winspool.drv", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool GetDefaultPrinterW(char* pszBuffer, ref int pcchBuffer);
+    private static extern bool GetDefaultPrinterW([Out] char[]? pszBuffer, ref int pcchBuffer);
 #endif
 }

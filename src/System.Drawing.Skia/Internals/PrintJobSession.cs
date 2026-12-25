@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing.Imaging;
 using System.Drawing.Printing;
 using SkiaSharp;
@@ -298,8 +299,10 @@ internal sealed class PrintJobSession : IDisposable
         {
             File.Delete(path);
         }
-        catch
+        catch (Exception ex)
         {
+            // Best-effort cleanup of a cancelled print output file; ignore I/O or permission failures.
+            Debug.WriteLine($"Failed to delete cancelled print output file '{path}': {ex.Message}");
         }
     }
 

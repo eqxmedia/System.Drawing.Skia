@@ -6,6 +6,7 @@ namespace System.Drawing.Imaging.Effects;
 public class ColorLookupTableEffect : Effect
 {
     private const int TableLength = 256;
+    private const string LookupTableLengthMessage = "Lookup table must contain 256 entries.";
 
     private readonly byte[] _red;
     private readonly byte[] _green;
@@ -29,22 +30,22 @@ public class ColorLookupTableEffect : Effect
     {
         if (redLookupTable.Length != TableLength)
         {
-            throw new ArgumentException("Lookup table must contain 256 entries.", nameof(redLookupTable));
+            throw new ArgumentException(LookupTableLengthMessage, nameof(redLookupTable));
         }
 
         if (greenLookupTable.Length != TableLength)
         {
-            throw new ArgumentException("Lookup table must contain 256 entries.", nameof(greenLookupTable));
+            throw new ArgumentException(LookupTableLengthMessage, nameof(greenLookupTable));
         }
 
         if (blueLookupTable.Length != TableLength)
         {
-            throw new ArgumentException("Lookup table must contain 256 entries.", nameof(blueLookupTable));
+            throw new ArgumentException(LookupTableLengthMessage, nameof(blueLookupTable));
         }
 
         if (alphaLookupTable.Length != TableLength)
         {
-            throw new ArgumentException("Lookup table must contain 256 entries.", nameof(alphaLookupTable));
+            throw new ArgumentException(LookupTableLengthMessage, nameof(alphaLookupTable));
         }
 
         _red = redLookupTable.ToArray();
