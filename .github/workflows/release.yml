@@ -113,8 +113,7 @@ jobs:
           function Prepare-Nuspec($sourcePath, $tempPath) {
             $content = Get-Content -Path $sourcePath -Raw
             $content = $content -replace '<version>[^<]+</version>', "<version>$($env:PACKAGE_VERSION)</version>"
-            $content = $content -replace 'src="bin\\', 'src="bin/'
-            $content = $content -replace '\\System\.Drawing\.Skia\.', '/System.Drawing.Skia.'
+            $content = [regex]::Replace($content, 'src="([^"]+)"', { param($m) 'src="' + ($m.Groups[1].Value -replace '\\', '/') + '"' })
             Set-Content -Path $tempPath -Value $content -Encoding UTF8
           }
 
@@ -125,7 +124,6 @@ jobs:
             dotnet pack src/System.Drawing.Skia/System.Drawing.Skia.csproj `
               --no-build `
               -c Release `
-              -f net10.0 `
               -p:DotNetTargetFramework=net10.0 `
               -p:NuspecFile=../../System.Drawing.Skia.release.nuspec `
               -p:NuspecBasePath=../../ `
@@ -135,7 +133,6 @@ jobs:
             dotnet pack src/System.Drawing.Skia/System.Drawing.Skia.csproj `
               --no-build `
               -c Release `
-              -f net10.0 `
               -p:DotNetTargetFramework=net10.0 `
               -p:NuspecFile=../../System.Drawing.Skia.symbols.release.nuspec `
               -p:NuspecBasePath=../../ `
