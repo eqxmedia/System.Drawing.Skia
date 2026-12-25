@@ -104,13 +104,21 @@ public sealed class GradientShaderHelperTests
         var center = new PointF(25f, 10f);
 
         using SKShader s1 = GradientShaderHelper.CreateEllipticalPathGradientShader(
-            bounds, center, Color.Red, Color.Blue, 0f, null, null, WrapMode.Clamp, SKMatrix.Identity);
+            bounds,
+            center,
+            Color.Blue,
+            0f,
+            new GradientShaderHelper.PathGradientStyle(Color.Red, null, null, WrapMode.Clamp, SKMatrix.Identity));
         Assert.NotNull(s1);
 
         // Partial-range Blend exercises ring clamping at Radius 0 and 1.
         var partialBlend = new Blend(2) { Positions = [0.2f, 0.8f], Factors = [0.2f, 0.8f] };
         using SKShader s2 = GradientShaderHelper.CreateEllipticalPathGradientShader(
-            bounds, center, Color.Red, Color.Blue, 0.25f, partialBlend, null, WrapMode.Tile, SKMatrix.Identity);
+            bounds,
+            center,
+            Color.Blue,
+            0.25f,
+            new GradientShaderHelper.PathGradientStyle(Color.Red, partialBlend, null, WrapMode.Tile, SKMatrix.Identity));
         Assert.NotNull(s2);
 
         // Partial-range ColorBlend exercises ring clamping at Radius 0 and 1.
@@ -120,7 +128,11 @@ public sealed class GradientShaderHelperTests
             Colors = [Color.Yellow, Color.Cyan],
         };
         using SKShader s3 = GradientShaderHelper.CreateEllipticalPathGradientShader(
-            bounds, center, Color.Red, Color.Blue, 0.1f, null, partialColorBlend, WrapMode.TileFlipXY, SKMatrix.Identity);
+            bounds,
+            center,
+            Color.Blue,
+            0.1f,
+            new GradientShaderHelper.PathGradientStyle(Color.Red, null, partialColorBlend, WrapMode.TileFlipXY, SKMatrix.Identity));
         Assert.NotNull(s3);
     }
 
@@ -133,13 +145,22 @@ public sealed class GradientShaderHelperTests
         // Fewer than 3 points falls back to radial gradient.
         using SKShader fallback = GradientShaderHelper.CreatePathGradientShader(
             [new PointF(0f, 0f), new PointF(20f, 20f)],
-            bounds, center, Color.Red, [], PointF.Empty, null, null, WrapMode.Clamp, SKMatrix.Identity);
+            bounds,
+            center,
+            [],
+            PointF.Empty,
+            new GradientShaderHelper.PathGradientStyle(Color.Red, null, null, WrapMode.Clamp, SKMatrix.Identity));
         Assert.NotNull(fallback);
 
         // Polygon mesh with FocusScales > 0 and Clamp (outer skirt) and empty surroundColors.
         PointF[] quad = [new PointF(0f, 0f), new PointF(20f, 0f), new PointF(20f, 20f), new PointF(0f, 20f)];
         using SKShader focusClamp = GradientShaderHelper.CreatePathGradientShader(
-            quad, bounds, center, Color.Red, [Color.Blue, Color.Green], new PointF(0.3f, 0.4f), null, null, WrapMode.Clamp, SKMatrix.Identity);
+            quad,
+            bounds,
+            center,
+            [Color.Blue, Color.Green],
+            new PointF(0.3f, 0.4f),
+            new GradientShaderHelper.PathGradientStyle(Color.Red, null, null, WrapMode.Clamp, SKMatrix.Identity));
         Assert.NotNull(focusClamp);
 
         // Polygon mesh with FocusScales == (0,0), Tile wrap mode, and ColorBlend.
@@ -149,7 +170,12 @@ public sealed class GradientShaderHelperTests
             Colors = [Color.Blue, Color.Green, Color.Red],
         };
         using SKShader tileMesh = GradientShaderHelper.CreatePathGradientShader(
-            quad, bounds, center, Color.Red, [], PointF.Empty, null, cb, WrapMode.Tile, SKMatrix.Identity);
+            quad,
+            bounds,
+            center,
+            [],
+            PointF.Empty,
+            new GradientShaderHelper.PathGradientStyle(Color.Red, null, cb, WrapMode.Tile, SKMatrix.Identity));
         Assert.NotNull(tileMesh);
     }
 }

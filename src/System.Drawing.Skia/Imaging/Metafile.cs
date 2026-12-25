@@ -1,4 +1,5 @@
 using System.Drawing.Internals;
+using System.Runtime.Serialization;
 using SkiaSharp;
 
 namespace System.Drawing.Imaging;
@@ -7,7 +8,7 @@ namespace System.Drawing.Imaging;
 /// Defines a graphic metafile. A metafile contains records that describe a sequence of graphics operations that can be recorded (constructed) and played back (displayed).
 /// </summary>
 [Serializable]
-public sealed class Metafile : Image
+public sealed class Metafile : Image, ISerializable
 {
     private const int DefaultRecordingDimension = 512;
 
@@ -22,6 +23,7 @@ public sealed class Metafile : Image
     private readonly Stream? _recordingStream;
     private readonly string? _recordingFileName;
     private readonly string? _description;
+    [NonSerialized]
     private nint _nativeHandle;
     private readonly bool _isRecording;
     private bool _recordingFlushed;
@@ -339,6 +341,27 @@ public sealed class Metafile : Image
         RawFormat = header.IsWmf() ? ImageFormat.Wmf : ImageFormat.Emf;
     }
 
+    private Metafile(SerializationInfo info, StreamingContext context)
+        : base(info, context)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        if (info.GetValue("Data", typeof(byte[])) is not byte[] data || data.Length == 0)
+        {
+            throw new SerializationException("Serialized metafile data is missing or empty.");
+        }
+
+        ParsedMetafileData parsed = MetafileRecordEngine.LoadFromBytes(data);
+        _header = parsed.Header;
+        NativePicture = parsed.Picture;
+        NativeBitmap = parsed.Bitmap;
+        PictureWidth = parsed.Bitmap.Width;
+        PictureHeight = parsed.Bitmap.Height;
+        DpiXValue = parsed.Header.DpiX;
+        DpiYValue = parsed.Header.DpiY;
+        _records.AddRange(parsed.Records);
+        RawFormat = _header.IsWmf() ? ImageFormat.Wmf : ImageFormat.Emf;
+    }
+
     internal Metafile(SKPicture picture, int width, int height, float dpiX, float dpiY)
     {
         _header = new MetafileHeader(MetafileType.EmfPlusOnly, new Rectangle(0, 0, width, height), dpiX, dpiY);
@@ -515,6 +538,16 @@ public sealed class Metafile : Image
     {
         FlushRecordingIfNeeded();
         return new Metafile(_header, NativeBitmap?.Copy(), _records);
+    }
+
+    /// <inheritdoc/>
+    void ISerializable.GetObjectData(SerializationInfo info, StreamingContext context)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        FlushRecordingIfNeeded();
+        using var ms = new MemoryStream();
+        Save(ms, ImageFormat.Emf);
+        info.AddValue("Data", ms.ToArray(), typeof(byte[]));
     }
 
     /// <inheritdoc/>

@@ -13,7 +13,7 @@ namespace System.Drawing.Internals;
 /// (<c>libcups.so.3</c> / <c>libcups.3.dylib</c>) C ABIs cleanly without ABI confusion, plus
 /// unprivileged <c>lpstat</c>/<c>lp</c> CLI and FreeBSD (<c>/usr/local</c>) / Ubuntu Snap fallbacks.
 /// </summary>
-internal sealed unsafe class CupsPrintSpoolerBackend : IPrintSpoolerBackend
+internal sealed class CupsPrintSpoolerBackend : IPrintSpoolerBackend
 {
     public string[] GetInstalledPrinters()
     {
@@ -46,14 +46,14 @@ internal sealed unsafe class CupsPrintSpoolerBackend : IPrintSpoolerBackend
 #if !WINDOWS && !BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS
         if (IsSupportedUnixPlatform() && !string.IsNullOrWhiteSpace(printerName))
         {
-            return CupsPrintBackendSession.TryCreate(this, document, printerName);
+            return CupsPrintBackendSession.TryCreate(document, printerName);
         }
 #endif
 
         return null;
     }
 
-    internal bool SubmitPdfJob(string printerName, string pdfPath, string documentName, int copies)
+    internal static bool SubmitPdfJob(string printerName, string pdfPath, string documentName, int copies)
     {
 #if !WINDOWS && !BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS
         if (IsSupportedUnixPlatform())
@@ -71,6 +71,8 @@ internal sealed unsafe class CupsPrintSpoolerBackend : IPrintSpoolerBackend
     }
 
 #if !WINDOWS && !BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS
+    private const string CupsV2Library = "__sdskia_cups_v2";
+    private const string CupsV3Library = "__sdskia_cups_v3";
     private const int HttpStatusContinue = 100;
     private const int IppStatusErrorThreshold = 0x0100; // IPP_STATUS_OK* are < 0x0100
 
@@ -117,6 +119,7 @@ internal sealed unsafe class CupsPrintSpoolerBackend : IPrintSpoolerBackend
 
         if (UnixNativeLibraryResolver.TryLoadFirst(v2Candidates, out lib))
         {
+            UnixDllImportResolver.Register(CupsV2Library, lib);
             return CupsAbiVersion.V2;
         }
 
@@ -129,6 +132,7 @@ internal sealed unsafe class CupsPrintSpoolerBackend : IPrintSpoolerBackend
 
         if (UnixNativeLibraryResolver.TryLoadFirst(v3Candidates, out lib))
         {
+            UnixDllImportResolver.Register(CupsV3Library, lib);
             return CupsAbiVersion.V3;
         }
 
@@ -144,12 +148,14 @@ internal sealed unsafe class CupsPrintSpoolerBackend : IPrintSpoolerBackend
             if (NativeLibrary.TryGetExport(lib, "cupsPrintFile", out _)
                 || NativeLibrary.TryGetExport(lib, "cupsGetDests2", out _))
             {
+                UnixDllImportResolver.Register(CupsV2Library, lib);
                 return CupsAbiVersion.V2;
             }
 
             if (NativeLibrary.TryGetExport(lib, "cupsCreateDestJob", out _)
                 && NativeLibrary.TryGetExport(lib, "cupsStartDestDocument", out _))
             {
+                UnixDllImportResolver.Register(CupsV3Library, lib);
                 return CupsAbiVersion.V3;
             }
         }
@@ -235,17 +241,13 @@ internal sealed unsafe class CupsPrintSpoolerBackend : IPrintSpoolerBackend
         printers = [];
         defaultPrinter = null;
 
-        if (!NativeLibrary.TryGetExport(lib, "cupsGetDests", out nint pGetDests)
-            || !NativeLibrary.TryGetExport(lib, "cupsFreeDests", out nint pFreeDests))
+        if (!NativeLibrary.TryGetExport(lib, "cupsGetDests", out _)
+            || !NativeLibrary.TryGetExport(lib, "cupsFreeDests", out _))
         {
             return false;
         }
 
-        var cupsGetDests = (delegate* unmanaged[Cdecl]<nint*, int>)pGetDests;
-        var cupsFreeDests = (delegate* unmanaged[Cdecl]<int, nint, void>)pFreeDests;
-
-        nint destsPtr = 0;
-        int count = cupsGetDests(&destsPtr);
+        int count = CupsGetDestsV2(out nint destsPtr);
         if (count <= 0 || destsPtr == 0)
         {
             return true;
@@ -254,14 +256,15 @@ internal sealed unsafe class CupsPrintSpoolerBackend : IPrintSpoolerBackend
         try
         {
             var list = new List<string>(count);
-            var dests = (CupsDestV2*)destsPtr;
+            int structSize = Marshal.SizeOf<CupsDestV2>();
             for (int i = 0; i < count; i++)
             {
-                string? name = Marshal.PtrToStringUTF8(dests[i].Name);
+                CupsDestV2 dest = Marshal.PtrToStructure<CupsDestV2>(destsPtr + (i * structSize));
+                string? name = Marshal.PtrToStringUTF8(dest.Name);
                 if (!string.IsNullOrWhiteSpace(name))
                 {
                     list.Add(name);
-                    if (dests[i].IsDefault != 0)
+                    if (dest.IsDefault != 0)
                     {
                         defaultPrinter = name;
                     }
@@ -273,7 +276,7 @@ internal sealed unsafe class CupsPrintSpoolerBackend : IPrintSpoolerBackend
         }
         finally
         {
-            cupsFreeDests(count, destsPtr);
+            CupsFreeDestsV2(count, destsPtr);
         }
     }
 
@@ -282,17 +285,13 @@ internal sealed unsafe class CupsPrintSpoolerBackend : IPrintSpoolerBackend
         printers = [];
         defaultPrinter = null;
 
-        if (!NativeLibrary.TryGetExport(lib, "cupsGetDests", out nint pGetDests)
-            || !NativeLibrary.TryGetExport(lib, "cupsFreeDests", out nint pFreeDests))
+        if (!NativeLibrary.TryGetExport(lib, "cupsGetDests", out _)
+            || !NativeLibrary.TryGetExport(lib, "cupsFreeDests", out _))
         {
             return false;
         }
 
-        var cupsGetDests = (delegate* unmanaged[Cdecl]<nint, nint*, nuint>)pGetDests;
-        var cupsFreeDests = (delegate* unmanaged[Cdecl]<nuint, nint, void>)pFreeDests;
-
-        nint destsPtr = 0;
-        nuint count = cupsGetDests(0, &destsPtr);
+        nuint count = CupsGetDestsV3(0, out nint destsPtr);
         if (count == 0 || destsPtr == 0)
         {
             return true;
@@ -302,14 +301,15 @@ internal sealed unsafe class CupsPrintSpoolerBackend : IPrintSpoolerBackend
         {
             int safeCount = (int)Math.Min(count, 4096u);
             var list = new List<string>(safeCount);
-            var dests = (CupsDestV3*)destsPtr;
+            int structSize = Marshal.SizeOf<CupsDestV3>();
             for (int i = 0; i < safeCount; i++)
             {
-                string? name = Marshal.PtrToStringUTF8(dests[i].Name);
+                CupsDestV3 dest = Marshal.PtrToStructure<CupsDestV3>(destsPtr + (i * structSize));
+                string? name = Marshal.PtrToStringUTF8(dest.Name);
                 if (!string.IsNullOrWhiteSpace(name))
                 {
                     list.Add(name);
-                    if (dests[i].IsDefault != 0)
+                    if (dest.IsDefault != 0)
                     {
                         defaultPrinter = name;
                     }
@@ -321,7 +321,7 @@ internal sealed unsafe class CupsPrintSpoolerBackend : IPrintSpoolerBackend
         }
         finally
         {
-            cupsFreeDests(count, destsPtr);
+            CupsFreeDestsV3(count, destsPtr);
         }
     }
 
@@ -338,14 +338,13 @@ internal sealed unsafe class CupsPrintSpoolerBackend : IPrintSpoolerBackend
 
     private static bool TrySubmitViaLibCupsV2(nint lib, string printerName, string pdfPath, string documentName, int copies)
     {
-        if (!NativeLibrary.TryGetExport(lib, "cupsPrintFile", out nint pPrintFile))
+        if (!NativeLibrary.TryGetExport(lib, "cupsPrintFile", out _))
         {
             return false;
         }
 
-        var cupsPrintFile = (delegate* unmanaged[Cdecl]<nint, nint, nint, int, nint, int>)pPrintFile;
-        NativeLibrary.TryGetExport(lib, "cupsAddOption", out nint pAddOption);
-        NativeLibrary.TryGetExport(lib, "cupsFreeOptions", out nint pFreeOptions);
+        bool hasOptionsApi = NativeLibrary.TryGetExport(lib, "cupsAddOption", out _)
+            && NativeLibrary.TryGetExport(lib, "cupsFreeOptions", out _);
 
         nint pPrinter = Marshal.StringToCoTaskMemUTF8(printerName);
         nint pFile = Marshal.StringToCoTaskMemUTF8(pdfPath);
@@ -357,66 +356,50 @@ internal sealed unsafe class CupsPrintSpoolerBackend : IPrintSpoolerBackend
 
         try
         {
-            if (copies > 1 && pAddOption != 0 && pFreeOptions != 0)
+            if (copies > 1 && hasOptionsApi)
             {
-                var cupsAddOption = (delegate* unmanaged[Cdecl]<nint, nint, int, nint*, int>)pAddOption;
                 pCopiesKey = Marshal.StringToCoTaskMemUTF8("copies");
                 pCopiesVal = Marshal.StringToCoTaskMemUTF8(copies.ToString(CultureInfo.InvariantCulture));
-                numOptions = cupsAddOption(pCopiesKey, pCopiesVal, numOptions, &optionsPtr);
+                numOptions = CupsAddOptionV2(pCopiesKey, pCopiesVal, numOptions, ref optionsPtr);
             }
 
-            int jobId = cupsPrintFile(pPrinter, pFile, pTitle, numOptions, optionsPtr);
+            int jobId = CupsPrintFileV2(pPrinter, pFile, pTitle, numOptions, optionsPtr);
             return jobId > 0;
         }
         finally
         {
-            if (optionsPtr != 0 && pFreeOptions != 0)
+            if (optionsPtr != 0 && hasOptionsApi)
             {
-                var cupsFreeOptions = (delegate* unmanaged[Cdecl]<int, nint, void>)pFreeOptions;
-                cupsFreeOptions(numOptions, optionsPtr);
+                CupsFreeOptionsV2(numOptions, optionsPtr);
             }
 
-            if (pCopiesKey != 0)
-            {
-                Marshal.FreeCoTaskMem(pCopiesKey);
-            }
-
-            if (pCopiesVal != 0)
-            {
-                Marshal.FreeCoTaskMem(pCopiesVal);
-            }
-
+            FreeCoTaskMemIfNonZero(pCopiesKey);
+            FreeCoTaskMemIfNonZero(pCopiesVal);
             Marshal.FreeCoTaskMem(pPrinter);
             Marshal.FreeCoTaskMem(pFile);
             Marshal.FreeCoTaskMem(pTitle);
         }
     }
 
+    private static bool HasLibCupsV3Exports(nint lib)
+        => NativeLibrary.TryGetExport(lib, "cupsGetNamedDest", out _)
+            && NativeLibrary.TryGetExport(lib, "cupsFreeDests", out _)
+            && NativeLibrary.TryGetExport(lib, "cupsCopyDestInfo", out _)
+            && NativeLibrary.TryGetExport(lib, "cupsFreeDestInfo", out _)
+            && NativeLibrary.TryGetExport(lib, "cupsCreateDestJob", out _)
+            && NativeLibrary.TryGetExport(lib, "cupsStartDestDocument", out _)
+            && NativeLibrary.TryGetExport(lib, "cupsWriteRequestData", out _)
+            && NativeLibrary.TryGetExport(lib, "cupsFinishDestDocument", out _);
+
     private static bool TrySubmitViaLibCupsV3(nint lib, string printerName, string pdfPath, string documentName, int copies)
     {
-        if (!NativeLibrary.TryGetExport(lib, "cupsGetNamedDest", out nint pGetNamedDest)
-            || !NativeLibrary.TryGetExport(lib, "cupsFreeDests", out nint pFreeDests)
-            || !NativeLibrary.TryGetExport(lib, "cupsCopyDestInfo", out nint pCopyDestInfo)
-            || !NativeLibrary.TryGetExport(lib, "cupsFreeDestInfo", out nint pFreeDestInfo)
-            || !NativeLibrary.TryGetExport(lib, "cupsCreateDestJob", out nint pCreateDestJob)
-            || !NativeLibrary.TryGetExport(lib, "cupsStartDestDocument", out nint pStartDestDoc)
-            || !NativeLibrary.TryGetExport(lib, "cupsWriteRequestData", out nint pWriteReqData)
-            || !NativeLibrary.TryGetExport(lib, "cupsFinishDestDocument", out nint pFinishDestDoc))
+        if (!HasLibCupsV3Exports(lib))
         {
             return false;
         }
 
-        var cupsGetNamedDest = (delegate* unmanaged[Cdecl]<nint, nint, nint, nint>)pGetNamedDest;
-        var cupsFreeDests = (delegate* unmanaged[Cdecl]<nuint, nint, void>)pFreeDests;
-        var cupsCopyDestInfo = (delegate* unmanaged[Cdecl]<nint, nint, uint, nint>)pCopyDestInfo;
-        var cupsFreeDestInfo = (delegate* unmanaged[Cdecl]<nint, void>)pFreeDestInfo;
-        var cupsCreateDestJob = (delegate* unmanaged[Cdecl]<nint, nint, nint, int*, nint, nuint, nint, int>)pCreateDestJob;
-        var cupsStartDestDoc = (delegate* unmanaged[Cdecl]<nint, nint, nint, int, nint, nint, nuint, nint, byte, int>)pStartDestDoc;
-        var cupsWriteReqData = (delegate* unmanaged[Cdecl]<nint, byte*, nuint, int>)pWriteReqData;
-        var cupsFinishDestDoc = (delegate* unmanaged[Cdecl]<nint, nint, nint, int>)pFinishDestDoc;
-
-        NativeLibrary.TryGetExport(lib, "cupsAddIntegerOption", out nint pAddIntOption);
-        NativeLibrary.TryGetExport(lib, "cupsFreeOptions", out nint pFreeOptions);
+        bool hasOptionsApi = NativeLibrary.TryGetExport(lib, "cupsAddIntegerOption", out _)
+            && NativeLibrary.TryGetExport(lib, "cupsFreeOptions", out _);
 
         byte[] pdfBytes = File.ReadAllBytes(pdfPath);
         string docTitle = string.IsNullOrEmpty(documentName) ? "document" : documentName;
@@ -432,76 +415,89 @@ internal sealed unsafe class CupsPrintSpoolerBackend : IPrintSpoolerBackend
 
         try
         {
-            dest = cupsGetNamedDest(0, pPrinter, 0);
+            dest = CupsGetNamedDestV3(0, pPrinter, 0);
             if (dest == 0)
             {
                 return false;
             }
 
-            dinfo = cupsCopyDestInfo(0, dest, 0);
+            dinfo = CupsCopyDestInfoV3(0, dest, 0);
             if (dinfo == 0)
             {
                 return false;
             }
 
-            if (copies > 1 && pAddIntOption != 0 && pFreeOptions != 0)
+            if (copies > 1 && hasOptionsApi)
             {
-                var cupsAddIntOption = (delegate* unmanaged[Cdecl]<nint, nint, nuint, nint*, nuint>)pAddIntOption;
                 pCopiesKey = Marshal.StringToCoTaskMemUTF8("copies");
-                numOptions = cupsAddIntOption(pCopiesKey, copies, numOptions, &optionsPtr);
+                numOptions = CupsAddIntegerOptionV3(pCopiesKey, copies, numOptions, ref optionsPtr);
             }
 
-            int jobId = 0;
-            int createStatus = cupsCreateDestJob(0, dest, dinfo, &jobId, pTitle, numOptions, optionsPtr);
-            if (createStatus >= IppStatusErrorThreshold || jobId <= 0)
-            {
-                return false;
-            }
-
-            int startStatus = cupsStartDestDoc(0, dest, dinfo, jobId, pTitle, pFormat, 0, 0, 1);
-            if (startStatus != HttpStatusContinue)
-            {
-                return false;
-            }
-
-            fixed (byte* pPdf = pdfBytes)
-            {
-                int writeStatus = cupsWriteReqData(0, pPdf, (nuint)pdfBytes.Length);
-                if (writeStatus != HttpStatusContinue)
-                {
-                    return false;
-                }
-            }
-
-            int finishStatus = cupsFinishDestDoc(0, dest, dinfo);
-            return finishStatus < IppStatusErrorThreshold;
+            return SubmitCupsV3Document(dest, dinfo, pTitle, pFormat, numOptions, optionsPtr, pdfBytes);
         }
         finally
         {
-            if (dinfo != 0)
-            {
-                cupsFreeDestInfo(dinfo);
-            }
-
-            if (dest != 0)
-            {
-                cupsFreeDests(1, dest);
-            }
-
-            if (optionsPtr != 0 && pFreeOptions != 0)
-            {
-                var cupsFreeOptions = (delegate* unmanaged[Cdecl]<nuint, nint, void>)pFreeOptions;
-                cupsFreeOptions(numOptions, optionsPtr);
-            }
-
-            if (pCopiesKey != 0)
-            {
-                Marshal.FreeCoTaskMem(pCopiesKey);
-            }
-
+            FreeCupsV3Resources(dinfo, dest, optionsPtr, numOptions, hasOptionsApi);
+            FreeCoTaskMemIfNonZero(pCopiesKey);
             Marshal.FreeCoTaskMem(pPrinter);
             Marshal.FreeCoTaskMem(pTitle);
             Marshal.FreeCoTaskMem(pFormat);
+        }
+    }
+
+    private static bool SubmitCupsV3Document(
+        nint dest,
+        nint dinfo,
+        nint pTitle,
+        nint pFormat,
+        nuint numOptions,
+        nint optionsPtr,
+        byte[] pdfBytes)
+    {
+        int createStatus = CupsCreateDestJobV3(0, dest, dinfo, out int jobId, pTitle, numOptions, optionsPtr);
+        if (createStatus >= IppStatusErrorThreshold || jobId <= 0)
+        {
+            return false;
+        }
+
+        int startStatus = CupsStartDestDocumentV3(0, dest, dinfo, jobId, pTitle, pFormat, 0, 0, 1);
+        if (startStatus != HttpStatusContinue)
+        {
+            return false;
+        }
+
+        int writeStatus = CupsWriteRequestDataV3(0, pdfBytes, (nuint)pdfBytes.Length);
+        if (writeStatus != HttpStatusContinue)
+        {
+            return false;
+        }
+
+        return CupsFinishDestDocumentV3(0, dest, dinfo) < IppStatusErrorThreshold;
+    }
+
+    private static void FreeCupsV3Resources(nint dinfo, nint dest, nint optionsPtr, nuint numOptions, bool hasOptionsApi)
+    {
+        if (dinfo != 0)
+        {
+            CupsFreeDestInfoV3(dinfo);
+        }
+
+        if (dest != 0)
+        {
+            CupsFreeDestsV3(1, dest);
+        }
+
+        if (optionsPtr != 0 && hasOptionsApi)
+        {
+            CupsFreeOptionsV3(numOptions, optionsPtr);
+        }
+    }
+
+    private static void FreeCoTaskMemIfNonZero(nint ptr)
+    {
+        if (ptr != 0)
+        {
+            Marshal.FreeCoTaskMem(ptr);
         }
     }
 
@@ -545,75 +541,80 @@ internal sealed unsafe class CupsPrintSpoolerBackend : IPrintSpoolerBackend
         try
         {
             string lpstatBin = ResolveCupsCliBinary("lpstat");
-            var psi = new ProcessStartInfo(lpstatBin)
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            };
-            psi.Environment["LC_ALL"] = "C";
-            psi.ArgumentList.Add("-a");
-
-            using Process? proc = Process.Start(psi);
-            if (proc is null)
+            if (!TryRunLpstat(lpstatBin, "-a", 3_000, requireZeroExit: true, out string listOutput))
             {
                 return false;
             }
 
-            string output = proc.StandardOutput.ReadToEnd();
-            proc.WaitForExit(3_000);
-            if (!proc.HasExited || proc.ExitCode != 0)
-            {
-                return false;
-            }
-
-            var discovered = new List<string>();
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (string rawLine in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            {
-                int spaceIdx = rawLine.IndexOf(' ');
-                string queueName = (spaceIdx > 0 ? rawLine[..spaceIdx] : rawLine).Trim();
-                if (!string.IsNullOrEmpty(queueName) && seen.Add(queueName))
-                {
-                    discovered.Add(queueName);
-                }
-            }
+            printers = ParseLpstatPrinters(listOutput);
 
             // Query system/user default destination via `lpstat -d` with LC_ALL=C ("system default destination: <name>")
-            var defPsi = new ProcessStartInfo(lpstatBin)
+            if (TryRunLpstat(lpstatBin, "-d", 2_000, requireZeroExit: false, out string defaultOutput))
             {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            };
-            defPsi.Environment["LC_ALL"] = "C";
-            defPsi.ArgumentList.Add("-d");
-
-            using Process? defProc = Process.Start(defPsi);
-            if (defProc is not null)
-            {
-                string defOut = defProc.StandardOutput.ReadToEnd();
-                defProc.WaitForExit(2_000);
-                int colonIdx = defOut.IndexOf(':');
-                if (colonIdx >= 0)
-                {
-                    string candidate = defOut[(colonIdx + 1)..].Trim();
-                    if (!string.IsNullOrEmpty(candidate) && !candidate.Contains(' '))
-                    {
-                        defaultPrinter = candidate;
-                    }
-                }
+                defaultPrinter = ParseLpstatDefault(defaultOutput);
             }
 
-            printers = discovered.ToArray();
-            return discovered.Count > 0 || !string.IsNullOrEmpty(defaultPrinter);
+            return printers.Length > 0 || !string.IsNullOrEmpty(defaultPrinter);
         }
-        catch
+        catch (Exception ex)
+        {
+            // lpstat may be unavailable in minimal containers or restricted environments; fall through to config parsers.
+            Debug.WriteLine($"lpstat printer query failed: {ex.Message}");
+            return false;
+        }
+    }
+
+    private static bool TryRunLpstat(string lpstatBin, string argument, int timeoutMs, bool requireZeroExit, out string output)
+    {
+        output = string.Empty;
+        var psi = new ProcessStartInfo(lpstatBin)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        psi.Environment["LC_ALL"] = "C";
+        psi.ArgumentList.Add(argument);
+
+        using Process? proc = Process.Start(psi);
+        if (proc is null)
         {
             return false;
         }
+
+        output = proc.StandardOutput.ReadToEnd();
+        proc.WaitForExit(timeoutMs);
+        return !requireZeroExit || (proc.HasExited && proc.ExitCode == 0);
+    }
+
+    private static string[] ParseLpstatPrinters(string output)
+    {
+        var discovered = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string rawLine in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            int spaceIdx = rawLine.IndexOf(' ');
+            string queueName = (spaceIdx > 0 ? rawLine[..spaceIdx] : rawLine).Trim();
+            if (!string.IsNullOrEmpty(queueName) && seen.Add(queueName))
+            {
+                discovered.Add(queueName);
+            }
+        }
+
+        return discovered.ToArray();
+    }
+
+    private static string? ParseLpstatDefault(string defOut)
+    {
+        int colonIdx = defOut.IndexOf(':');
+        if (colonIdx < 0)
+        {
+            return null;
+        }
+
+        string candidate = defOut[(colonIdx + 1)..].Trim();
+        return !string.IsNullOrEmpty(candidate) && !candidate.Contains(' ') ? candidate : null;
     }
 
     private static bool TrySubmitViaLpCommand(string printerName, string pdfPath, string documentName, int copies)
@@ -656,8 +657,10 @@ internal sealed unsafe class CupsPrintSpoolerBackend : IPrintSpoolerBackend
             proc.WaitForExit(10_000);
             return proc.HasExited && proc.ExitCode == 0;
         }
-        catch
+        catch (Exception ex)
         {
+            // lp binary may be missing or spooler unreachable; report failure cleanly to caller.
+            Debug.WriteLine($"lp print submission failed: {ex.Message}");
             return false;
         }
     }
@@ -674,48 +677,65 @@ internal sealed unsafe class CupsPrintSpoolerBackend : IPrintSpoolerBackend
 
         for (int i = 0; i < confPaths.Length; i++)
         {
-            string confPath = confPaths[i];
-            try
+            if (TryParseCupsPrintersConfFile(confPaths[i], printers, out defaultPrinter))
             {
-                if (!File.Exists(confPath))
-                {
-                    continue;
-                }
-
-                foreach (string rawLine in File.ReadLines(confPath))
-                {
-                    ReadOnlySpan<char> line = rawLine.AsSpan().Trim();
-                    if (line.StartsWith("<DefaultPrinter ", StringComparison.OrdinalIgnoreCase) && line.EndsWith(">"))
-                    {
-                        string name = line.Slice(16, line.Length - 17).Trim().ToString();
-                        if (!string.IsNullOrEmpty(name))
-                        {
-                            defaultPrinter = name;
-                            printers.Add(name);
-                        }
-                    }
-                    else if (line.StartsWith("<Printer ", StringComparison.OrdinalIgnoreCase) && line.EndsWith(">"))
-                    {
-                        string name = line.Slice(9, line.Length - 10).Trim().ToString();
-                        if (!string.IsNullOrEmpty(name))
-                        {
-                            printers.Add(name);
-                        }
-                    }
-                }
-
-                if (printers.Count > 0)
-                {
-                    return true;
-                }
-            }
-            catch
-            {
-                // /etc/cups/printers.conf is often 0600 root:lp; continue to next fallback.
+                return true;
             }
         }
 
         return false;
+    }
+
+    private static bool TryParseCupsPrintersConfFile(string confPath, List<string> printers, out string? defaultPrinter)
+    {
+        defaultPrinter = null;
+        try
+        {
+            if (!File.Exists(confPath))
+            {
+                return false;
+            }
+
+            foreach (string rawLine in File.ReadLines(confPath))
+            {
+                ReadOnlySpan<char> line = rawLine.AsSpan().Trim();
+                if (TryExtractConfTagName(line, "<DefaultPrinter ", out string defaultName))
+                {
+                    defaultPrinter = defaultName;
+                    printers.Add(defaultName);
+                }
+                else if (TryExtractConfTagName(line, "<Printer ", out string printerName))
+                {
+                    printers.Add(printerName);
+                }
+            }
+
+            return printers.Count > 0;
+        }
+        catch (Exception ex)
+        {
+            // /etc/cups/printers.conf is often 0600 root:lp; continue to next fallback.
+            Debug.WriteLine($"Unable to read CUPS printers.conf at '{confPath}': {ex.Message}");
+            return false;
+        }
+    }
+
+    private static bool TryExtractConfTagName(ReadOnlySpan<char> line, string prefix, out string name)
+    {
+        name = string.Empty;
+        if (!line.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !line.EndsWith(">"))
+        {
+            return false;
+        }
+
+        string candidate = line.Slice(prefix.Length, line.Length - prefix.Length - 1).Trim().ToString();
+        if (string.IsNullOrEmpty(candidate))
+        {
+            return false;
+        }
+
+        name = candidate;
+        return true;
     }
 
     private static void TryParsePrintcap(List<string> printers)
@@ -728,38 +748,109 @@ internal sealed unsafe class CupsPrintSpoolerBackend : IPrintSpoolerBackend
 
         for (int i = 0; i < printcapPaths.Length; i++)
         {
-            string printcapPath = printcapPaths[i];
-            try
+            if (TryParsePrintcapFile(printcapPaths[i], printers))
             {
-                if (!File.Exists(printcapPath))
+                return;
+            }
+        }
+    }
+
+    private static bool TryParsePrintcapFile(string printcapPath, List<string> printers)
+    {
+        try
+        {
+            if (!File.Exists(printcapPath))
+            {
+                return false;
+            }
+
+            foreach (string rawLine in File.ReadLines(printcapPath))
+            {
+                if (string.IsNullOrWhiteSpace(rawLine) || rawLine[0] is '#' or ' ' or '\t')
                 {
                     continue;
                 }
 
-                foreach (string rawLine in File.ReadLines(printcapPath))
+                int sep = rawLine.IndexOfAny(['|', ':']);
+                string name = (sep > 0 ? rawLine[..sep] : rawLine).Trim();
+                if (!string.IsNullOrEmpty(name))
                 {
-                    if (string.IsNullOrWhiteSpace(rawLine) || rawLine[0] is '#' or ' ' or '\t')
-                    {
-                        continue;
-                    }
-
-                    int sep = rawLine.IndexOfAny(['|', ':']);
-                    string name = (sep > 0 ? rawLine[..sep] : rawLine).Trim();
-                    if (!string.IsNullOrEmpty(name))
-                    {
-                        printers.Add(name);
-                    }
-                }
-
-                if (printers.Count > 0)
-                {
-                    return;
+                    printers.Add(name);
                 }
             }
-            catch
-            {
-            }
+
+            return printers.Count > 0;
+        }
+        catch (Exception ex)
+        {
+            // Printcap file may be absent or unreadable in restricted environments; continue fallback search.
+            Debug.WriteLine($"Unable to read printcap at '{printcapPath}': {ex.Message}");
+            return false;
         }
     }
+
+    [DllImport(CupsV2Library, EntryPoint = "cupsGetDests", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int CupsGetDestsV2(out nint dests);
+
+    [DllImport(CupsV2Library, EntryPoint = "cupsFreeDests", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void CupsFreeDestsV2(int numDests, nint dests);
+
+    [DllImport(CupsV2Library, EntryPoint = "cupsPrintFile", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int CupsPrintFileV2(nint name, nint filename, nint title, int numOptions, nint options);
+
+    [DllImport(CupsV2Library, EntryPoint = "cupsAddOption", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int CupsAddOptionV2(nint name, nint value, int numOptions, ref nint options);
+
+    [DllImport(CupsV2Library, EntryPoint = "cupsFreeOptions", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void CupsFreeOptionsV2(int numOptions, nint options);
+
+    [DllImport(CupsV3Library, EntryPoint = "cupsGetDests", CallingConvention = CallingConvention.Cdecl)]
+    private static extern nuint CupsGetDestsV3(nint http, out nint dests);
+
+    [DllImport(CupsV3Library, EntryPoint = "cupsFreeDests", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void CupsFreeDestsV3(nuint numDests, nint dests);
+
+    [DllImport(CupsV3Library, EntryPoint = "cupsGetNamedDest", CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint CupsGetNamedDestV3(nint http, nint name, nint instance);
+
+    [DllImport(CupsV3Library, EntryPoint = "cupsCopyDestInfo", CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint CupsCopyDestInfoV3(nint http, nint dest, uint dinfoFlags);
+
+    [DllImport(CupsV3Library, EntryPoint = "cupsFreeDestInfo", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void CupsFreeDestInfoV3(nint dinfo);
+
+    [DllImport(CupsV3Library, EntryPoint = "cupsCreateDestJob", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int CupsCreateDestJobV3(
+        nint http,
+        nint dest,
+        nint info,
+        out int jobId,
+        nint title,
+        nuint numOptions,
+        nint options);
+
+    [DllImport(CupsV3Library, EntryPoint = "cupsStartDestDocument", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int CupsStartDestDocumentV3(
+        nint http,
+        nint dest,
+        nint info,
+        int jobId,
+        nint docname,
+        nint format,
+        nuint numOptions,
+        nint options,
+        byte lastDocument);
+
+    [DllImport(CupsV3Library, EntryPoint = "cupsWriteRequestData", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int CupsWriteRequestDataV3(nint http, byte[] buffer, nuint length);
+
+    [DllImport(CupsV3Library, EntryPoint = "cupsFinishDestDocument", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int CupsFinishDestDocumentV3(nint http, nint dest, nint info);
+
+    [DllImport(CupsV3Library, EntryPoint = "cupsAddIntegerOption", CallingConvention = CallingConvention.Cdecl)]
+    private static extern nuint CupsAddIntegerOptionV3(nint name, nint value, nuint numOptions, ref nint options);
+
+    [DllImport(CupsV3Library, EntryPoint = "cupsFreeOptions", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void CupsFreeOptionsV3(nuint numOptions, nint options);
 #endif
 }

@@ -32,11 +32,18 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
     private ImageFormat _rawFormat = ImageFormat.MemoryBmp;
     private MultiFrameSaveSession? _multiFrameSession;
 
-    internal Image()
+    private protected Image()
     {
         (float dpiX, float dpiY) = SystemDisplayDpi.GetDisplayDpi();
         DpiXValue = dpiX;
         DpiYValue = dpiY;
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="Image"/> class with serialized data.</summary>
+    protected Image(SerializationInfo info, StreamingContext context)
+        : this()
+    {
+        ArgumentNullException.ThrowIfNull(info);
     }
 
     internal SKBitmap? NativeBitmap { get; set; }
@@ -652,6 +659,36 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
         return SKEncodedImageFormat.Png;
     }
 
+    private static SKEncodedImageFormat ToSKEncodedImageFormat(ImageFormat format)
+    {
+        if (format.Equals(ImageFormat.Jpeg))
+        {
+            return SKEncodedImageFormat.Jpeg;
+        }
+
+        if (format.Equals(ImageFormat.Gif))
+        {
+            return SKEncodedImageFormat.Gif;
+        }
+
+        if (format.Equals(ImageFormat.Bmp) || format.Equals(ImageFormat.MemoryBmp))
+        {
+            return SKEncodedImageFormat.Bmp;
+        }
+
+        if (format.Equals(ImageFormat.Webp))
+        {
+            return SKEncodedImageFormat.Webp;
+        }
+
+        if (format.Equals(ImageFormat.Icon))
+        {
+            return SKEncodedImageFormat.Ico;
+        }
+
+        return SKEncodedImageFormat.Png;
+    }
+
     /// <summary>Returns a thumbnail for this <see cref="Image"/>.</summary>
     public Image GetThumbnailImage(int thumbWidth, int thumbHeight, GetThumbnailImageAbort? callback, IntPtr callbackData)
         => new Bitmap(this, thumbWidth, thumbHeight);
@@ -700,9 +737,9 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
         old.Dispose();
     }
 
-    public static bool IsExtendedPixelFormat(PixelFormat pixfmt) => (pixfmt & PixelFormat.Extended) != 0;
-    public static bool IsCanonicalPixelFormat(PixelFormat pixfmt) => (pixfmt & PixelFormat.Canonical) != 0;
-    public static bool IsAlphaPixelFormat(PixelFormat pixfmt) => (pixfmt & PixelFormat.Alpha) != 0;
+    public static bool IsExtendedPixelFormat(PixelFormat pixfmt) => ((int)pixfmt & (int)PixelFormat.Extended) != 0;
+    public static bool IsCanonicalPixelFormat(PixelFormat pixfmt) => ((int)pixfmt & (int)PixelFormat.Canonical) != 0;
+    public static bool IsAlphaPixelFormat(PixelFormat pixfmt) => ((int)pixfmt & (int)PixelFormat.Alpha) != 0;
     public static int GetPixelFormatSize(PixelFormat pixfmt) => ((int)pixfmt >> 8) & 0xFF;
 
     /// <inheritdoc/>
@@ -763,34 +800,4 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
 
     /// <summary>Allows an object to try to free resources before it is reclaimed by garbage collection.</summary>
     ~Image() => Dispose(false);
-
-    private static SKEncodedImageFormat ToSKEncodedImageFormat(ImageFormat format)
-    {
-        if (format.Equals(ImageFormat.Jpeg))
-        {
-            return SKEncodedImageFormat.Jpeg;
-        }
-
-        if (format.Equals(ImageFormat.Gif))
-        {
-            return SKEncodedImageFormat.Gif;
-        }
-
-        if (format.Equals(ImageFormat.Bmp) || format.Equals(ImageFormat.MemoryBmp))
-        {
-            return SKEncodedImageFormat.Bmp;
-        }
-
-        if (format.Equals(ImageFormat.Webp))
-        {
-            return SKEncodedImageFormat.Webp;
-        }
-
-        if (format.Equals(ImageFormat.Icon))
-        {
-            return SKEncodedImageFormat.Ico;
-        }
-
-        return SKEncodedImageFormat.Png;
-    }
 }

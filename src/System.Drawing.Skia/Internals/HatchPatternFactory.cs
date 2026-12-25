@@ -1,4 +1,5 @@
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using SkiaSharp;
 
 namespace System.Drawing.Internals;
@@ -70,10 +71,10 @@ internal static class HatchPatternFactory
         /* 52: SolidDiamond           */ 0x00081C3E7F3E1C08UL,
     ];
 
-    public static unsafe SKBitmap CreateTile(HatchStyle style, Color foreColor, Color backColor)
+    public static SKBitmap CreateTile(HatchStyle style, Color foreColor, Color backColor)
     {
         var bmp = new SKBitmap(TileSize, TileSize, SKColorType.Bgra8888, SKAlphaType.Premul);
-        uint* pixels = (uint*)bmp.GetPixels();
+        Span<uint> pixels = MemoryMarshal.Cast<byte, uint>(bmp.GetPixelSpan());
         int stride = bmp.RowBytes >> 2;
 
         if (style is HatchStyle.ForwardDiagonal or HatchStyle.BackwardDiagonal or HatchStyle.DiagonalCross)
@@ -89,7 +90,7 @@ internal static class HatchPatternFactory
 
             for (int y = 0; y < TileSize; y++)
             {
-                uint* row = pixels + (y * stride);
+                Span<uint> row = pixels.Slice(y * stride, TileSize);
                 byte rowBits = (byte)(mask >> (y * 8));
                 for (int x = 0; x < TileSize; x++)
                 {
@@ -102,8 +103,8 @@ internal static class HatchPatternFactory
         return bmp;
     }
 
-    private static unsafe void FillAntialiasedDiagonal(
-        uint* pixels,
+    private static void FillAntialiasedDiagonal(
+        Span<uint> pixels,
         int stride,
         HatchStyle style,
         Color foreColor,
@@ -116,7 +117,7 @@ internal static class HatchPatternFactory
 
         for (int y = 0; y < TileSize; y++)
         {
-            uint* row = pixels + (y * stride);
+            Span<uint> row = pixels.Slice(y * stride, TileSize);
             for (int x = 0; x < TileSize; x++)
             {
                 int weight = style switch

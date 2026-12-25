@@ -7,7 +7,7 @@ public abstract class FontCollection : IDisposable
 {
     private bool _disposed;
 
-    internal FontCollection()
+    private protected FontCollection()
     {
     }
 

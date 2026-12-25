@@ -2,6 +2,7 @@ using System.Drawing.Imaging;
 using System.Drawing.Imaging.Effects;
 using System.Drawing.Internals;
 using System.Runtime.InteropServices;
+using System.Runtime.Serialization;
 using SkiaSharp;
 
 namespace System.Drawing;
@@ -30,10 +31,8 @@ public sealed class Bitmap : Image
     /// <summary>Initializes a new instance of the <see cref="Bitmap"/> class with the specified size and format.</summary>
     public Bitmap(int width, int height, PixelFormat format)
     {
-        if (width <= 0 || height <= 0)
-        {
-            throw new ArgumentOutOfRangeException(width <= 0 ? nameof(width) : nameof(height));
-        }
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
 
         NativeBitmap = NativeBitmapBufferPool.CreateBitmap(width, height);
     }
@@ -41,10 +40,8 @@ public sealed class Bitmap : Image
     /// <summary>Initializes a new instance of the <see cref="Bitmap"/> class with the specified size, pixel format, and pixel data.</summary>
     public Bitmap(int width, int height, int stride, PixelFormat format, IntPtr scan0)
     {
-        if (width <= 0 || height <= 0)
-        {
-            throw new ArgumentOutOfRangeException(width <= 0 ? nameof(width) : nameof(height));
-        }
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
 
         // Match System.Drawing.Common semantics: Format32bppPArgb with a valid positive stride
         // shares the caller-pinned premultiplied BGRA8888 buffer directly with zero copy.
@@ -109,7 +106,7 @@ public sealed class Bitmap : Image
     public Bitmap(Type type, string resource)
     {
         ArgumentNullException.ThrowIfNull(type);
-        ArgumentNullException.ThrowIfNull(resource);
+        ArgumentException.ThrowIfNullOrEmpty(resource);
         string fullName = string.IsNullOrEmpty(type.Namespace) ? resource : $"{type.Namespace}.{resource}";
         using Stream stream = type.Assembly.GetManifestResourceStream(fullName)
             ?? type.Assembly.GetManifestResourceStream(resource)
@@ -121,7 +118,7 @@ public sealed class Bitmap : Image
 
     /// <summary>Initializes a new instance of the <see cref="Bitmap"/> class from the specified existing image.</summary>
     public Bitmap(Image original)
-        : this(original, original?.Width ?? 0, original?.Height ?? 0)
+        : this(original ?? throw new ArgumentNullException(nameof(original)), original.Width, original.Height)
     {
     }
 
@@ -135,10 +132,8 @@ public sealed class Bitmap : Image
     public Bitmap(Image original, int width, int height)
     {
         ArgumentNullException.ThrowIfNull(original);
-        if (width <= 0 || height <= 0)
-        {
-            throw new ArgumentOutOfRangeException(width <= 0 ? nameof(width) : nameof(height));
-        }
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
 
         if (original.NativeBitmap is { } src)
         {
@@ -149,6 +144,21 @@ public sealed class Bitmap : Image
         {
             NativeBitmap = NativeBitmapBufferPool.CreateBitmap(width, height);
         }
+    }
+
+    private Bitmap(SerializationInfo info, StreamingContext context)
+        : base(info, context)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        if (info.GetValue("Data", typeof(byte[])) is not byte[] data || data.Length == 0)
+        {
+            throw new SerializationException("Serialized bitmap data is missing or empty.");
+        }
+
+        using var stream = new MemoryStream(data, writable: false);
+        DecodedImageResult decoded = MultiFrameImageCodec.DecodeFromStream(stream)
+            ?? throw new SerializationException("Unable to decode serialized bitmap data.");
+        ApplyDecodedResult(decoded);
     }
 
     internal Bitmap(SKBitmap skBitmap)
@@ -386,12 +396,6 @@ public sealed class Bitmap : Image
     public Bitmap Clone(RectangleF rect, PixelFormat format)
         => Clone(Rectangle.Round(rect), format);
 
-    internal SKBitmap GetSKBitmap()
-    {
-        InvalidateCachedImage();
-        return NativeBitmap ?? throw new ObjectDisposedException(nameof(Bitmap));
-    }
-
     /// <inheritdoc/>
     public override object Clone()
     {
@@ -399,5 +403,11 @@ public sealed class Bitmap : Image
         var clone = new Bitmap(bmp.Copy());
         CopyMetadataAndFramesTo(clone);
         return clone;
+    }
+
+    internal SKBitmap GetSKBitmap()
+    {
+        InvalidateCachedImage();
+        return NativeBitmap ?? throw new ObjectDisposedException(nameof(Bitmap));
     }
 }

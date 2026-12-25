@@ -70,16 +70,13 @@ public sealed class PrivateFontCollection : FontCollection
     {
         var targetStyle = style.ToSKFontStyle();
         byte[]? fallback = null;
-        foreach ((string FamilyName, SKFontStyle Style, byte[] Data) entry in _fonts)
+        foreach ((string FamilyName, SKFontStyle Style, byte[] Data) entry in _fonts.Where(e => string.Equals(e.FamilyName, familyName, StringComparison.OrdinalIgnoreCase)))
         {
-            if (string.Equals(entry.FamilyName, familyName, StringComparison.OrdinalIgnoreCase))
+            fallback ??= entry.Data;
+            if (entry.Style == targetStyle)
             {
-                fallback ??= entry.Data;
-                if (entry.Style == targetStyle)
-                {
-                    using var data = SKData.CreateCopy(entry.Data);
-                    return SKTypeface.FromData(data);
-                }
+                using var data = SKData.CreateCopy(entry.Data);
+                return SKTypeface.FromData(data);
             }
         }
 
@@ -96,12 +93,9 @@ public sealed class PrivateFontCollection : FontCollection
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var families = new List<FontFamily>();
-        foreach ((string FamilyName, SKFontStyle Style, byte[] Data) entry in _fonts)
+        foreach ((string FamilyName, SKFontStyle Style, byte[] Data) entry in _fonts.Where(e => !string.IsNullOrEmpty(e.FamilyName) && seen.Add(e.FamilyName)))
         {
-            if (!string.IsNullOrEmpty(entry.FamilyName) && seen.Add(entry.FamilyName))
-            {
-                families.Add(new FontFamily(entry.FamilyName, this));
-            }
+            families.Add(new FontFamily(entry.FamilyName, this));
         }
 
         return [.. families];

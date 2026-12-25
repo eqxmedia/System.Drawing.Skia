@@ -32,40 +32,49 @@ public class BrightnessContrastEffect : Effect
             return null;
         }
 
-        var lut = new byte[256];
         double halfB = BrightnessLevel * 0.5;
-
-        if (ContrastLevel == 100)
-        {
-            for (int i = 0; i < 256; i++)
-            {
-                if (BrightnessLevel >= 255)
-                {
-                    lut[i] = 255;
-                }
-                else if (BrightnessLevel <= -255)
-                {
-                    lut[i] = 0;
-                }
-                else
-                {
-                    lut[i] = (i + halfB >= 127.5) ? (byte)255 : (byte)0;
-                }
-            }
-        }
-        else
-        {
-            double slope = ContrastLevel >= 0
-                ? 100.0 / (100.0 - ContrastLevel)
-                : (100.0 + ContrastLevel) / 100.0;
-
-            for (int i = 0; i < 256; i++)
-            {
-                double val = slope * (i + halfB - 127.5) + 127.5 + halfB;
-                lut[i] = (byte)Math.Clamp((int)Math.Round(val, MidpointRounding.AwayFromZero), 0, 255);
-            }
-        }
+        byte[] lut = ContrastLevel == 100
+            ? BuildMaxContrastLut(halfB)
+            : BuildStandardLut(halfB);
 
         return SKColorFilter.CreateTable(EffectHelpers.IdentityLut, lut, lut, lut);
+    }
+
+    private byte[] BuildMaxContrastLut(double halfB)
+    {
+        var lut = new byte[256];
+        if (BrightnessLevel >= 255)
+        {
+            Array.Fill(lut, (byte)255);
+            return lut;
+        }
+
+        if (BrightnessLevel <= -255)
+        {
+            return lut;
+        }
+
+        for (int i = 0; i < 256; i++)
+        {
+            lut[i] = (i + halfB >= 127.5) ? (byte)255 : (byte)0;
+        }
+
+        return lut;
+    }
+
+    private byte[] BuildStandardLut(double halfB)
+    {
+        var lut = new byte[256];
+        double slope = ContrastLevel >= 0
+            ? 100.0 / (100.0 - ContrastLevel)
+            : (100.0 + ContrastLevel) / 100.0;
+
+        for (int i = 0; i < 256; i++)
+        {
+            double val = slope * (i + halfB - 127.5) + 127.5 + halfB;
+            lut[i] = (byte)Math.Clamp((int)Math.Round(val, MidpointRounding.AwayFromZero), 0, 255);
+        }
+
+        return lut;
     }
 }

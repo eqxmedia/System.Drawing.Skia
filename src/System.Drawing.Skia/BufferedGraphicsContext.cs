@@ -11,7 +11,11 @@ public sealed class BufferedGraphicsContext : IDisposable
     private const int DefaultMaxBufferWidth = 225;
     private const int DefaultMaxBufferHeight = 96;
 
+#if NET9_0_OR_GREATER
+    private readonly Lock _sync = new();
+#else
     private readonly object _sync = new();
+#endif
     private Size _maximumBuffer = new(DefaultMaxBufferWidth, DefaultMaxBufferHeight);
     private Bitmap? _pooledBitmap;
     private bool _pooledLeased;

@@ -8,6 +8,7 @@ namespace System.Drawing.Internals;
 internal sealed class MetafilePlaybackContext : IDisposable
 {
     private const uint StockObjectFlag = 0x8000_0000u;
+    private const string DefaultFontFamilyName = "Arial";
 
     private sealed class GdiPenInfo
     {
@@ -24,7 +25,7 @@ internal sealed class MetafilePlaybackContext : IDisposable
 
     private sealed class GdiFontInfo
     {
-        public string FamilyName = "Arial";
+        public string FamilyName = DefaultFontFamilyName;
         public float PixelSize = 14f;
         public bool Bold;
         public bool Italic;
@@ -55,9 +56,9 @@ internal sealed class MetafilePlaybackContext : IDisposable
     private readonly Stack<SavedDcState> _dcStack = [];
 
     private PointF _windowOrg;
-    private SizeF _windowExt = new(1f, 1f);
+    private SizeF _windowExt;
     private PointF _viewportOrg;
-    private SizeF _viewportExt = new(1f, 1f);
+    private SizeF _viewportExt;
     private bool _hasWindowViewportMapping;
     private SKMatrix _worldTransform = SKMatrix.Identity;
     private SKPoint _currentPos;
@@ -107,653 +108,848 @@ internal sealed class MetafilePlaybackContext : IDisposable
     {
         switch (recordType)
         {
-            case EmfPlusRecordType.EmfSetWindowOrgEx when data.Length >= 8:
-                {
-                    _windowOrg = new PointF(ReadI32(data, 0), ReadI32(data, 4));
-                    _hasWindowViewportMapping = true;
-                    ApplyEffectiveTransform();
-                    break;
-                }
+            case EmfPlusRecordType.EmfSetWindowOrgEx:
+                PlayEmfSetWindowOrgEx(data);
+                break;
 
-            case EmfPlusRecordType.EmfSetWindowExtEx when data.Length >= 8:
-                {
-                    int cx = ReadI32(data, 0);
-                    int cy = ReadI32(data, 4);
-                    if (cx != 0 && cy != 0)
-                    {
-                        _windowExt = new SizeF(cx, cy);
-                        _hasWindowViewportMapping = true;
-                        ApplyEffectiveTransform();
-                    }
+            case EmfPlusRecordType.EmfSetWindowExtEx:
+                PlayEmfSetWindowExtEx(data);
+                break;
 
-                    break;
-                }
+            case EmfPlusRecordType.EmfSetViewportOrgEx:
+                PlayEmfSetViewportOrgEx(data);
+                break;
 
-            case EmfPlusRecordType.EmfSetViewportOrgEx when data.Length >= 8:
-                {
-                    _viewportOrg = new PointF(ReadI32(data, 0), ReadI32(data, 4));
-                    _hasWindowViewportMapping = true;
-                    ApplyEffectiveTransform();
-                    break;
-                }
+            case EmfPlusRecordType.EmfSetViewportExtEx:
+                PlayEmfSetViewportExtEx(data);
+                break;
 
-            case EmfPlusRecordType.EmfSetViewportExtEx when data.Length >= 8:
-                {
-                    int cx = ReadI32(data, 0);
-                    int cy = ReadI32(data, 4);
-                    if (cx != 0 && cy != 0)
-                    {
-                        _viewportExt = new SizeF(cx, cy);
-                        _hasWindowViewportMapping = true;
-                        ApplyEffectiveTransform();
-                    }
+            case EmfPlusRecordType.EmfSetWorldTransform:
+                PlayEmfSetWorldTransform(data);
+                break;
 
-                    break;
-                }
-
-            case EmfPlusRecordType.EmfSetWorldTransform when data.Length >= 24:
-                {
-                    _worldTransform = ReadXForm(data, 0);
-                    ApplyEffectiveTransform();
-                    break;
-                }
-
-            case EmfPlusRecordType.EmfModifyWorldTransform when data.Length >= 28:
-                {
-                    SKMatrix xf = ReadXForm(data, 0);
-                    uint mode = ReadU32(data, 24);
-                    _worldTransform = mode switch
-                    {
-                        1 => SKMatrix.Identity, // MWT_IDENTITY
-                        2 => _worldTransform.PreConcat(xf), // MWT_LEFTMULTIPLY
-                        3 => xf.PreConcat(_worldTransform), // MWT_RIGHTMULTIPLY
-                        _ => xf,
-                    };
-                    ApplyEffectiveTransform();
-                    break;
-                }
+            case EmfPlusRecordType.EmfModifyWorldTransform:
+                PlayEmfModifyWorldTransform(data);
+                break;
 
             case EmfPlusRecordType.EmfSaveDC:
-                {
-                    SaveDc();
-                    break;
-                }
+                SaveDc();
+                break;
 
             case EmfPlusRecordType.EmfRestoreDC:
-                {
-                    int rel = data.Length >= 4 ? ReadI32(data, 0) : -1;
-                    RestoreDc(rel);
-                    break;
-                }
+                PlayEmfRestoreDc(data);
+                break;
 
-            case EmfPlusRecordType.EmfSetTextColor when data.Length >= 4:
-                {
-                    _textColor = ReadColorRef(data, 0);
-                    break;
-                }
+            case EmfPlusRecordType.EmfSetTextColor:
+                PlayEmfSetTextColor(data);
+                break;
 
-            case EmfPlusRecordType.EmfSetBkColor when data.Length >= 4:
-                {
-                    _bkColor = ReadColorRef(data, 0);
-                    break;
-                }
+            case EmfPlusRecordType.EmfSetBkColor:
+                PlayEmfSetBkColor(data);
+                break;
 
-            case EmfPlusRecordType.EmfSetBkMode when data.Length >= 4:
-                {
-                    _bkMode = ReadI32(data, 0);
-                    break;
-                }
+            case EmfPlusRecordType.EmfSetBkMode:
+                PlayEmfSetBkMode(data);
+                break;
 
-            case EmfPlusRecordType.EmfSetPolyFillMode when data.Length >= 4:
-                {
-                    int mode = ReadI32(data, 0);
-                    _polyFillType = mode == 2 ? SKPathFillType.Winding : SKPathFillType.EvenOdd;
-                    break;
-                }
+            case EmfPlusRecordType.EmfSetPolyFillMode:
+                PlayEmfSetPolyFillMode(data);
+                break;
 
-            case EmfPlusRecordType.EmfCreatePen when data.Length >= 20:
-                {
-                    uint ihPen = ReadU32(data, 0);
-                    uint penStyle = ReadU32(data, 4);
-                    int widthX = ReadI32(data, 8);
-                    SKColor color = ReadColorRef(data, 16);
-                    _objects[ihPen] = new GdiPenInfo
-                    {
-                        Style = penStyle & 0x0Fu,
-                        Width = Math.Max(1f, Math.Abs(widthX)),
-                        Color = color,
-                    };
-                    break;
-                }
+            case EmfPlusRecordType.EmfCreatePen:
+                PlayEmfCreatePen(data);
+                break;
 
-            case EmfPlusRecordType.EmfExtCreatePen when data.Length >= 44:
-                {
-                    uint ihPen = ReadU32(data, 0);
-                    uint penStyle = ReadU32(data, 20);
-                    uint width = ReadU32(data, 24);
-                    uint brushStyle = ReadU32(data, 28);
-                    SKColor color = ReadColorRef(data, 32);
-                    _objects[ihPen] = new GdiPenInfo
-                    {
-                        Style = brushStyle == 1 ? 5u : (penStyle & 0x0Fu),
-                        Width = Math.Max(1f, width),
-                        Color = color,
-                    };
-                    break;
-                }
+            case EmfPlusRecordType.EmfExtCreatePen:
+                PlayEmfExtCreatePen(data);
+                break;
 
-            case EmfPlusRecordType.EmfCreateBrushIndirect when data.Length >= 16:
-                {
-                    uint ihBrush = ReadU32(data, 0);
-                    uint brushStyle = ReadU32(data, 4);
-                    SKColor color = ReadColorRef(data, 8);
-                    _objects[ihBrush] = new GdiBrushInfo
-                    {
-                        Style = brushStyle,
-                        Color = color,
-                    };
-                    break;
-                }
+            case EmfPlusRecordType.EmfCreateBrushIndirect:
+                PlayEmfCreateBrushIndirect(data);
+                break;
 
-            case EmfPlusRecordType.EmfExtCreateFontIndirect when data.Length >= 96:
-                {
-                    uint ihFont = ReadU32(data, 0);
-                    int lfHeight = ReadI32(data, 4);
-                    int lfWeight = ReadI32(data, 20);
-                    byte lfItalic = data[24];
-                    int nameBytes = Math.Min(64, data.Length - 32);
-                    string face = Encoding.Unicode.GetString(data.Slice(32, nameBytes)).Split('\0')[0];
-                    if (string.IsNullOrWhiteSpace(face))
-                    {
-                        face = "Arial";
-                    }
+            case EmfPlusRecordType.EmfExtCreateFontIndirect:
+                PlayEmfExtCreateFontIndirect(data);
+                break;
 
-                    _objects[ihFont] = new GdiFontInfo
-                    {
-                        FamilyName = face,
-                        PixelSize = lfHeight != 0 ? Math.Abs(lfHeight) : 14f,
-                        Bold = lfWeight >= 600,
-                        Italic = lfItalic != 0,
-                    };
-                    break;
-                }
+            case EmfPlusRecordType.EmfSelectObject:
+                PlayEmfSelectObject(data);
+                break;
 
-            case EmfPlusRecordType.EmfSelectObject when data.Length >= 4:
-                {
-                    SelectGdiObject(ReadU32(data, 0));
-                    break;
-                }
+            case EmfPlusRecordType.EmfDeleteObject:
+                PlayEmfDeleteObject(data);
+                break;
 
-            case EmfPlusRecordType.EmfDeleteObject when data.Length >= 4:
-                {
-                    _objects.Remove(ReadU32(data, 0));
-                    break;
-                }
+            case EmfPlusRecordType.EmfMoveToEx:
+                PlayEmfMoveToEx(data);
+                break;
 
-            case EmfPlusRecordType.EmfMoveToEx when data.Length >= 8:
-                {
-                    _currentPos = new SKPoint(ReadI32(data, 0), ReadI32(data, 4));
-                    if (_inPathBracket)
-                    {
-                        EnsureActivePath().MoveTo(_currentPos);
-                    }
+            case EmfPlusRecordType.EmfLineTo:
+                PlayEmfLineTo(data);
+                break;
 
-                    break;
-                }
+            case EmfPlusRecordType.EmfRectangle:
+                PlayEmfRectangle(data);
+                break;
 
-            case EmfPlusRecordType.EmfLineTo when data.Length >= 8:
-                {
-                    var next = new SKPoint(ReadI32(data, 0), ReadI32(data, 4));
-                    if (_inPathBracket)
-                    {
-                        EnsureActivePath().LineTo(next);
-                    }
-                    else if (TryCreateStrokePaint(out SKPaint? paint))
-                    {
-                        using (paint)
-                        {
-                            _canvas.DrawLine(_currentPos, next, paint!);
-                        }
-                    }
+            case EmfPlusRecordType.EmfRoundRect:
+                PlayEmfRoundRect(data);
+                break;
 
-                    _currentPos = next;
-                    break;
-                }
-
-            case EmfPlusRecordType.EmfRectangle when data.Length >= 16:
-                {
-                    var rect = new SKRect(ReadI32(data, 0), ReadI32(data, 4), ReadI32(data, 8), ReadI32(data, 12));
-                    if (_inPathBracket)
-                    {
-                        EnsureActivePath().AddRect(rect);
-                    }
-                    else
-                    {
-                        FillAndStrokeRect(rect);
-                    }
-
-                    break;
-                }
-
-            case EmfPlusRecordType.EmfRoundRect when data.Length >= 24:
-                {
-                    var rect = new SKRect(ReadI32(data, 0), ReadI32(data, 4), ReadI32(data, 8), ReadI32(data, 12));
-                    float rx = Math.Abs(ReadI32(data, 16)) * 0.5f;
-                    float ry = Math.Abs(ReadI32(data, 20)) * 0.5f;
-                    if (_inPathBracket)
-                    {
-                        EnsureActivePath().AddRoundRect(rect, rx, ry);
-                    }
-                    else
-                    {
-                        if (TryCreateFillPaint(out SKPaint? fill))
-                        {
-                            using (fill)
-                            {
-                                _canvas.DrawRoundRect(rect, rx, ry, fill!);
-                            }
-                        }
-
-                        if (TryCreateStrokePaint(out SKPaint? stroke))
-                        {
-                            using (stroke)
-                            {
-                                _canvas.DrawRoundRect(rect, rx, ry, stroke!);
-                            }
-                        }
-                    }
-
-                    break;
-                }
-
-            case EmfPlusRecordType.EmfEllipse when data.Length >= 16:
-                {
-                    var rect = new SKRect(ReadI32(data, 0), ReadI32(data, 4), ReadI32(data, 8), ReadI32(data, 12));
-                    if (_inPathBracket)
-                    {
-                        EnsureActivePath().AddOval(rect);
-                    }
-                    else
-                    {
-                        if (TryCreateFillPaint(out SKPaint? fill))
-                        {
-                            using (fill)
-                            {
-                                _canvas.DrawOval(rect, fill!);
-                            }
-                        }
-
-                        if (TryCreateStrokePaint(out SKPaint? stroke))
-                        {
-                            using (stroke)
-                            {
-                                _canvas.DrawOval(rect, stroke!);
-                            }
-                        }
-                    }
-
-                    break;
-                }
+            case EmfPlusRecordType.EmfEllipse:
+                PlayEmfEllipse(data);
+                break;
 
             case EmfPlusRecordType.EmfPolygon:
             case EmfPlusRecordType.EmfPolyline:
             case EmfPlusRecordType.EmfPolyLineTo:
-                {
-                    PlayPolyPoints32(recordType, data);
-                    break;
-                }
+                PlayPolyPoints32(recordType, data);
+                break;
 
             case EmfPlusRecordType.EmfPolygon16:
             case EmfPlusRecordType.EmfPolyline16:
             case EmfPlusRecordType.EmfPolylineTo16:
-                {
-                    PlayPolyPoints16(recordType, data);
-                    break;
-                }
+                PlayPolyPoints16(recordType, data);
+                break;
 
             case EmfPlusRecordType.EmfPolyBezier:
             case EmfPlusRecordType.EmfPolyBezierTo:
-                {
-                    PlayBezierPoints32(recordType == EmfPlusRecordType.EmfPolyBezierTo, data);
-                    break;
-                }
+                PlayBezierPoints32(recordType == EmfPlusRecordType.EmfPolyBezierTo, data);
+                break;
 
             case EmfPlusRecordType.EmfPolyBezier16:
             case EmfPlusRecordType.EmfPolyBezierTo16:
-                {
-                    PlayBezierPoints16(recordType == EmfPlusRecordType.EmfPolyBezierTo16, data);
-                    break;
-                }
+                PlayBezierPoints16(recordType == EmfPlusRecordType.EmfPolyBezierTo16, data);
+                break;
 
             case EmfPlusRecordType.EmfBeginPath:
-                {
-                    _activePath?.Dispose();
-                    _activePath = new SKPath { FillType = _polyFillType };
-                    _inPathBracket = true;
-                    break;
-                }
+                BeginActivePath();
+                break;
 
             case EmfPlusRecordType.EmfEndPath:
-                {
-                    _inPathBracket = false;
-                    break;
-                }
+                _inPathBracket = false;
+                break;
 
             case EmfPlusRecordType.EmfCloseFigure:
-                {
-                    _activePath?.Close();
-                    break;
-                }
+                _activePath?.Close();
+                break;
 
             case EmfPlusRecordType.EmfFillPath:
             case EmfPlusRecordType.EmfStrokePath:
             case EmfPlusRecordType.EmfStrokeAndFillPath:
-                {
-                    if (_activePath is not null)
-                    {
-                        _activePath.FillType = _polyFillType;
-                        if (recordType is EmfPlusRecordType.EmfFillPath or EmfPlusRecordType.EmfStrokeAndFillPath
-                            && TryCreateFillPaint(out SKPaint? fill))
-                        {
-                            using (fill)
-                            {
-                                _canvas.DrawPath(_activePath, fill!);
-                            }
-                        }
+                PlayEmfRenderActivePath(recordType);
+                break;
 
-                        if (recordType is EmfPlusRecordType.EmfStrokePath or EmfPlusRecordType.EmfStrokeAndFillPath
-                            && TryCreateStrokePaint(out SKPaint? stroke))
-                        {
-                            using (stroke)
-                            {
-                                _canvas.DrawPath(_activePath, stroke!);
-                            }
-                        }
+            case EmfPlusRecordType.EmfIntersectClipRect:
+                PlayEmfClipRect(data, SKClipOperation.Intersect);
+                break;
 
-                        _activePath.Dispose();
-                        _activePath = null;
-                    }
-
-                    break;
-                }
-
-            case EmfPlusRecordType.EmfIntersectClipRect when data.Length >= 16:
-                {
-                    var clip = new SKRect(ReadI32(data, 0), ReadI32(data, 4), ReadI32(data, 8), ReadI32(data, 12));
-                    _canvas.ClipRect(clip, SKClipOperation.Intersect);
-                    break;
-                }
-
-            case EmfPlusRecordType.EmfExcludeClipRect when data.Length >= 16:
-                {
-                    var clip = new SKRect(ReadI32(data, 0), ReadI32(data, 4), ReadI32(data, 8), ReadI32(data, 12));
-                    _canvas.ClipRect(clip, SKClipOperation.Difference);
-                    break;
-                }
+            case EmfPlusRecordType.EmfExcludeClipRect:
+                PlayEmfClipRect(data, SKClipOperation.Difference);
+                break;
 
             case EmfPlusRecordType.EmfExtTextOutW:
             case EmfPlusRecordType.EmfExtTextOutA:
-                {
-                    PlayEmfExtTextOut(recordType == EmfPlusRecordType.EmfExtTextOutW, data);
-                    break;
-                }
+                PlayEmfExtTextOut(recordType == EmfPlusRecordType.EmfExtTextOutW, data);
+                break;
 
             case EmfPlusRecordType.EmfStretchDIBits:
-                {
-                    PlayEmfStretchDiBits(data);
-                    break;
-                }
+                PlayEmfStretchDiBits(data);
+                break;
         }
+    }
+
+    private void PlayEmfSetWindowOrgEx(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 8)
+        {
+            return;
+        }
+
+        _windowOrg = new PointF(ReadI32(data, 0), ReadI32(data, 4));
+        _hasWindowViewportMapping = true;
+        ApplyEffectiveTransform();
+    }
+
+    private void PlayEmfSetWindowExtEx(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 8)
+        {
+            return;
+        }
+
+        int cx = ReadI32(data, 0);
+        int cy = ReadI32(data, 4);
+        if (cx != 0 && cy != 0)
+        {
+            _windowExt = new SizeF(cx, cy);
+            _hasWindowViewportMapping = true;
+            ApplyEffectiveTransform();
+        }
+    }
+
+    private void PlayEmfSetViewportOrgEx(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 8)
+        {
+            return;
+        }
+
+        _viewportOrg = new PointF(ReadI32(data, 0), ReadI32(data, 4));
+        _hasWindowViewportMapping = true;
+        ApplyEffectiveTransform();
+    }
+
+    private void PlayEmfSetViewportExtEx(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 8)
+        {
+            return;
+        }
+
+        int cx = ReadI32(data, 0);
+        int cy = ReadI32(data, 4);
+        if (cx != 0 && cy != 0)
+        {
+            _viewportExt = new SizeF(cx, cy);
+            _hasWindowViewportMapping = true;
+            ApplyEffectiveTransform();
+        }
+    }
+
+    private void PlayEmfSetWorldTransform(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 24)
+        {
+            return;
+        }
+
+        _worldTransform = ReadXForm(data, 0);
+        ApplyEffectiveTransform();
+    }
+
+    private void PlayEmfModifyWorldTransform(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 28)
+        {
+            return;
+        }
+
+        SKMatrix xf = ReadXForm(data, 0);
+        uint mode = ReadU32(data, 24);
+        _worldTransform = mode switch
+        {
+            1 => SKMatrix.Identity, // MWT_IDENTITY
+            2 => _worldTransform.PreConcat(xf), // MWT_LEFTMULTIPLY
+            3 => xf.PreConcat(_worldTransform), // MWT_RIGHTMULTIPLY
+            _ => xf,
+        };
+        ApplyEffectiveTransform();
+    }
+
+    private void PlayEmfRestoreDc(ReadOnlySpan<byte> data)
+    {
+        int rel = data.Length >= 4 ? ReadI32(data, 0) : -1;
+        RestoreDc(rel);
+    }
+
+    private void PlayEmfSetTextColor(ReadOnlySpan<byte> data)
+    {
+        if (data.Length >= 4)
+        {
+            _textColor = ReadColorRef(data, 0);
+        }
+    }
+
+    private void PlayEmfSetBkColor(ReadOnlySpan<byte> data)
+    {
+        if (data.Length >= 4)
+        {
+            _bkColor = ReadColorRef(data, 0);
+        }
+    }
+
+    private void PlayEmfSetBkMode(ReadOnlySpan<byte> data)
+    {
+        if (data.Length >= 4)
+        {
+            _bkMode = ReadI32(data, 0);
+        }
+    }
+
+    private void PlayEmfSetPolyFillMode(ReadOnlySpan<byte> data)
+    {
+        if (data.Length >= 4)
+        {
+            int mode = ReadI32(data, 0);
+            _polyFillType = mode == 2 ? SKPathFillType.Winding : SKPathFillType.EvenOdd;
+        }
+    }
+
+    private void PlayEmfCreatePen(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 20)
+        {
+            return;
+        }
+
+        uint ihPen = ReadU32(data, 0);
+        uint penStyle = ReadU32(data, 4);
+        int widthX = ReadI32(data, 8);
+        SKColor color = ReadColorRef(data, 16);
+        _objects[ihPen] = new GdiPenInfo
+        {
+            Style = penStyle & 0x0Fu,
+            Width = Math.Max(1f, Math.Abs(widthX)),
+            Color = color,
+        };
+    }
+
+    private void PlayEmfExtCreatePen(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 44)
+        {
+            return;
+        }
+
+        uint ihPen = ReadU32(data, 0);
+        uint penStyle = ReadU32(data, 20);
+        uint width = ReadU32(data, 24);
+        uint brushStyle = ReadU32(data, 28);
+        SKColor color = ReadColorRef(data, 32);
+        _objects[ihPen] = new GdiPenInfo
+        {
+            Style = brushStyle == 1 ? 5u : (penStyle & 0x0Fu),
+            Width = Math.Max(1f, width),
+            Color = color,
+        };
+    }
+
+    private void PlayEmfCreateBrushIndirect(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 16)
+        {
+            return;
+        }
+
+        uint ihBrush = ReadU32(data, 0);
+        uint brushStyle = ReadU32(data, 4);
+        SKColor color = ReadColorRef(data, 8);
+        _objects[ihBrush] = new GdiBrushInfo
+        {
+            Style = brushStyle,
+            Color = color,
+        };
+    }
+
+    private void PlayEmfExtCreateFontIndirect(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 96)
+        {
+            return;
+        }
+
+        uint ihFont = ReadU32(data, 0);
+        int lfHeight = ReadI32(data, 4);
+        int lfWeight = ReadI32(data, 20);
+        byte lfItalic = data[24];
+        int nameBytes = Math.Min(64, data.Length - 32);
+        string face = Encoding.Unicode.GetString(data.Slice(32, nameBytes)).Split('\0')[0];
+        if (string.IsNullOrWhiteSpace(face))
+        {
+            face = DefaultFontFamilyName;
+        }
+
+        _objects[ihFont] = new GdiFontInfo
+        {
+            FamilyName = face,
+            PixelSize = lfHeight != 0 ? Math.Abs(lfHeight) : 14f,
+            Bold = lfWeight >= 600,
+            Italic = lfItalic != 0,
+        };
+    }
+
+    private void PlayEmfSelectObject(ReadOnlySpan<byte> data)
+    {
+        if (data.Length >= 4)
+        {
+            SelectGdiObject(ReadU32(data, 0));
+        }
+    }
+
+    private void PlayEmfDeleteObject(ReadOnlySpan<byte> data)
+    {
+        if (data.Length >= 4)
+        {
+            _objects.Remove(ReadU32(data, 0));
+        }
+    }
+
+    private void PlayEmfMoveToEx(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 8)
+        {
+            return;
+        }
+
+        _currentPos = new SKPoint(ReadI32(data, 0), ReadI32(data, 4));
+        if (_inPathBracket)
+        {
+            EnsureActivePath().MoveTo(_currentPos);
+        }
+    }
+
+    private void PlayEmfLineTo(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 8)
+        {
+            return;
+        }
+
+        var next = new SKPoint(ReadI32(data, 0), ReadI32(data, 4));
+        if (_inPathBracket)
+        {
+            EnsureActivePath().LineTo(next);
+        }
+        else if (TryCreateStrokePaint(out SKPaint? paint))
+        {
+            using (paint)
+            {
+                _canvas.DrawLine(_currentPos, next, paint!);
+            }
+        }
+
+        _currentPos = next;
+    }
+
+    private void PlayEmfRectangle(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 16)
+        {
+            return;
+        }
+
+        var rect = new SKRect(ReadI32(data, 0), ReadI32(data, 4), ReadI32(data, 8), ReadI32(data, 12));
+        if (_inPathBracket)
+        {
+            EnsureActivePath().AddRect(rect);
+        }
+        else
+        {
+            FillAndStrokeRect(rect);
+        }
+    }
+
+    private void PlayEmfRoundRect(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 24)
+        {
+            return;
+        }
+
+        var rect = new SKRect(ReadI32(data, 0), ReadI32(data, 4), ReadI32(data, 8), ReadI32(data, 12));
+        float rx = Math.Abs(ReadI32(data, 16)) * 0.5f;
+        float ry = Math.Abs(ReadI32(data, 20)) * 0.5f;
+        if (_inPathBracket)
+        {
+            EnsureActivePath().AddRoundRect(rect, rx, ry);
+        }
+        else
+        {
+            FillAndStrokeRoundRect(rect, rx, ry);
+        }
+    }
+
+    private void PlayEmfEllipse(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 16)
+        {
+            return;
+        }
+
+        var rect = new SKRect(ReadI32(data, 0), ReadI32(data, 4), ReadI32(data, 8), ReadI32(data, 12));
+        if (_inPathBracket)
+        {
+            EnsureActivePath().AddOval(rect);
+        }
+        else
+        {
+            FillAndStrokeOval(rect);
+        }
+    }
+
+    private void BeginActivePath()
+    {
+        _activePath?.Dispose();
+        _activePath = new SKPath { FillType = _polyFillType };
+        _inPathBracket = true;
+    }
+
+    private void PlayEmfRenderActivePath(EmfPlusRecordType recordType)
+    {
+        if (_activePath is null)
+        {
+            return;
+        }
+
+        _activePath.FillType = _polyFillType;
+        if (recordType is EmfPlusRecordType.EmfFillPath or EmfPlusRecordType.EmfStrokeAndFillPath
+            && TryCreateFillPaint(out SKPaint? fill))
+        {
+            using (fill)
+            {
+                _canvas.DrawPath(_activePath, fill!);
+            }
+        }
+
+        if (recordType is EmfPlusRecordType.EmfStrokePath or EmfPlusRecordType.EmfStrokeAndFillPath
+            && TryCreateStrokePaint(out SKPaint? stroke))
+        {
+            using (stroke)
+            {
+                _canvas.DrawPath(_activePath, stroke!);
+            }
+        }
+
+        _activePath.Dispose();
+        _activePath = null;
+    }
+
+    private void PlayEmfClipRect(ReadOnlySpan<byte> data, SKClipOperation operation)
+    {
+        if (data.Length < 16)
+        {
+            return;
+        }
+
+        var clip = new SKRect(ReadI32(data, 0), ReadI32(data, 4), ReadI32(data, 8), ReadI32(data, 12));
+        _canvas.ClipRect(clip, operation);
     }
 
     private void PlayWmfRecord(EmfPlusRecordType recordType, ReadOnlySpan<byte> data)
     {
         switch (recordType)
         {
-            case EmfPlusRecordType.WmfSetWindowOrg when data.Length >= 4:
-                {
-                    short y = ReadI16(data, 0);
-                    short x = ReadI16(data, 2);
-                    _windowOrg = new PointF(x, y);
-                    _hasWindowViewportMapping = true;
-                    ApplyEffectiveTransform();
-                    break;
-                }
+            case EmfPlusRecordType.WmfSetWindowOrg:
+                PlayWmfSetWindowOrg(data);
+                break;
 
-            case EmfPlusRecordType.WmfSetWindowExt when data.Length >= 4:
-                {
-                    short cy = ReadI16(data, 0);
-                    short cx = ReadI16(data, 2);
-                    if (cx != 0 && cy != 0)
-                    {
-                        _windowExt = new SizeF(cx, cy);
-                        _hasWindowViewportMapping = true;
-                        ApplyEffectiveTransform();
-                    }
-
-                    break;
-                }
+            case EmfPlusRecordType.WmfSetWindowExt:
+                PlayWmfSetWindowExt(data);
+                break;
 
             case EmfPlusRecordType.WmfSaveDC:
-                {
-                    SaveDc();
-                    break;
-                }
+                SaveDc();
+                break;
 
             case EmfPlusRecordType.WmfRestoreDC:
-                {
-                    int rel = data.Length >= 2 ? ReadI16(data, 0) : -1;
-                    RestoreDc(rel);
-                    break;
-                }
+                PlayWmfRestoreDc(data);
+                break;
 
-            case EmfPlusRecordType.WmfCreatePenIndirect when data.Length >= 10:
-                {
-                    ushort style = ReadU16(data, 0);
-                    short widthX = ReadI16(data, 2);
-                    SKColor color = ReadColorRef(data, 6);
-                    AllocateWmfObject(new GdiPenInfo
-                    {
-                        Style = style & 0x0Fu,
-                        Width = Math.Max(1f, Math.Abs((int)widthX)),
-                        Color = color,
-                    });
-                    break;
-                }
+            case EmfPlusRecordType.WmfCreatePenIndirect:
+                PlayWmfCreatePenIndirect(data);
+                break;
 
-            case EmfPlusRecordType.WmfCreateBrushIndirect when data.Length >= 6:
-                {
-                    ushort style = ReadU16(data, 0);
-                    SKColor color = ReadColorRef(data, 2);
-                    AllocateWmfObject(new GdiBrushInfo
-                    {
-                        Style = style,
-                        Color = color,
-                    });
-                    break;
-                }
+            case EmfPlusRecordType.WmfCreateBrushIndirect:
+                PlayWmfCreateBrushIndirect(data);
+                break;
 
-            case EmfPlusRecordType.WmfCreateFontIndirect when data.Length >= 18:
-                {
-                    short height = ReadI16(data, 0);
-                    short weight = ReadI16(data, 8);
-                    byte italic = data[10];
-                    string face = data.Length > 18
-                        ? Encoding.ASCII.GetString(data[18..]).Split('\0')[0]
-                        : "Arial";
-                    AllocateWmfObject(new GdiFontInfo
-                    {
-                        FamilyName = string.IsNullOrWhiteSpace(face) ? "Arial" : face,
-                        PixelSize = height != 0 ? Math.Abs((int)height) : 14f,
-                        Bold = weight >= 600,
-                        Italic = italic != 0,
-                    });
-                    break;
-                }
+            case EmfPlusRecordType.WmfCreateFontIndirect:
+                PlayWmfCreateFontIndirect(data);
+                break;
 
-            case EmfPlusRecordType.WmfSelectObject when data.Length >= 2:
-                {
-                    SelectGdiObject(ReadU16(data, 0));
-                    break;
-                }
+            case EmfPlusRecordType.WmfSelectObject:
+                PlayWmfSelectObject(data);
+                break;
 
-            case EmfPlusRecordType.WmfDeleteObject when data.Length >= 2:
-                {
-                    _objects.Remove(ReadU16(data, 0));
-                    break;
-                }
+            case EmfPlusRecordType.WmfDeleteObject:
+                PlayWmfDeleteObject(data);
+                break;
 
-            case EmfPlusRecordType.WmfSetTextColor when data.Length >= 4:
-                {
-                    _textColor = ReadColorRef(data, 0);
-                    break;
-                }
+            case EmfPlusRecordType.WmfSetTextColor:
+                PlayWmfSetTextColor(data);
+                break;
 
-            case EmfPlusRecordType.WmfSetBkColor when data.Length >= 4:
-                {
-                    _bkColor = ReadColorRef(data, 0);
-                    break;
-                }
+            case EmfPlusRecordType.WmfSetBkColor:
+                PlayWmfSetBkColor(data);
+                break;
 
-            case EmfPlusRecordType.WmfSetBkMode when data.Length >= 2:
-                {
-                    _bkMode = ReadU16(data, 0);
-                    break;
-                }
+            case EmfPlusRecordType.WmfSetBkMode:
+                PlayWmfSetBkMode(data);
+                break;
 
-            case EmfPlusRecordType.WmfMoveTo when data.Length >= 4:
-                {
-                    _currentPos = new SKPoint(ReadI16(data, 2), ReadI16(data, 0));
-                    break;
-                }
+            case EmfPlusRecordType.WmfMoveTo:
+                PlayWmfMoveTo(data);
+                break;
 
-            case EmfPlusRecordType.WmfLineTo when data.Length >= 4:
-                {
-                    var next = new SKPoint(ReadI16(data, 2), ReadI16(data, 0));
-                    if (TryCreateStrokePaint(out SKPaint? stroke))
-                    {
-                        using (stroke)
-                        {
-                            _canvas.DrawLine(_currentPos, next, stroke!);
-                        }
-                    }
+            case EmfPlusRecordType.WmfLineTo:
+                PlayWmfLineTo(data);
+                break;
 
-                    _currentPos = next;
-                    break;
-                }
+            case EmfPlusRecordType.WmfRectangle:
+                PlayWmfRectangle(data);
+                break;
 
-            case EmfPlusRecordType.WmfRectangle when data.Length >= 8:
-                {
-                    // WMF Rectangle parameters are (Bottom, Right, Top, Left)
-                    short bottom = ReadI16(data, 0);
-                    short right = ReadI16(data, 2);
-                    short top = ReadI16(data, 4);
-                    short left = ReadI16(data, 6);
-                    FillAndStrokeRect(new SKRect(left, top, right, bottom));
-                    break;
-                }
-
-            case EmfPlusRecordType.WmfEllipse when data.Length >= 8:
-                {
-                    short bottom = ReadI16(data, 0);
-                    short right = ReadI16(data, 2);
-                    short top = ReadI16(data, 4);
-                    short left = ReadI16(data, 6);
-                    var rect = new SKRect(left, top, right, bottom);
-                    if (TryCreateFillPaint(out SKPaint? fill))
-                    {
-                        using (fill)
-                        {
-                            _canvas.DrawOval(rect, fill!);
-                        }
-                    }
-
-                    if (TryCreateStrokePaint(out SKPaint? stroke))
-                    {
-                        using (stroke)
-                        {
-                            _canvas.DrawOval(rect, stroke!);
-                        }
-                    }
-
-                    break;
-                }
+            case EmfPlusRecordType.WmfEllipse:
+                PlayWmfEllipse(data);
+                break;
 
             case EmfPlusRecordType.WmfPolygon:
             case EmfPlusRecordType.WmfPolyline:
-                {
-                    if (data.Length >= 2)
-                    {
-                        int count = ReadU16(data, 0);
-                        if (count >= 2 && data.Length >= 2 + (count * 4))
-                        {
-                            using var path = new SKPath { FillType = _polyFillType };
-                            path.MoveTo(ReadI16(data, 2), ReadI16(data, 4));
-                            for (int i = 1; i < count; i++)
-                            {
-                                path.LineTo(ReadI16(data, 2 + (i * 4)), ReadI16(data, 4 + (i * 4)));
-                            }
-
-                            if (recordType == EmfPlusRecordType.WmfPolygon)
-                            {
-                                path.Close();
-                                if (TryCreateFillPaint(out SKPaint? fill))
-                                {
-                                    using (fill)
-                                    {
-                                        _canvas.DrawPath(path, fill!);
-                                    }
-                                }
-                            }
-
-                            if (TryCreateStrokePaint(out SKPaint? stroke))
-                            {
-                                using (stroke)
-                                {
-                                    _canvas.DrawPath(path, stroke!);
-                                }
-                            }
-                        }
-                    }
-
-                    break;
-                }
+                PlayWmfPolygonOrPolyline(recordType == EmfPlusRecordType.WmfPolygon, data);
+                break;
         }
+    }
+
+    private void PlayWmfSetWindowOrg(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 4)
+        {
+            return;
+        }
+
+        short y = ReadI16(data, 0);
+        short x = ReadI16(data, 2);
+        _windowOrg = new PointF(x, y);
+        _hasWindowViewportMapping = true;
+        ApplyEffectiveTransform();
+    }
+
+    private void PlayWmfSetWindowExt(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 4)
+        {
+            return;
+        }
+
+        short cy = ReadI16(data, 0);
+        short cx = ReadI16(data, 2);
+        if (cx != 0 && cy != 0)
+        {
+            _windowExt = new SizeF(cx, cy);
+            _hasWindowViewportMapping = true;
+            ApplyEffectiveTransform();
+        }
+    }
+
+    private void PlayWmfRestoreDc(ReadOnlySpan<byte> data)
+    {
+        int rel = data.Length >= 2 ? ReadI16(data, 0) : -1;
+        RestoreDc(rel);
+    }
+
+    private void PlayWmfCreatePenIndirect(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 10)
+        {
+            return;
+        }
+
+        ushort style = ReadU16(data, 0);
+        short widthX = ReadI16(data, 2);
+        SKColor color = ReadColorRef(data, 6);
+        AllocateWmfObject(new GdiPenInfo
+        {
+            Style = style & 0x0Fu,
+            Width = Math.Max(1f, Math.Abs((int)widthX)),
+            Color = color,
+        });
+    }
+
+    private void PlayWmfCreateBrushIndirect(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 6)
+        {
+            return;
+        }
+
+        ushort style = ReadU16(data, 0);
+        SKColor color = ReadColorRef(data, 2);
+        AllocateWmfObject(new GdiBrushInfo
+        {
+            Style = style,
+            Color = color,
+        });
+    }
+
+    private void PlayWmfCreateFontIndirect(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 18)
+        {
+            return;
+        }
+
+        short height = ReadI16(data, 0);
+        short weight = ReadI16(data, 8);
+        byte italic = data[10];
+        string face = data.Length > 18
+            ? Encoding.ASCII.GetString(data[18..]).Split('\0')[0]
+            : DefaultFontFamilyName;
+        AllocateWmfObject(new GdiFontInfo
+        {
+            FamilyName = string.IsNullOrWhiteSpace(face) ? DefaultFontFamilyName : face,
+            PixelSize = height != 0 ? Math.Abs((int)height) : 14f,
+            Bold = weight >= 600,
+            Italic = italic != 0,
+        });
+    }
+
+    private void PlayWmfSelectObject(ReadOnlySpan<byte> data)
+    {
+        if (data.Length >= 2)
+        {
+            SelectGdiObject(ReadU16(data, 0));
+        }
+    }
+
+    private void PlayWmfDeleteObject(ReadOnlySpan<byte> data)
+    {
+        if (data.Length >= 2)
+        {
+            _objects.Remove(ReadU16(data, 0));
+        }
+    }
+
+    private void PlayWmfSetTextColor(ReadOnlySpan<byte> data)
+    {
+        if (data.Length >= 4)
+        {
+            _textColor = ReadColorRef(data, 0);
+        }
+    }
+
+    private void PlayWmfSetBkColor(ReadOnlySpan<byte> data)
+    {
+        if (data.Length >= 4)
+        {
+            _bkColor = ReadColorRef(data, 0);
+        }
+    }
+
+    private void PlayWmfSetBkMode(ReadOnlySpan<byte> data)
+    {
+        if (data.Length >= 2)
+        {
+            _bkMode = ReadU16(data, 0);
+        }
+    }
+
+    private void PlayWmfMoveTo(ReadOnlySpan<byte> data)
+    {
+        if (data.Length >= 4)
+        {
+            _currentPos = new SKPoint(ReadI16(data, 2), ReadI16(data, 0));
+        }
+    }
+
+    private void PlayWmfLineTo(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 4)
+        {
+            return;
+        }
+
+        var next = new SKPoint(ReadI16(data, 2), ReadI16(data, 0));
+        if (TryCreateStrokePaint(out SKPaint? stroke))
+        {
+            using (stroke)
+            {
+                _canvas.DrawLine(_currentPos, next, stroke!);
+            }
+        }
+
+        _currentPos = next;
+    }
+
+    private void PlayWmfRectangle(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 8)
+        {
+            return;
+        }
+
+        // WMF Rectangle parameters are (Bottom, Right, Top, Left)
+        short bottom = ReadI16(data, 0);
+        short right = ReadI16(data, 2);
+        short top = ReadI16(data, 4);
+        short left = ReadI16(data, 6);
+        FillAndStrokeRect(new SKRect(left, top, right, bottom));
+    }
+
+    private void PlayWmfEllipse(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 8)
+        {
+            return;
+        }
+
+        short bottom = ReadI16(data, 0);
+        short right = ReadI16(data, 2);
+        short top = ReadI16(data, 4);
+        short left = ReadI16(data, 6);
+        FillAndStrokeOval(new SKRect(left, top, right, bottom));
+    }
+
+    private void PlayWmfPolygonOrPolyline(bool isPolygon, ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 2)
+        {
+            return;
+        }
+
+        int count = ReadU16(data, 0);
+        if (count < 2 || data.Length < 2 + (count * 4))
+        {
+            return;
+        }
+
+        using var path = new SKPath { FillType = _polyFillType };
+        path.MoveTo(ReadI16(data, 2), ReadI16(data, 4));
+        for (int i = 1; i < count; i++)
+        {
+            path.LineTo(ReadI16(data, 2 + (i * 4)), ReadI16(data, 4 + (i * 4)));
+        }
+
+        if (isPolygon)
+        {
+            path.Close();
+        }
+
+        DrawPolyPath(path, isPolygon);
     }
 
     private void PlayPolyPoints32(EmfPlusRecordType type, ReadOnlySpan<byte> data)
     {
+        bool isPolyTo = type == EmfPlusRecordType.EmfPolyLineTo;
+        bool isPolygon = type == EmfPlusRecordType.EmfPolygon;
+        PlayPolyPoints(data, is16Bit: false, isPolyTo, isPolygon);
+    }
+
+    private void PlayPolyPoints16(EmfPlusRecordType type, ReadOnlySpan<byte> data)
+    {
+        bool isPolyTo = type == EmfPlusRecordType.EmfPolylineTo16;
+        bool isPolygon = type == EmfPlusRecordType.EmfPolygon16;
+        PlayPolyPoints(data, is16Bit: true, isPolyTo, isPolygon);
+    }
+
+    private void PlayPolyPoints(ReadOnlySpan<byte> data, bool is16Bit, bool isPolyTo, bool isPolygon)
+    {
+        int pointStride = is16Bit ? 4 : 8;
         if (data.Length < 20)
         {
             return;
         }
 
         uint count = ReadU32(data, 16);
-        if (count == 0 || data.Length < 20 + (count * 8))
+        if (count == 0 || data.Length < 20 + (count * (uint)pointStride))
         {
             return;
         }
 
-        bool isPolyTo = type == EmfPlusRecordType.EmfPolyLineTo;
-        bool isPolygon = type == EmfPlusRecordType.EmfPolygon;
-
         if (_inPathBracket)
         {
             SKPath active = EnsureActivePath();
-            int start = 0;
-            if (!isPolyTo)
-            {
-                active.MoveTo(ReadI32(data, 20), ReadI32(data, 24));
-                start = 1;
-            }
-
-            for (int i = start; i < count; i++)
-            {
-                var pt = new SKPoint(ReadI32(data, 20 + (i * 8)), ReadI32(data, 24 + (i * 8)));
-                active.LineTo(pt);
-                _currentPos = pt;
-            }
-
+            AddPolyPointsToPath(active, data, count, is16Bit, isPolyTo, updateCurrentPos: true);
             if (isPolygon)
             {
                 active.Close();
@@ -763,36 +959,53 @@ internal sealed class MetafilePlaybackContext : IDisposable
         }
 
         using var path = new SKPath { FillType = _polyFillType };
-        int idx = 0;
         if (isPolyTo)
         {
             path.MoveTo(_currentPos);
         }
-        else
+
+        AddPolyPointsToPath(path, data, count, is16Bit, isPolyTo, updateCurrentPos: isPolyTo);
+        if (isPolygon)
         {
-            path.MoveTo(ReadI32(data, 20), ReadI32(data, 24));
-            idx = 1;
+            path.Close();
         }
 
-        for (int i = idx; i < count; i++)
+        DrawPolyPath(path, isPolygon);
+    }
+
+    private void AddPolyPointsToPath(
+        SKPath path,
+        ReadOnlySpan<byte> data,
+        uint count,
+        bool is16Bit,
+        bool isPolyTo,
+        bool updateCurrentPos)
+    {
+        int start = 0;
+        if (!isPolyTo)
         {
-            var pt = new SKPoint(ReadI32(data, 20 + (i * 8)), ReadI32(data, 24 + (i * 8)));
+            path.MoveTo(ReadPolyPoint(data, 0, is16Bit));
+            start = 1;
+        }
+
+        for (int i = start; i < count; i++)
+        {
+            SKPoint pt = ReadPolyPoint(data, i, is16Bit);
             path.LineTo(pt);
-            if (isPolyTo)
+            if (updateCurrentPos)
             {
                 _currentPos = pt;
             }
         }
+    }
 
-        if (isPolygon)
+    private void DrawPolyPath(SKPath path, bool fill)
+    {
+        if (fill && TryCreateFillPaint(out SKPaint? fillPaint))
         {
-            path.Close();
-            if (TryCreateFillPaint(out SKPaint? fill))
+            using (fillPaint)
             {
-                using (fill)
-                {
-                    _canvas.DrawPath(path, fill!);
-                }
+                _canvas.DrawPath(path, fillPaint!);
             }
         }
 
@@ -805,88 +1018,16 @@ internal sealed class MetafilePlaybackContext : IDisposable
         }
     }
 
-    private void PlayPolyPoints16(EmfPlusRecordType type, ReadOnlySpan<byte> data)
+    private static SKPoint ReadPolyPoint(ReadOnlySpan<byte> data, int index, bool is16Bit)
     {
-        if (data.Length < 20)
+        if (is16Bit)
         {
-            return;
+            int offset = 20 + (index * 4);
+            return new SKPoint(ReadI16(data, offset), ReadI16(data, offset + 2));
         }
 
-        uint count = ReadU32(data, 16);
-        if (count == 0 || data.Length < 20 + (count * 4))
-        {
-            return;
-        }
-
-        bool isPolyTo = type == EmfPlusRecordType.EmfPolylineTo16;
-        bool isPolygon = type == EmfPlusRecordType.EmfPolygon16;
-
-        if (_inPathBracket)
-        {
-            SKPath active = EnsureActivePath();
-            int start = 0;
-            if (!isPolyTo)
-            {
-                active.MoveTo(ReadI16(data, 20), ReadI16(data, 22));
-                start = 1;
-            }
-
-            for (int i = start; i < count; i++)
-            {
-                var pt = new SKPoint(ReadI16(data, 20 + (i * 4)), ReadI16(data, 22 + (i * 4)));
-                active.LineTo(pt);
-                _currentPos = pt;
-            }
-
-            if (isPolygon)
-            {
-                active.Close();
-            }
-
-            return;
-        }
-
-        using var path = new SKPath { FillType = _polyFillType };
-        int idx = 0;
-        if (isPolyTo)
-        {
-            path.MoveTo(_currentPos);
-        }
-        else
-        {
-            path.MoveTo(ReadI16(data, 20), ReadI16(data, 22));
-            idx = 1;
-        }
-
-        for (int i = idx; i < count; i++)
-        {
-            var pt = new SKPoint(ReadI16(data, 20 + (i * 4)), ReadI16(data, 22 + (i * 4)));
-            path.LineTo(pt);
-            if (isPolyTo)
-            {
-                _currentPos = pt;
-            }
-        }
-
-        if (isPolygon)
-        {
-            path.Close();
-            if (TryCreateFillPaint(out SKPaint? fill))
-            {
-                using (fill)
-                {
-                    _canvas.DrawPath(path, fill!);
-                }
-            }
-        }
-
-        if (TryCreateStrokePaint(out SKPaint? stroke))
-        {
-            using (stroke)
-            {
-                _canvas.DrawPath(path, stroke!);
-            }
-        }
+        int offset32 = 20 + (index * 8);
+        return new SKPoint(ReadI32(data, offset32), ReadI32(data, offset32 + 4));
     }
 
     private void PlayBezierPoints32(bool isBezierTo, ReadOnlySpan<byte> data)
@@ -1024,12 +1165,15 @@ internal sealed class MetafilePlaybackContext : IDisposable
             return;
         }
 
-        int payloadOffset = (int)offStringFromRecordStart - 8;
-        int byteLen = isUnicode ? (int)(nChars * 2) : (int)nChars;
-        if (payloadOffset < 0 || payloadOffset + byteLen > data.Length)
+        long payloadOffsetLong = (long)offStringFromRecordStart - 8L;
+        long byteLenLong = isUnicode ? (long)nChars * 2L : nChars;
+        if (payloadOffsetLong + byteLenLong > data.Length)
         {
             return;
         }
+
+        int payloadOffset = (int)payloadOffsetLong;
+        int byteLen = (int)byteLenLong;
 
         string text = isUnicode
             ? Encoding.Unicode.GetString(data.Slice(payloadOffset, byteLen))
@@ -1172,6 +1316,44 @@ internal sealed class MetafilePlaybackContext : IDisposable
             using (stroke)
             {
                 _canvas.DrawRect(rect, stroke!);
+            }
+        }
+    }
+
+    private void FillAndStrokeRoundRect(SKRect rect, float rx, float ry)
+    {
+        if (TryCreateFillPaint(out SKPaint? fill))
+        {
+            using (fill)
+            {
+                _canvas.DrawRoundRect(rect, rx, ry, fill!);
+            }
+        }
+
+        if (TryCreateStrokePaint(out SKPaint? stroke))
+        {
+            using (stroke)
+            {
+                _canvas.DrawRoundRect(rect, rx, ry, stroke!);
+            }
+        }
+    }
+
+    private void FillAndStrokeOval(SKRect rect)
+    {
+        if (TryCreateFillPaint(out SKPaint? fill))
+        {
+            using (fill)
+            {
+                _canvas.DrawOval(rect, fill!);
+            }
+        }
+
+        if (TryCreateStrokePaint(out SKPaint? stroke))
+        {
+            using (stroke)
+            {
+                _canvas.DrawOval(rect, stroke!);
             }
         }
     }

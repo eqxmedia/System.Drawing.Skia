@@ -54,160 +54,155 @@ internal static class TrueTypeKerningCache
 
     private static KerningMap ParseKernTable(SKTypeface typeface)
     {
-        int unitsPerEm = typeface.UnitsPerEm;
-        if (unitsPerEm <= 0)
-        {
-            unitsPerEm = 2048;
-        }
-
-        if (typeface.GetTableSize(KernTableTag) < 14)
-        {
-            return KerningMap.Empty;
-        }
-
-        byte[]? data;
-        try
-        {
-            data = typeface.GetTableData(KernTableTag);
-        }
-        catch
-        {
-            return KerningMap.Empty;
-        }
-
-        if (data is null || data.Length < 14)
+        int unitsPerEm = typeface.UnitsPerEm > 0 ? typeface.UnitsPerEm : 2048;
+        byte[]? data = TryReadKernTableData(typeface);
+        if (data is null || !TryReadKernHeader(data, out ushort version, out int nTables, out int offset))
         {
             return KerningMap.Empty;
         }
 
         ReadOnlySpan<byte> span = data;
-        ushort version = BinaryPrimitives.ReadUInt16BigEndian(span);
-        int offset;
-        int nTables;
+        Dictionary<uint, short>? pairs = null;
 
+        for (int t = 0; t < nTables; t++)
+        {
+            int subLength = version == 0
+                ? ParseVersion0Subtable(span, offset, ref pairs)
+                : ParseVersion1Subtable(span, offset, ref pairs);
+            if (subLength <= 0)
+            {
+                break;
+            }
+
+            offset += subLength;
+        }
+
+        return pairs is { Count: > 0 } ? new KerningMap(pairs, unitsPerEm) : KerningMap.Empty;
+    }
+
+    private static byte[]? TryReadKernTableData(SKTypeface typeface)
+    {
+        if (typeface.GetTableSize(KernTableTag) < 14)
+        {
+            return null;
+        }
+
+        try
+        {
+            byte[]? data = typeface.GetTableData(KernTableTag);
+            return data is { Length: >= 14 } ? data : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static bool TryReadKernHeader(ReadOnlySpan<byte> span, out ushort version, out int nTables, out int offset)
+    {
+        version = BinaryPrimitives.ReadUInt16BigEndian(span);
         if (version == 0)
         {
             // Microsoft/OpenType 'kern' table header: uint16 version (0), uint16 nTables
             nTables = BinaryPrimitives.ReadUInt16BigEndian(span.Slice(2, 2));
             offset = 4;
+            return true;
         }
-        else if (version == 1 && span.Length >= 8)
+
+        if (version == 1 && span.Length >= 8)
         {
             // Apple 'kern' table header: Fixed version (0x00010000), uint32 nTables
             nTables = (int)Math.Min(BinaryPrimitives.ReadUInt32BigEndian(span.Slice(4, 4)), 64u);
             offset = 8;
-        }
-        else
-        {
-            return KerningMap.Empty;
+            return true;
         }
 
-        Dictionary<uint, short>? pairs = null;
+        nTables = 0;
+        offset = 0;
+        return false;
+    }
 
-        for (int t = 0; t < nTables; t++)
+    private static int ParseVersion0Subtable(ReadOnlySpan<byte> span, int offset, ref Dictionary<uint, short>? pairs)
+    {
+        if (offset + 6 > span.Length)
         {
-            if (version == 0)
+            return 0;
+        }
+
+        int subLength = BinaryPrimitives.ReadUInt16BigEndian(span.Slice(offset + 2, 2));
+        ushort coverage = BinaryPrimitives.ReadUInt16BigEndian(span.Slice(offset + 4, 2));
+        int format = coverage >> 8;
+        bool isHorizontal = (coverage & 0x0001) != 0;
+        bool isMinimum = (coverage & 0x0002) != 0;
+        bool isCrossStream = (coverage & 0x0004) != 0;
+        bool isOverride = (coverage & 0x0008) != 0;
+
+        if (format == 0 && isHorizontal && !isMinimum && !isCrossStream && offset + 14 <= span.Length)
+        {
+            int nPairs = BinaryPrimitives.ReadUInt16BigEndian(span.Slice(offset + 6, 2));
+            ReadKernPairs(span, offset + 14, nPairs, accumulate: !isOverride, ref pairs);
+        }
+
+        return subLength;
+    }
+
+    private static int ParseVersion1Subtable(ReadOnlySpan<byte> span, int offset, ref Dictionary<uint, short>? pairs)
+    {
+        if (offset + 8 > span.Length)
+        {
+            return 0;
+        }
+
+        int subLength = (int)Math.Min(BinaryPrimitives.ReadUInt32BigEndian(span.Slice(offset, 4)), (uint)span.Length);
+        ushort coverage = BinaryPrimitives.ReadUInt16BigEndian(span.Slice(offset + 4, 2));
+        int format = coverage & 0x00FF;
+        bool isVertical = (coverage & 0x8000) != 0;
+        bool isCrossStream = (coverage & 0x4000) != 0;
+
+        if (format == 0 && !isVertical && !isCrossStream && offset + 16 <= span.Length)
+        {
+            int nPairs = BinaryPrimitives.ReadUInt16BigEndian(span.Slice(offset + 8, 2));
+            ReadKernPairs(span, offset + 16, nPairs, accumulate: false, ref pairs);
+        }
+
+        return subLength;
+    }
+
+    private static void ReadKernPairs(
+        ReadOnlySpan<byte> span,
+        int pairStart,
+        int nPairs,
+        bool accumulate,
+        ref Dictionary<uint, short>? pairs)
+    {
+        int maxPairs = Math.Min(nPairs, (span.Length - pairStart) / 6);
+        if (maxPairs <= 0)
+        {
+            return;
+        }
+
+        pairs ??= new Dictionary<uint, short>(maxPairs);
+        for (int i = 0; i < maxPairs; i++)
+        {
+            int pOff = pairStart + i * 6;
+            short val = BinaryPrimitives.ReadInt16BigEndian(span.Slice(pOff + 4, 2));
+            if (val == 0)
             {
-                if (offset + 6 > span.Length)
-                {
-                    break;
-                }
+                continue;
+            }
 
-                int subLength = BinaryPrimitives.ReadUInt16BigEndian(span.Slice(offset + 2, 2));
-                ushort coverage = BinaryPrimitives.ReadUInt16BigEndian(span.Slice(offset + 4, 2));
-                int format = coverage >> 8;
-                bool isHorizontal = (coverage & 0x0001) != 0;
-                bool isMinimum = (coverage & 0x0002) != 0;
-                bool isCrossStream = (coverage & 0x0004) != 0;
-                bool isOverride = (coverage & 0x0008) != 0;
-
-                if (format == 0 && isHorizontal && !isMinimum && !isCrossStream && offset + 14 <= span.Length)
-                {
-                    int nPairs = BinaryPrimitives.ReadUInt16BigEndian(span.Slice(offset + 6, 2));
-                    int pairStart = offset + 14;
-                    int maxPairs = Math.Min(nPairs, (span.Length - pairStart) / 6);
-                    if (maxPairs > 0)
-                    {
-                        pairs ??= new Dictionary<uint, short>(maxPairs);
-                        for (int i = 0; i < maxPairs; i++)
-                        {
-                            int pOff = pairStart + i * 6;
-                            ushort left = BinaryPrimitives.ReadUInt16BigEndian(span.Slice(pOff, 2));
-                            ushort right = BinaryPrimitives.ReadUInt16BigEndian(span.Slice(pOff + 2, 2));
-                            short val = BinaryPrimitives.ReadInt16BigEndian(span.Slice(pOff + 4, 2));
-                            if (val == 0)
-                            {
-                                continue;
-                            }
-
-                            uint key = ((uint)left << 16) | right;
-                            if (isOverride || !pairs.TryGetValue(key, out short existing))
-                            {
-                                pairs[key] = val;
-                            }
-                            else
-                            {
-                                pairs[key] = (short)Math.Clamp(existing + val, short.MinValue, short.MaxValue);
-                            }
-                        }
-                    }
-                }
-
-                if (subLength <= 0)
-                {
-                    break;
-                }
-
-                offset += subLength;
+            ushort left = BinaryPrimitives.ReadUInt16BigEndian(span.Slice(pOff, 2));
+            ushort right = BinaryPrimitives.ReadUInt16BigEndian(span.Slice(pOff + 2, 2));
+            uint key = ((uint)left << 16) | right;
+            if (accumulate && pairs.TryGetValue(key, out short existing))
+            {
+                pairs[key] = (short)Math.Clamp(existing + val, short.MinValue, short.MaxValue);
             }
             else
             {
-                if (offset + 8 > span.Length)
-                {
-                    break;
-                }
-
-                int subLength = (int)Math.Min(BinaryPrimitives.ReadUInt32BigEndian(span.Slice(offset, 4)), (uint)span.Length);
-                ushort coverage = BinaryPrimitives.ReadUInt16BigEndian(span.Slice(offset + 4, 2));
-                int format = coverage & 0x00FF;
-                bool isVertical = (coverage & 0x8000) != 0;
-                bool isCrossStream = (coverage & 0x4000) != 0;
-
-                if (format == 0 && !isVertical && !isCrossStream && offset + 16 <= span.Length)
-                {
-                    int nPairs = BinaryPrimitives.ReadUInt16BigEndian(span.Slice(offset + 8, 2));
-                    int pairStart = offset + 16;
-                    int maxPairs = Math.Min(nPairs, (span.Length - pairStart) / 6);
-                    if (maxPairs > 0)
-                    {
-                        pairs ??= new Dictionary<uint, short>(maxPairs);
-                        for (int i = 0; i < maxPairs; i++)
-                        {
-                            int pOff = pairStart + i * 6;
-                            ushort left = BinaryPrimitives.ReadUInt16BigEndian(span.Slice(pOff, 2));
-                            ushort right = BinaryPrimitives.ReadUInt16BigEndian(span.Slice(pOff + 2, 2));
-                            short val = BinaryPrimitives.ReadInt16BigEndian(span.Slice(pOff + 4, 2));
-                            if (val == 0)
-                            {
-                                continue;
-                            }
-
-                            uint key = ((uint)left << 16) | right;
-                            pairs[key] = val;
-                        }
-                    }
-                }
-
-                if (subLength <= 0)
-                {
-                    break;
-                }
-
-                offset += subLength;
+                pairs[key] = val;
             }
         }
-
-        return pairs is { Count: > 0 } ? new KerningMap(pairs, unitsPerEm) : KerningMap.Empty;
     }
 
     internal sealed class KerningMap

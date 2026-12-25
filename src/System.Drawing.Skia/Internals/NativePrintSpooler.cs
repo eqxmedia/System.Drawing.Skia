@@ -8,7 +8,11 @@ internal sealed class NativePrintSpooler
 
     private readonly IPrintSpoolerBackend _backend;
     private readonly long _cacheTtlMs;
+#if NET9_0_OR_GREATER
+    private readonly Lock _cacheLock = new();
+#else
     private readonly object _cacheLock = new();
+#endif
     private string[]? _cachedPrinters;
     private string? _cachedDefaultPrinter;
     private long _printersCacheTimestamp;

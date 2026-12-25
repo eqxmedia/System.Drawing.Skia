@@ -1,6 +1,6 @@
 # Cross-Platform Printing & Print Preview (`System.Drawing.Printing`)
 
-`System.Drawing.Skia` implements the full `System.Drawing.Printing` namespace—including `PrintDocument`, `StandardPrintController`, `PreviewPrintController`, `PrinterSettings`, `PageSettings`, `PaperSize`, `PrinterResolution`, `Margins`, and binary `DEVMODEW` / `DEVNAMES` handle interop—while remaining 100% binary compatible with `System.Drawing.Common`.
+`System.Drawing.Skia` implements the full `System.Drawing.Printing` namespace - including `PrintDocument`, `StandardPrintController`, `PreviewPrintController`, `PrinterSettings`, `PageSettings`, `PaperSize`, `PrinterResolution`, `Margins`, and binary `DEVMODEW` / `DEVNAMES` handle interop - while remaining 100% binary compatible with `System.Drawing.Common`.
 
 Existing printing, reporting, and print-preview code runs unmodified across Windows, Linux, FreeBSD, macOS, Android, iOS, Mac Catalyst, tvOS, and Browser / WebAssembly without `libgdiplus` or Windows-only dependencies.
 

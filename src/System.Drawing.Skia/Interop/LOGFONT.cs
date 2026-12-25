@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace System.Drawing.Interop;
@@ -7,7 +8,7 @@ namespace System.Drawing.Interop;
 /// Defines the attributes of a font (Win32 LOGFONTW).
 /// </summary>
 [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-public unsafe struct LOGFONT
+public struct LOGFONT
 {
     private const int FaceNameCapacity = 32;
 
@@ -24,9 +25,15 @@ public unsafe struct LOGFONT
     public byte lfClipPrecision;
     public byte lfQuality;
     public byte lfPitchAndFamily;
-    private fixed char _lfFaceName[FaceNameCapacity];
+    private FaceNameBuffer _lfFaceName;
 
     /// <summary>Gets a span over the typeface name characters.</summary>
     [UnscopedRef]
-    public Span<char> lfFaceName => MemoryMarshal.CreateSpan(ref _lfFaceName[0], FaceNameCapacity);
+    public Span<char> lfFaceName => MemoryMarshal.CreateSpan(ref _lfFaceName.First, FaceNameCapacity);
+
+    [InlineArray(FaceNameCapacity)]
+    private struct FaceNameBuffer
+    {
+        public char First;
+    }
 }

@@ -59,7 +59,20 @@ public class LevelsEffect : Effect
                 v = Math.Clamp((x - low) / (high - low), 0.0, 1.0);
             }
 
-            double mapped = v <= 0.0 ? 0.0 : (v >= 1.0 ? 1.0 : Math.Pow(v, gamma));
+            double mapped;
+            if (v <= 0.0)
+            {
+                mapped = 0.0;
+            }
+            else if (v >= 1.0)
+            {
+                mapped = 1.0;
+            }
+            else
+            {
+                mapped = Math.Pow(v, gamma);
+            }
+
             lut[i] = (byte)Math.Clamp((int)Math.Round(mapped * 255.0, MidpointRounding.AwayFromZero), 0, 255);
         }
 

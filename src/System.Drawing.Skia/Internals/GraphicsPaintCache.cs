@@ -36,88 +36,14 @@ internal sealed class GraphicsPaintCache : IDisposable
         SKBlender? gammaBlender = !isSourceCopy && allowGammaCompositing && brush.HasTranslucentColors && gammaCompositingEnabled
             ? GammaCompositingHelper.SrcOverBlender
             : null;
-        bool useGamma = gammaBlender is not null;
-
         if (brush is SolidBrush solidBrush)
         {
-            SKColor color = solidBrush.Color.ToSKColor();
-            SKPaint? paint = _reusableFillPaint;
-            if (paint is null)
-            {
-                paint = new SKPaint
-                {
-                    Style = SKPaintStyle.Fill,
-                    Color = color,
-                    IsAntialias = isAntialias,
-                };
-                if (useGamma)
-                {
-                    paint.Blender = gammaBlender;
-                }
-                else
-                {
-                    paint.BlendMode = blendMode;
-                }
-
-                _reusableFillPaint = paint;
-                _reusableFillColor = color;
-                _reusableFillAntialias = isAntialias;
-                _reusableFillBlendMode = blendMode;
-                _reusableFillGamma = useGamma;
-            }
-            else
-            {
-                if (_reusableFillColor != color)
-                {
-                    paint.Color = color;
-                    _reusableFillColor = color;
-                }
-
-                if (_reusableFillAntialias != isAntialias)
-                {
-                    paint.IsAntialias = isAntialias;
-                    _reusableFillAntialias = isAntialias;
-                }
-
-                if (_reusableFillGamma != useGamma || _reusableFillBlendMode != blendMode)
-                {
-                    if (useGamma)
-                    {
-                        paint.Blender = gammaBlender;
-                    }
-                    else
-                    {
-                        paint.Blender = null;
-                        paint.BlendMode = blendMode;
-                    }
-
-                    _reusableFillGamma = useGamma;
-                    _reusableFillBlendMode = blendMode;
-                }
-            }
-
             ownsPaint = false;
-            return paint;
-        }
-
-        SKPaint created = brush switch
-        {
-            HatchBrush hatchBrush => hatchBrush.CreateSKPaint(compensateHalfPixel),
-            TextureBrush textureBrush => textureBrush.CreateSKPaint(compensateHalfPixel),
-            _ => brush.CreateSKPaint(),
-        };
-        created.IsAntialias = isAntialias;
-        if (useGamma)
-        {
-            created.Blender = gammaBlender;
-        }
-        else if (isSourceCopy)
-        {
-            created.BlendMode = SKBlendMode.Src;
+            return AcquireReusableSolidFillPaint(solidBrush.Color.ToSKColor(), isAntialias, blendMode, gammaBlender);
         }
 
         ownsPaint = true;
-        return created;
+        return CreateNonSolidFillPaint(brush, isAntialias, compensateHalfPixel, isSourceCopy, gammaBlender);
     }
 
     public SKPaint AcquireStrokePaint(
@@ -133,129 +59,221 @@ internal sealed class GraphicsPaintCache : IDisposable
         SKBlender? gammaBlender = !isSourceCopy && pen.HasTranslucentColors && gammaCompositingEnabled
             ? GammaCompositingHelper.SrcOverBlender
             : null;
-        bool useGamma = gammaBlender is not null;
 
-        if (pen.TryGetReusableStrokeSettings(
-                antialias,
-                deviceScale,
-                out SKColor color,
-                out float strokeWidth,
-                out SKStrokeCap cap,
-                out SKStrokeJoin join,
-                out float miterLimit,
-                out SKPathEffect? pathEffect))
+        if (pen.TryGetReusableStrokeSettings(antialias, deviceScale, out ReusableStrokeSettings settings))
         {
-            SKPaint? paint = _reusableStrokePaint;
-            if (paint is null)
-            {
-                paint = new SKPaint
-                {
-                    Style = SKPaintStyle.Stroke,
-                    Color = color,
-                    StrokeWidth = strokeWidth,
-                    IsAntialias = antialias,
-                    StrokeCap = cap,
-                    StrokeJoin = join,
-                    StrokeMiter = miterLimit,
-                    PathEffect = pathEffect,
-                };
-                if (useGamma)
-                {
-                    paint.Blender = gammaBlender;
-                }
-                else
-                {
-                    paint.BlendMode = blendMode;
-                }
-
-                _reusableStrokePaint = paint;
-                _reusableStrokeColor = color;
-                _reusableStrokeWidth = strokeWidth;
-                _reusableStrokeAntialias = antialias;
-                _reusableStrokeCap = cap;
-                _reusableStrokeJoin = join;
-                _reusableStrokeMiter = miterLimit;
-                _reusableStrokePathEffect = pathEffect;
-                _reusableStrokeBlendMode = blendMode;
-                _reusableStrokeGamma = useGamma;
-            }
-            else
-            {
-                if (_reusableStrokeColor != color)
-                {
-                    paint.Color = color;
-                    _reusableStrokeColor = color;
-                }
-
-                if (_reusableStrokeWidth != strokeWidth)
-                {
-                    paint.StrokeWidth = strokeWidth;
-                    _reusableStrokeWidth = strokeWidth;
-                }
-
-                if (_reusableStrokeAntialias != antialias)
-                {
-                    paint.IsAntialias = antialias;
-                    _reusableStrokeAntialias = antialias;
-                }
-
-                if (_reusableStrokeCap != cap)
-                {
-                    paint.StrokeCap = cap;
-                    _reusableStrokeCap = cap;
-                }
-
-                if (_reusableStrokeJoin != join)
-                {
-                    paint.StrokeJoin = join;
-                    _reusableStrokeJoin = join;
-                }
-
-                if (_reusableStrokeMiter != miterLimit)
-                {
-                    paint.StrokeMiter = miterLimit;
-                    _reusableStrokeMiter = miterLimit;
-                }
-
-                if (!ReferenceEquals(_reusableStrokePathEffect, pathEffect))
-                {
-                    paint.PathEffect = pathEffect;
-                    _reusableStrokePathEffect = pathEffect;
-                }
-
-                if (_reusableStrokeGamma != useGamma || _reusableStrokeBlendMode != blendMode)
-                {
-                    if (useGamma)
-                    {
-                        paint.Blender = gammaBlender;
-                    }
-                    else
-                    {
-                        paint.Blender = null;
-                        paint.BlendMode = blendMode;
-                    }
-
-                    _reusableStrokeGamma = useGamma;
-                    _reusableStrokeBlendMode = blendMode;
-                }
-            }
-
             ownsPaint = false;
-            return paint;
+            return AcquireReusableStrokePaint(in settings, antialias, blendMode, gammaBlender);
         }
 
         ownsPaint = true;
-        SKPaint createdStroke = pen.CreateSKPaint(antialias, deviceScale);
-        if (useGamma)
+        return CreateNonReusableStrokePaint(pen, antialias, deviceScale, isSourceCopy, gammaBlender);
+    }
+
+    private SKPaint AcquireReusableSolidFillPaint(SKColor color, bool isAntialias, SKBlendMode blendMode, SKBlender? gammaBlender)
+    {
+        bool useGamma = gammaBlender is not null;
+        SKPaint? paint = _reusableFillPaint;
+        if (paint is null)
         {
-            createdStroke.Blender = gammaBlender;
+            paint = new SKPaint
+            {
+                Style = SKPaintStyle.Fill,
+                Color = color,
+                IsAntialias = isAntialias,
+            };
+            ApplyReusableCompositing(paint, blendMode, gammaBlender);
+
+            _reusableFillPaint = paint;
+            _reusableFillColor = color;
+            _reusableFillAntialias = isAntialias;
+            _reusableFillBlendMode = blendMode;
+            _reusableFillGamma = useGamma;
+            return paint;
+        }
+
+        if (_reusableFillColor != color)
+        {
+            paint.Color = color;
+            _reusableFillColor = color;
+        }
+
+        if (_reusableFillAntialias != isAntialias)
+        {
+            paint.IsAntialias = isAntialias;
+            _reusableFillAntialias = isAntialias;
+        }
+
+        if (_reusableFillGamma != useGamma || _reusableFillBlendMode != blendMode)
+        {
+            ApplyReusableCompositing(paint, blendMode, gammaBlender);
+            _reusableFillGamma = useGamma;
+            _reusableFillBlendMode = blendMode;
+        }
+
+        return paint;
+    }
+
+    private static SKPaint CreateNonSolidFillPaint(
+        Brush brush,
+        bool isAntialias,
+        bool compensateHalfPixel,
+        bool isSourceCopy,
+        SKBlender? gammaBlender)
+    {
+        SKPaint created = brush switch
+        {
+            HatchBrush hatchBrush => hatchBrush.CreateSKPaint(compensateHalfPixel),
+            TextureBrush textureBrush => textureBrush.CreateSKPaint(compensateHalfPixel),
+            _ => brush.CreateSKPaint(),
+        };
+        created.IsAntialias = isAntialias;
+        ApplyCreatedCompositing(created, isSourceCopy, gammaBlender);
+        return created;
+    }
+
+    private SKPaint AcquireReusableStrokePaint(
+        in ReusableStrokeSettings settings,
+        bool antialias,
+        SKBlendMode blendMode,
+        SKBlender? gammaBlender)
+    {
+        SKPaint? paint = _reusableStrokePaint;
+        if (paint is null)
+        {
+            return CreateReusableStrokePaint(in settings, antialias, blendMode, gammaBlender);
+        }
+
+        UpdateReusableStrokePaint(paint, in settings, antialias, blendMode, gammaBlender);
+        return paint;
+    }
+
+    private SKPaint CreateReusableStrokePaint(
+        in ReusableStrokeSettings settings,
+        bool antialias,
+        SKBlendMode blendMode,
+        SKBlender? gammaBlender)
+    {
+        bool useGamma = gammaBlender is not null;
+        var paint = new SKPaint
+        {
+            Style = SKPaintStyle.Stroke,
+            Color = settings.Color,
+            StrokeWidth = settings.StrokeWidth,
+            IsAntialias = antialias,
+            StrokeCap = settings.Cap,
+            StrokeJoin = settings.Join,
+            StrokeMiter = settings.MiterLimit,
+            PathEffect = settings.PathEffect,
+        };
+        ApplyReusableCompositing(paint, blendMode, gammaBlender);
+
+        _reusableStrokePaint = paint;
+        _reusableStrokeColor = settings.Color;
+        _reusableStrokeWidth = settings.StrokeWidth;
+        _reusableStrokeAntialias = antialias;
+        _reusableStrokeCap = settings.Cap;
+        _reusableStrokeJoin = settings.Join;
+        _reusableStrokeMiter = settings.MiterLimit;
+        _reusableStrokePathEffect = settings.PathEffect;
+        _reusableStrokeBlendMode = blendMode;
+        _reusableStrokeGamma = useGamma;
+        return paint;
+    }
+
+    private void UpdateReusableStrokePaint(
+        SKPaint paint,
+        in ReusableStrokeSettings settings,
+        bool antialias,
+        SKBlendMode blendMode,
+        SKBlender? gammaBlender)
+    {
+        if (_reusableStrokeColor != settings.Color)
+        {
+            paint.Color = settings.Color;
+            _reusableStrokeColor = settings.Color;
+        }
+
+        if (MathF.Abs(_reusableStrokeWidth - settings.StrokeWidth) >= 1e-6f)
+        {
+            paint.StrokeWidth = settings.StrokeWidth;
+            _reusableStrokeWidth = settings.StrokeWidth;
+        }
+
+        if (_reusableStrokeAntialias != antialias)
+        {
+            paint.IsAntialias = antialias;
+            _reusableStrokeAntialias = antialias;
+        }
+
+        if (_reusableStrokeCap != settings.Cap)
+        {
+            paint.StrokeCap = settings.Cap;
+            _reusableStrokeCap = settings.Cap;
+        }
+
+        if (_reusableStrokeJoin != settings.Join)
+        {
+            paint.StrokeJoin = settings.Join;
+            _reusableStrokeJoin = settings.Join;
+        }
+
+        if (MathF.Abs(_reusableStrokeMiter - settings.MiterLimit) >= 1e-6f)
+        {
+            paint.StrokeMiter = settings.MiterLimit;
+            _reusableStrokeMiter = settings.MiterLimit;
+        }
+
+        if (!ReferenceEquals(_reusableStrokePathEffect, settings.PathEffect))
+        {
+            paint.PathEffect = settings.PathEffect;
+            _reusableStrokePathEffect = settings.PathEffect;
+        }
+
+        bool useGamma = gammaBlender is not null;
+        if (_reusableStrokeGamma != useGamma || _reusableStrokeBlendMode != blendMode)
+        {
+            ApplyReusableCompositing(paint, blendMode, gammaBlender);
+            _reusableStrokeGamma = useGamma;
+            _reusableStrokeBlendMode = blendMode;
+        }
+    }
+
+    private static SKPaint CreateNonReusableStrokePaint(
+        Pen pen,
+        bool antialias,
+        float deviceScale,
+        bool isSourceCopy,
+        SKBlender? gammaBlender)
+    {
+        SKPaint createdStroke = pen.CreateSKPaint(antialias, deviceScale);
+        ApplyCreatedCompositing(createdStroke, isSourceCopy, gammaBlender);
+        return createdStroke;
+    }
+
+    private static void ApplyReusableCompositing(SKPaint paint, SKBlendMode blendMode, SKBlender? gammaBlender)
+    {
+        if (gammaBlender is not null)
+        {
+            paint.Blender = gammaBlender;
+        }
+        else
+        {
+            paint.Blender = null;
+            paint.BlendMode = blendMode;
+        }
+    }
+
+    private static void ApplyCreatedCompositing(SKPaint paint, bool isSourceCopy, SKBlender? gammaBlender)
+    {
+        if (gammaBlender is not null)
+        {
+            paint.Blender = gammaBlender;
         }
         else if (isSourceCopy)
         {
-            createdStroke.BlendMode = SKBlendMode.Src;
+            paint.BlendMode = SKBlendMode.Src;
         }
-
-        return createdStroke;
     }
 
     public void Dispose()

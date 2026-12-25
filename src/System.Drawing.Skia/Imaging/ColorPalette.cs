@@ -51,19 +51,7 @@ public sealed class ColorPalette
 
         if (bitmap.NativeBitmap is { } skBitmap)
         {
-            var counts = new Dictionary<uint, int>();
-            int stepX = Math.Max(1, skBitmap.Width / 64);
-            int stepY = Math.Max(1, skBitmap.Height / 64);
-            for (int y = 0; y < skBitmap.Height; y += stepY)
-            {
-                for (int x = 0; x < skBitmap.Width; x += stepX)
-                {
-                    SKColor px = skBitmap.GetPixel(x, y);
-                    uint key = ((uint)px.Alpha << 24) | ((uint)px.Red << 16) | ((uint)px.Green << 8) | px.Blue;
-                    counts[key] = counts.TryGetValue(key, out int c) ? c + 1 : 1;
-                }
-            }
-
+            Dictionary<uint, int> counts = SampleColorFrequencies(skBitmap);
             foreach (KeyValuePair<uint, int> kv in counts.OrderByDescending(k => k.Value))
             {
                 if (palette.Count >= colors)
@@ -81,6 +69,24 @@ public sealed class ColorPalette
         }
 
         return new ColorPalette(palette.ToArray());
+    }
+
+    private static Dictionary<uint, int> SampleColorFrequencies(SKBitmap skBitmap)
+    {
+        var counts = new Dictionary<uint, int>();
+        int stepX = Math.Max(1, skBitmap.Width / 64);
+        int stepY = Math.Max(1, skBitmap.Height / 64);
+        for (int y = 0; y < skBitmap.Height; y += stepY)
+        {
+            for (int x = 0; x < skBitmap.Width; x += stepX)
+            {
+                SKColor px = skBitmap.GetPixel(x, y);
+                uint key = ((uint)px.Alpha << 24) | ((uint)px.Red << 16) | ((uint)px.Green << 8) | px.Blue;
+                counts[key] = counts.TryGetValue(key, out int c) ? c + 1 : 1;
+            }
+        }
+
+        return counts;
     }
 
     private static int ComputeFlags(Color[] entries)

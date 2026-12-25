@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing.Printing;
 using SkiaSharp;
 
@@ -5,7 +6,6 @@ namespace System.Drawing.Internals;
 
 internal sealed class CupsPrintBackendSession : IPrintBackendSession
 {
-    private readonly CupsPrintSpoolerBackend _backend;
     private readonly string _printerName;
     private readonly string _documentName;
     private readonly int _copies;
@@ -17,7 +17,6 @@ internal sealed class CupsPrintBackendSession : IPrintBackendSession
     private bool _disposed;
 
     private CupsPrintBackendSession(
-        CupsPrintSpoolerBackend backend,
         string printerName,
         string documentName,
         int copies,
@@ -25,7 +24,6 @@ internal sealed class CupsPrintBackendSession : IPrintBackendSession
         FileStream pdfStream,
         SKDocument pdfDocument)
     {
-        _backend = backend;
         _printerName = printerName;
         _documentName = documentName;
         _copies = copies;
@@ -34,38 +32,45 @@ internal sealed class CupsPrintBackendSession : IPrintBackendSession
         _pdfDocument = pdfDocument;
     }
 
-    public static CupsPrintBackendSession? TryCreate(CupsPrintSpoolerBackend backend, PrintDocument document, string printerName)
+    public static CupsPrintBackendSession? TryCreate(PrintDocument document, string printerName)
     {
-        ArgumentNullException.ThrowIfNull(backend);
         ArgumentNullException.ThrowIfNull(document);
 
         string tempPdf = Path.Combine(Path.GetTempPath(), $"sdskia_print_{Guid.NewGuid():N}.pdf");
         FileStream? stream = null;
+        bool transferred = false;
         try
         {
             stream = new FileStream(tempPdf, FileMode.Create, FileAccess.Write, FileShare.None);
             SKDocument? pdfDoc = SKDocument.CreatePdf(stream);
             if (pdfDoc is null)
             {
-                stream.Dispose();
-                TryDeleteFile(tempPdf);
                 return null;
             }
 
-            return new CupsPrintBackendSession(
-                backend,
+            var session = new CupsPrintBackendSession(
                 printerName,
                 document.DocumentName,
                 Math.Max(1, (int)document.PrinterSettings.Copies),
                 tempPdf,
                 stream,
                 pdfDoc);
+            transferred = true;
+            return session;
         }
-        catch
+        catch (Exception ex)
         {
-            stream?.Dispose();
-            TryDeleteFile(tempPdf);
+            // Fall back cleanly when temp PDF creation fails (e.g., read-only temp directory or Skia PDF init failure).
+            Debug.WriteLine($"Failed to create CUPS PDF print session: {ex.Message}");
             return null;
+        }
+        finally
+        {
+            if (!transferred)
+            {
+                stream?.Dispose();
+                TryDeleteFile(tempPdf);
+            }
         }
     }
 
@@ -139,7 +144,7 @@ internal sealed class CupsPrintBackendSession : IPrintBackendSession
 
             if (!cancelled && File.Exists(_tempPdfPath))
             {
-                _backend.SubmitPdfJob(_printerName, _tempPdfPath, _documentName, _copies);
+                CupsPrintSpoolerBackend.SubmitPdfJob(_printerName, _tempPdfPath, _documentName, _copies);
             }
         }
         finally
@@ -168,8 +173,10 @@ internal sealed class CupsPrintBackendSession : IPrintBackendSession
                 File.Delete(path);
             }
         }
-        catch
+        catch (Exception ex)
         {
+            // Best-effort temp file cleanup; ignore I/O errors if the file is locked or already removed.
+            Debug.WriteLine($"Failed to delete temporary CUPS print file '{path}': {ex.Message}");
         }
     }
 }

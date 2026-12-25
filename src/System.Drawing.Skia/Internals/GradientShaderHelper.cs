@@ -99,16 +99,19 @@ internal static class GradientShaderHelper
         return ([startColor.ToSKColor(), endColor.ToSKColor()], [0f, 1f]);
     }
 
+    public readonly record struct PathGradientStyle(
+        Color CenterColor,
+        Blend? Blend,
+        ColorBlend? ColorBlend,
+        WrapMode WrapMode,
+        SKMatrix Transform);
+
     public static SKShader CreateEllipticalPathGradientShader(
         RectangleF bounds,
         PointF centerPoint,
-        Color centerColor,
         Color surroundColor,
         float focusScale,
-        Blend? blend,
-        ColorBlend? colorBlend,
-        WrapMode wrapMode,
-        SKMatrix transform)
+        PathGradientStyle style)
     {
         float rx = MathF.Max(bounds.Width * 0.5f, 0.5f);
         float ry = MathF.Max(bounds.Height * 0.5f, 0.5f);
@@ -122,17 +125,17 @@ internal static class GradientShaderHelper
         var startCenter = new SKPoint(nx * (1f - f), ny * (1f - f));
         var endCenter = new SKPoint(0f, 0f);
 
-        PathRingStop[] rings = BuildPathGradientRings(centerColor, blend, colorBlend);
+        PathRingStop[] rings = BuildPathGradientRings(style.Blend, style.ColorBlend);
         var colors = new SKColor[rings.Length];
         var positions = new float[rings.Length];
         for (int i = 0; i < rings.Length; i++)
         {
-            colors[i] = EvalRingColor(rings[i], centerColor, surroundColor);
+            colors[i] = EvalRingColor(rings[i], style.CenterColor, surroundColor);
             positions[i] = rings[i].Radius;
         }
 
         SKMatrix unitToWorld = SKMatrix.CreateTranslation(ex, ey).PreConcat(SKMatrix.CreateScale(rx, ry));
-        SKMatrix localMatrix = transform.PreConcat(unitToWorld);
+        SKMatrix localMatrix = style.Transform.PreConcat(unitToWorld);
 
         return SKShader.CreateTwoPointConicalGradient(
             startCenter,
@@ -141,7 +144,7 @@ internal static class GradientShaderHelper
             1f,
             colors,
             positions,
-            ToSKShaderTileMode(wrapMode),
+            ToSKShaderTileMode(style.WrapMode),
             localMatrix);
     }
 
@@ -149,75 +152,128 @@ internal static class GradientShaderHelper
         PointF[] boundaryPoints,
         RectangleF bounds,
         PointF centerPoint,
-        Color centerColor,
         Color[] surroundColors,
         PointF focusScales,
-        Blend? blend,
-        ColorBlend? colorBlend,
-        WrapMode wrapMode,
-        SKMatrix transform)
+        PathGradientStyle style)
     {
         int n = boundaryPoints.Length;
         if (n < 3 || bounds.Width <= 0f || bounds.Height <= 0f)
         {
-            Color surround = surroundColors.Length > 0 ? surroundColors[0] : Color.Transparent;
-            (SKColor[]? colors, float[]? positions) = BuildStops(centerColor, surround, blend, colorBlend);
-            float radius = MathF.Max(MathF.Max(bounds.Width, bounds.Height) * 0.5f, 1f);
-            return SKShader.CreateRadialGradient(
-                centerPoint.ToSKPoint(),
-                radius,
-                colors,
-                positions,
-                ToSKShaderTileMode(wrapMode),
-                transform);
+            return CreateFallbackRadialShader(bounds, centerPoint, surroundColors, style);
         }
 
-        float fx = Math.Clamp(focusScales.X, 0f, 1f);
-        float fy = Math.Clamp(focusScales.Y, 0f, 1f);
-        float cx = centerPoint.X;
-        float cy = centerPoint.Y;
+        var clampedFocus = new PointF(Math.Clamp(focusScales.X, 0f, 1f), Math.Clamp(focusScales.Y, 0f, 1f));
+        Color[] vertexSurround = BuildVertexSurroundColors(n, surroundColors);
 
-        var vertexSurround = new Color[n];
-        for (int i = 0; i < n; i++)
+        // Build radial stops from focus (r = 0) to boundary (r = 1).
+        // In GDI+ PathGradientBrush, Blend/InterpolationColors position 0 is boundary and 1 is center.
+        PathRingStop[] stops = BuildPathGradientRings(style.Blend, style.ColorBlend);
+        var ctx = new PathMeshContext(
+            boundaryPoints,
+            centerPoint,
+            style.CenterColor,
+            vertexSurround,
+            clampedFocus,
+            new List<SKPoint>(n * stops.Length * 6),
+            new List<SKColor>(n * stops.Length * 6));
+
+        bool hasFocusArea = clampedFocus.X > 0.0001f || clampedFocus.Y > 0.0001f;
+        if (hasFocusArea)
+        {
+            AppendFocusAreaTriangles(in ctx, stops[0]);
+        }
+
+        AppendConcentricRingTriangles(in ctx, stops, hasFocusArea);
+
+        // Extend an outer 1px skirt beyond the boundary when clamping so antialiased boundary pixels
+        // never sample transparent background outside the vertex mesh.
+        if (style.WrapMode == WrapMode.Clamp)
+        {
+            AppendClampSkirtTriangles(in ctx, stops[^1]);
+        }
+
+        return CreateVerticesPictureShader(bounds, ctx.Positions, ctx.Colors, style.WrapMode, style.Transform);
+    }
+
+    private readonly record struct PathRingStop(float Radius, float CenterFactor, Color? OverrideColor);
+
+    private readonly struct PathMeshContext(
+        PointF[] boundaryPoints,
+        PointF centerPoint,
+        Color centerColor,
+        Color[] vertexSurround,
+        PointF focusScales,
+        List<SKPoint> positions,
+        List<SKColor> colors)
+    {
+        public PointF[] BoundaryPoints { get; } = boundaryPoints;
+        public PointF CenterPoint { get; } = centerPoint;
+        public Color CenterColor { get; } = centerColor;
+        public Color[] VertexSurround { get; } = vertexSurround;
+        public PointF FocusScales { get; } = focusScales;
+        public List<SKPoint> Positions { get; } = positions;
+        public List<SKColor> Colors { get; } = colors;
+    }
+
+    private static SKShader CreateFallbackRadialShader(
+        RectangleF bounds,
+        PointF centerPoint,
+        Color[] surroundColors,
+        PathGradientStyle style)
+    {
+        Color surround = surroundColors.Length > 0 ? surroundColors[0] : Color.Transparent;
+        (SKColor[] colors, float[] positions) = BuildStops(style.CenterColor, surround, style.Blend, style.ColorBlend);
+        float radius = MathF.Max(MathF.Max(bounds.Width, bounds.Height) * 0.5f, 1f);
+        return SKShader.CreateRadialGradient(
+            centerPoint.ToSKPoint(),
+            radius,
+            colors,
+            positions,
+            ToSKShaderTileMode(style.WrapMode),
+            style.Transform);
+    }
+
+    private static Color[] BuildVertexSurroundColors(int vertexCount, Color[] surroundColors)
+    {
+        var vertexSurround = new Color[vertexCount];
+        for (int i = 0; i < vertexCount; i++)
         {
             vertexSurround[i] = surroundColors.Length > 0
                 ? surroundColors[Math.Min(i, surroundColors.Length - 1)]
                 : Color.Transparent;
         }
 
-        // Build radial stops from focus (r = 0) to boundary (r = 1).
-        // In GDI+ PathGradientBrush, Blend/InterpolationColors position 0 is boundary and 1 is center.
-        PathRingStop[] stops = BuildPathGradientRings(centerColor, blend, colorBlend);
-        int ringCount = stops.Length;
+        return vertexSurround;
+    }
 
-        var positionsList = new List<SKPoint>(n * ringCount * 6);
-        var colorsList = new List<SKColor>(n * ringCount * 6);
-
-        bool hasFocusArea = fx > 0.0001f || fy > 0.0001f;
+    private static void AppendFocusAreaTriangles(in PathMeshContext ctx, PathRingStop firstStop)
+    {
+        int n = ctx.BoundaryPoints.Length;
+        float cx = ctx.CenterPoint.X;
+        float cy = ctx.CenterPoint.Y;
         var centerSk = new SKPoint(cx, cy);
+        SKColor innerColor = EvalRingColor(firstStop, ctx.CenterColor, ctx.VertexSurround[0]);
 
-        // 1. Solid inner focus polygon when FocusScales > (0, 0).
-        if (hasFocusArea)
+        for (int i = 0; i < n; i++)
         {
-            SKColor innerColor = EvalRingColor(stops[0], centerColor, vertexSurround[0]);
-            for (int i = 0; i < n; i++)
-            {
-                int j = (i + 1) % n;
-                SKPoint fi = EvalPoint(cx, cy, boundaryPoints[i], fx, fy, 0f);
-                SKPoint fj = EvalPoint(cx, cy, boundaryPoints[j], fx, fy, 0f);
-                SKColor ci = EvalRingColor(stops[0], centerColor, vertexSurround[i]);
-                SKColor cj = EvalRingColor(stops[0], centerColor, vertexSurround[j]);
-                positionsList.Add(centerSk);
-                positionsList.Add(fi);
-                positionsList.Add(fj);
-                colorsList.Add(innerColor);
-                colorsList.Add(ci);
-                colorsList.Add(cj);
-            }
+            int j = (i + 1) % n;
+            SKPoint fi = EvalPoint(cx, cy, ctx.BoundaryPoints[i], ctx.FocusScales.X, ctx.FocusScales.Y, 0f);
+            SKPoint fj = EvalPoint(cx, cy, ctx.BoundaryPoints[j], ctx.FocusScales.X, ctx.FocusScales.Y, 0f);
+            SKColor ci = EvalRingColor(firstStop, ctx.CenterColor, ctx.VertexSurround[i]);
+            SKColor cj = EvalRingColor(firstStop, ctx.CenterColor, ctx.VertexSurround[j]);
+            ctx.Positions.Add(centerSk);
+            ctx.Positions.Add(fi);
+            ctx.Positions.Add(fj);
+            ctx.Colors.Add(innerColor);
+            ctx.Colors.Add(ci);
+            ctx.Colors.Add(cj);
         }
+    }
 
-        // 2. Concentric gradient rings from focus (r = 0) to boundary (r = 1).
-        for (int s = 0; s < ringCount - 1; s++)
+    private static void AppendConcentricRingTriangles(in PathMeshContext ctx, PathRingStop[] stops, bool hasFocusArea)
+    {
+        int n = ctx.BoundaryPoints.Length;
+        for (int s = 0; s < stops.Length - 1; s++)
         {
             PathRingStop ringA = stops[s];
             PathRingStop ringB = stops[s + 1];
@@ -225,78 +281,100 @@ internal static class GradientShaderHelper
 
             for (int i = 0; i < n; i++)
             {
-                int j = (i + 1) % n;
-                SKColor ca_i = EvalRingColor(ringA, centerColor, vertexSurround[i]);
-                SKColor cb_i = EvalRingColor(ringB, centerColor, vertexSurround[i]);
-                SKColor cb_j = EvalRingColor(ringB, centerColor, vertexSurround[j]);
-                SKPoint pb_i = EvalPoint(cx, cy, boundaryPoints[i], fx, fy, ringB.Radius);
-                SKPoint pb_j = EvalPoint(cx, cy, boundaryPoints[j], fx, fy, ringB.Radius);
-
-                if (collapsedInner)
-                {
-                    positionsList.Add(centerSk);
-                    positionsList.Add(pb_i);
-                    positionsList.Add(pb_j);
-                    colorsList.Add(ca_i);
-                    colorsList.Add(cb_i);
-                    colorsList.Add(cb_j);
-                }
-                else
-                {
-                    SKColor ca_j = EvalRingColor(ringA, centerColor, vertexSurround[j]);
-                    SKPoint pa_i = EvalPoint(cx, cy, boundaryPoints[i], fx, fy, ringA.Radius);
-                    SKPoint pa_j = EvalPoint(cx, cy, boundaryPoints[j], fx, fy, ringA.Radius);
-
-                    // Triangle 1: (pa_i, pb_i, pb_j)
-                    positionsList.Add(pa_i);
-                    positionsList.Add(pb_i);
-                    positionsList.Add(pb_j);
-                    colorsList.Add(ca_i);
-                    colorsList.Add(cb_i);
-                    colorsList.Add(cb_j);
-
-                    // Triangle 2: (pa_i, pb_j, pa_j)
-                    positionsList.Add(pa_i);
-                    positionsList.Add(pb_j);
-                    positionsList.Add(pa_j);
-                    colorsList.Add(ca_i);
-                    colorsList.Add(cb_j);
-                    colorsList.Add(ca_j);
-                }
+                AppendRingSegment(in ctx, ringA, ringB, collapsedInner, i);
             }
         }
+    }
 
-        // Extend an outer 1px skirt beyond the boundary when clamping so antialiased boundary pixels
-        // never sample transparent background outside the vertex mesh.
-        if (wrapMode == WrapMode.Clamp)
+    private static void AppendRingSegment(
+        in PathMeshContext ctx,
+        PathRingStop ringA,
+        PathRingStop ringB,
+        bool collapsedInner,
+        int index)
+    {
+        int n = ctx.BoundaryPoints.Length;
+        int nextIndex = (index + 1) % n;
+        float cx = ctx.CenterPoint.X;
+        float cy = ctx.CenterPoint.Y;
+        float fx = ctx.FocusScales.X;
+        float fy = ctx.FocusScales.Y;
+
+        SKColor caI = EvalRingColor(ringA, ctx.CenterColor, ctx.VertexSurround[index]);
+        SKColor cbI = EvalRingColor(ringB, ctx.CenterColor, ctx.VertexSurround[index]);
+        SKColor cbJ = EvalRingColor(ringB, ctx.CenterColor, ctx.VertexSurround[nextIndex]);
+        SKPoint pbI = EvalPoint(cx, cy, ctx.BoundaryPoints[index], fx, fy, ringB.Radius);
+        SKPoint pbJ = EvalPoint(cx, cy, ctx.BoundaryPoints[nextIndex], fx, fy, ringB.Radius);
+
+        if (collapsedInner)
         {
-            PathRingStop lastRing = stops[^1];
-            for (int i = 0; i < n; i++)
-            {
-                int j = (i + 1) % n;
-                PointF pi = boundaryPoints[i];
-                PointF pj = boundaryPoints[j];
-                SKPoint ei = ExpandFromCenter(cx, cy, pi, 1.5f);
-                SKPoint ej = ExpandFromCenter(cx, cy, pj, 1.5f);
-                SKColor ci = EvalRingColor(lastRing, centerColor, vertexSurround[i]);
-                SKColor cj = EvalRingColor(lastRing, centerColor, vertexSurround[j]);
-
-                positionsList.Add(pi.ToSKPoint());
-                positionsList.Add(ei);
-                positionsList.Add(ej);
-                colorsList.Add(ci);
-                colorsList.Add(ci);
-                colorsList.Add(cj);
-
-                positionsList.Add(pi.ToSKPoint());
-                positionsList.Add(ej);
-                positionsList.Add(pj.ToSKPoint());
-                colorsList.Add(ci);
-                colorsList.Add(cj);
-                colorsList.Add(cj);
-            }
+            ctx.Positions.Add(new SKPoint(cx, cy));
+            ctx.Positions.Add(pbI);
+            ctx.Positions.Add(pbJ);
+            ctx.Colors.Add(caI);
+            ctx.Colors.Add(cbI);
+            ctx.Colors.Add(cbJ);
+            return;
         }
 
+        SKColor caJ = EvalRingColor(ringA, ctx.CenterColor, ctx.VertexSurround[nextIndex]);
+        SKPoint paI = EvalPoint(cx, cy, ctx.BoundaryPoints[index], fx, fy, ringA.Radius);
+        SKPoint paJ = EvalPoint(cx, cy, ctx.BoundaryPoints[nextIndex], fx, fy, ringA.Radius);
+
+        ctx.Positions.Add(paI);
+        ctx.Positions.Add(pbI);
+        ctx.Positions.Add(pbJ);
+        ctx.Colors.Add(caI);
+        ctx.Colors.Add(cbI);
+        ctx.Colors.Add(cbJ);
+
+        ctx.Positions.Add(paI);
+        ctx.Positions.Add(pbJ);
+        ctx.Positions.Add(paJ);
+        ctx.Colors.Add(caI);
+        ctx.Colors.Add(cbJ);
+        ctx.Colors.Add(caJ);
+    }
+
+    private static void AppendClampSkirtTriangles(in PathMeshContext ctx, PathRingStop lastRing)
+    {
+        int n = ctx.BoundaryPoints.Length;
+        float cx = ctx.CenterPoint.X;
+        float cy = ctx.CenterPoint.Y;
+
+        for (int i = 0; i < n; i++)
+        {
+            int j = (i + 1) % n;
+            PointF pi = ctx.BoundaryPoints[i];
+            PointF pj = ctx.BoundaryPoints[j];
+            SKPoint ei = ExpandFromCenter(cx, cy, pi, 1.5f);
+            SKPoint ej = ExpandFromCenter(cx, cy, pj, 1.5f);
+            SKColor ci = EvalRingColor(lastRing, ctx.CenterColor, ctx.VertexSurround[i]);
+            SKColor cj = EvalRingColor(lastRing, ctx.CenterColor, ctx.VertexSurround[j]);
+
+            ctx.Positions.Add(pi.ToSKPoint());
+            ctx.Positions.Add(ei);
+            ctx.Positions.Add(ej);
+            ctx.Colors.Add(ci);
+            ctx.Colors.Add(ci);
+            ctx.Colors.Add(cj);
+
+            ctx.Positions.Add(pi.ToSKPoint());
+            ctx.Positions.Add(ej);
+            ctx.Positions.Add(pj.ToSKPoint());
+            ctx.Colors.Add(ci);
+            ctx.Colors.Add(cj);
+            ctx.Colors.Add(cj);
+        }
+    }
+
+    private static SKShader CreateVerticesPictureShader(
+        RectangleF bounds,
+        List<SKPoint> positions,
+        List<SKColor> colors,
+        WrapMode wrapMode,
+        SKMatrix transform)
+    {
         float originX = wrapMode == WrapMode.Clamp ? bounds.Left - 2f : bounds.Left;
         float originY = wrapMode == WrapMode.Clamp ? bounds.Top - 2f : bounds.Top;
         float tileW = wrapMode == WrapMode.Clamp ? bounds.Width + 4f : bounds.Width;
@@ -305,7 +383,7 @@ internal static class GradientShaderHelper
 
         using var recorder = new SKPictureRecorder();
         using (SKCanvas canvas = recorder.BeginRecording(localTileRect))
-        using (var vertices = SKVertices.CreateCopy(SKVertexMode.Triangles, positionsList.ToArray(), colorsList.ToArray()))
+        using (var vertices = SKVertices.CreateCopy(SKVertexMode.Triangles, positions.ToArray(), colors.ToArray()))
         using (var vPaint = new SKPaint { Color = SKColors.White, IsAntialias = false })
         {
             canvas.Translate(-originX, -originY);
@@ -318,9 +396,7 @@ internal static class GradientShaderHelper
         return SKShader.CreatePicture(picture, tileX, tileY, shaderMatrix, localTileRect);
     }
 
-    private readonly record struct PathRingStop(float Radius, float CenterFactor, Color? OverrideColor);
-
-    private static PathRingStop[] BuildPathGradientRings(Color centerColor, Blend? blend, ColorBlend? colorBlend)
+    private static PathRingStop[] BuildPathGradientRings(Blend? blend, ColorBlend? colorBlend)
     {
         if (colorBlend is { Colors.Length: >= 2, Positions.Length: >= 2 } &&
             colorBlend.Colors.Length == colorBlend.Positions.Length)
@@ -332,18 +408,7 @@ internal static class GradientShaderHelper
                 list.Add(new PathRingStop(r, 0f, colorBlend.Colors[i]));
             }
 
-            list.Sort((a, b) => a.Radius.CompareTo(b.Radius));
-            if (list[0].Radius > 0f)
-            {
-                list.Insert(0, list[0] with { Radius = 0f });
-            }
-
-            if (list[^1].Radius < 1f)
-            {
-                list.Add(list[^1] with { Radius = 1f });
-            }
-
-            return list.ToArray();
+            return NormalizeRingStops(list);
         }
 
         if (blend is { Factors.Length: >= 2, Positions.Length: >= 2 } &&
@@ -357,21 +422,26 @@ internal static class GradientShaderHelper
                 list.Add(new PathRingStop(r, f, null));
             }
 
-            list.Sort((a, b) => a.Radius.CompareTo(b.Radius));
-            if (list[0].Radius > 0f)
-            {
-                list.Insert(0, list[0] with { Radius = 0f });
-            }
-
-            if (list[^1].Radius < 1f)
-            {
-                list.Add(list[^1] with { Radius = 1f });
-            }
-
-            return list.ToArray();
+            return NormalizeRingStops(list);
         }
 
         return [new PathRingStop(0f, 1f, null), new PathRingStop(1f, 0f, null)];
+    }
+
+    private static PathRingStop[] NormalizeRingStops(List<PathRingStop> list)
+    {
+        list.Sort((a, b) => a.Radius.CompareTo(b.Radius));
+        if (list[0].Radius > 0f)
+        {
+            list.Insert(0, list[0] with { Radius = 0f });
+        }
+
+        if (list[^1].Radius < 1f)
+        {
+            list.Add(list[^1] with { Radius = 1f });
+        }
+
+        return list.ToArray();
     }
 
     private static SKPoint EvalPoint(float cx, float cy, PointF boundary, float fx, float fy, float r)

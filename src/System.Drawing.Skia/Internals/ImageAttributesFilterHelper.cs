@@ -154,9 +154,10 @@ internal static class ImageAttributesFilterHelper
             return primary;
         }
 
-        SKColorFilter gray = mode == ColorMatrixFlag.AltGrays && grayMatrix is not null
+        using SKColorFilter? ownedGray = mode == ColorMatrixFlag.AltGrays && grayMatrix is not null
             ? grayMatrix.CreateSKColorFilter()
-            : primary;
+            : null;
+        SKColorFilter gray = ownedGray ?? primary;
 
         try
         {
@@ -168,21 +169,13 @@ internal static class ImageAttributesFilterHelper
             SKColorFilter? combined = s_grayMatrixEffect.ToColorFilter(uniforms, children);
             if (combined is not null)
             {
-                if (!ReferenceEquals(gray, primary))
-                {
-                    gray.Dispose();
-                }
-
                 primary.Dispose();
                 return combined;
             }
         }
         catch
         {
-            if (!ReferenceEquals(gray, primary))
-            {
-                gray.Dispose();
-            }
+            return primary;
         }
 
         return primary;

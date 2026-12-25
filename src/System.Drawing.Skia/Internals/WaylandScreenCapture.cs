@@ -9,11 +9,11 @@ namespace System.Drawing.Internals;
 /// Captures the desktop screen on Wayland sessions (Linux and FreeBSD: GNOME, KDE Plasma, wlroots/Sway/Hyprland)
 /// natively via <c>libdbus-1.so.3</c> and <c>org.freedesktop.portal.Screenshot</c> with zero CLI subprocesses.
 /// </summary>
-internal static unsafe class WaylandScreenCapture
+internal static class WaylandScreenCapture
 {
+    private const string DbusLib = "libdbus-1";
     private const int DbusBusSession = 0;
     private const int DbusMessageTypeSignal = 4;
-    private const int DbusTypeInvalid = 0;
     private const int DbusTypeBoolean = 'b';
     private const int DbusTypeUint32 = 'u';
     private const int DbusTypeString = 's';
@@ -34,84 +34,133 @@ internal static unsafe class WaylandScreenCapture
             throw new PlatformNotSupportedException("libdbus-1 is not available for Wayland screen capture.");
         }
 
-        if (!DbusApi.TryLoad(lib, out DbusApi api))
+        if (!HasRequiredExports(lib))
         {
             throw new PlatformNotSupportedException("Required libdbus-1 exports are unavailable for Wayland screen capture.");
         }
 
-        DbusError err = default;
-        api.ErrorInit(&err);
+        UnixDllImportResolver.Register(DbusLib, lib);
 
-        nint conn = api.BusGetPrivate(DbusBusSession, &err);
+        DbusError err = default;
+        DbusErrorInit(ref err);
+
+        nint conn = DbusBusGetPrivate(DbusBusSession, ref err);
         if (conn == 0)
         {
-            api.ErrorFree(&err);
+            DbusErrorFree(ref err);
             throw new PlatformNotSupportedException("Failed to connect to the D-Bus session bus for Wayland screen capture.");
         }
 
         try
         {
-            nint uniqueNamePtr = api.BusGetUniqueName(conn);
+            nint uniqueNamePtr = DbusBusGetUniqueName(conn);
             string uniqueName = uniqueNamePtr != 0 ? (Marshal.PtrToStringUTF8(uniqueNamePtr) ?? string.Empty) : string.Empty;
             string senderToken = uniqueName.TrimStart(':').Replace('.', '_');
             string handleToken = $"skia_{Guid.NewGuid():N}";
             string requestPath = $"/org/freedesktop/portal/desktop/request/{senderToken}/{handleToken}";
 
             string matchRule = $"type='signal',interface='org.freedesktop.portal.Request',member='Response',path='{requestPath}'";
-            AddMatch(api, conn, matchRule, &err);
+            AddMatch(conn, matchRule, ref err);
 
-            nint reply = SendScreenshotRequest(api, conn, handleToken, &err);
+            nint reply = SendScreenshotRequest(conn, handleToken, ref err);
             if (reply == 0)
             {
-                api.ErrorFree(&err);
+                DbusErrorFree(ref err);
                 throw new PlatformNotSupportedException("org.freedesktop.portal.Screenshot call failed.");
             }
 
-            api.MessageUnref(reply);
+            DbusMessageUnref(reply);
 
-            string? uri = WaitForScreenshotResponseUri(api, conn, requestPath, timeoutMs: 15000);
+            string? uri = WaitForScreenshotResponseUri(conn, requestPath, timeoutMs: 15000);
             if (string.IsNullOrWhiteSpace(uri))
             {
                 throw new InvalidOperationException("Wayland screenshot portal did not return an image URI (canceled or timed out).");
             }
 
-            string filePath = uri.StartsWith("file://", StringComparison.OrdinalIgnoreCase)
-                ? new Uri(uri).LocalPath
-                : uri;
-
-            using SKBitmap? full = SKBitmap.Decode(filePath);
-            if (full is null)
-            {
-                throw new InvalidOperationException("Failed to decode Wayland portal screenshot.");
-            }
-
-            var cropped = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Opaque);
-            using (var canvas = new SKCanvas(cropped))
-            {
-                canvas.Clear(SKColors.Black);
-                var srcRect = new SKRect(sourceX, sourceY, sourceX + width, sourceY + height);
-                var dstRect = new SKRect(0, 0, width, height);
-                using var skImg = SKImage.FromBitmap(full);
-                canvas.DrawImage(skImg, srcRect, dstRect, new SKSamplingOptions(SKFilterMode.Nearest));
-            }
-
-            return cropped;
+            return DecodeAndCropScreenshot(uri, sourceX, sourceY, width, height);
         }
         finally
         {
-            api.ErrorFree(&err);
-            api.ConnectionClose(conn);
-            api.ConnectionUnref(conn);
+            DbusErrorFree(ref err);
+            DbusConnectionClose(conn);
+            DbusConnectionUnref(conn);
         }
     }
 
-    private static void AddMatch(DbusApi api, nint conn, string rule, DbusError* err)
+    private static bool HasRequiredExports(nint lib)
+    {
+        ReadOnlySpan<string> requiredSymbols =
+        [
+            "dbus_error_init",
+            "dbus_error_free",
+            "dbus_bus_get_private",
+            "dbus_bus_get_unique_name",
+            "dbus_bus_add_match",
+            "dbus_connection_flush",
+            "dbus_connection_close",
+            "dbus_connection_unref",
+            "dbus_connection_read_write",
+            "dbus_connection_pop_message",
+            "dbus_connection_send_with_reply_and_block",
+            "dbus_message_new_method_call",
+            "dbus_message_unref",
+            "dbus_message_get_type",
+            "dbus_message_get_path",
+            "dbus_message_get_member",
+            "dbus_message_iter_init",
+            "dbus_message_iter_init_append",
+            "dbus_message_iter_get_arg_type",
+            "dbus_message_iter_get_basic",
+            "dbus_message_iter_next",
+            "dbus_message_iter_recurse",
+            "dbus_message_iter_append_basic",
+            "dbus_message_iter_open_container",
+            "dbus_message_iter_close_container",
+        ];
+
+        for (int i = 0; i < requiredSymbols.Length; i++)
+        {
+            if (!NativeLibrary.TryGetExport(lib, requiredSymbols[i], out _))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static SKBitmap DecodeAndCropScreenshot(string uri, int sourceX, int sourceY, int width, int height)
+    {
+        string filePath = uri.StartsWith("file://", StringComparison.OrdinalIgnoreCase)
+            ? new Uri(uri).LocalPath
+            : uri;
+
+        using SKBitmap? full = SKBitmap.Decode(filePath);
+        if (full is null)
+        {
+            throw new InvalidOperationException("Failed to decode Wayland portal screenshot.");
+        }
+
+        var cropped = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Opaque);
+        using (var canvas = new SKCanvas(cropped))
+        {
+            canvas.Clear(SKColors.Black);
+            var srcRect = new SKRect(sourceX, sourceY, sourceX + width, sourceY + height);
+            var dstRect = new SKRect(0, 0, width, height);
+            using var skImg = SKImage.FromBitmap(full);
+            canvas.DrawImage(skImg, srcRect, dstRect, new SKSamplingOptions(SKFilterMode.Nearest));
+        }
+
+        return cropped;
+    }
+
+    private static void AddMatch(nint conn, string rule, ref DbusError err)
     {
         nint rulePtr = Marshal.StringToCoTaskMemUTF8(rule);
         try
         {
-            api.BusAddMatch(conn, rulePtr, err);
-            api.ConnectionFlush(conn);
+            DbusBusAddMatch(conn, rulePtr, ref err);
+            DbusConnectionFlush(conn);
         }
         finally
         {
@@ -119,7 +168,7 @@ internal static unsafe class WaylandScreenCapture
         }
     }
 
-    private static nint SendScreenshotRequest(DbusApi api, nint conn, string handleToken, DbusError* err)
+    private static nint SendScreenshotRequest(nint conn, string handleToken, ref DbusError err)
     {
         nint destPtr = Marshal.StringToCoTaskMemUTF8("org.freedesktop.portal.Desktop");
         nint pathPtr = Marshal.StringToCoTaskMemUTF8("/org/freedesktop/portal/desktop");
@@ -136,38 +185,36 @@ internal static unsafe class WaylandScreenCapture
         nint msg = 0;
         try
         {
-            msg = api.MessageNewMethodCall(destPtr, pathPtr, ifacePtr, methodPtr);
+            msg = DbusMessageNewMethodCall(destPtr, pathPtr, ifacePtr, methodPtr);
             if (msg == 0)
             {
                 return 0;
             }
 
-            DbusMessageIter iter = default;
-            api.MessageIterInitAppend(msg, &iter);
+            DbusMessageIterInitAppend(msg, out DbusMessageIter iter);
 
             // Argument 1: parent_window = ""
             nint parentWin = emptyStrPtr;
-            api.MessageIterAppendBasic(&iter, DbusTypeString, &parentWin);
+            _ = DbusMessageIterAppendBasicPtr(ref iter, DbusTypeString, ref parentWin);
 
             // Argument 2: options = a{sv}
-            DbusMessageIter arrayIter = default;
-            api.MessageIterOpenContainer(&iter, DbusTypeArray, dictSigPtr, &arrayIter);
+            _ = DbusMessageIterOpenContainer(ref iter, DbusTypeArray, dictSigPtr, out DbusMessageIter arrayIter);
 
             // "handle_token": variant(string)
-            AppendDictString(&api, &arrayIter, keyTokenPtr, sigStringPtr, valTokenPtr);
+            AppendDictString(ref arrayIter, keyTokenPtr, sigStringPtr, valTokenPtr);
 
             // "interactive": variant(bool false)
-            AppendDictBool(&api, &arrayIter, keyInteractivePtr, sigBoolPtr, 0);
+            AppendDictBool(ref arrayIter, keyInteractivePtr, sigBoolPtr, 0);
 
-            api.MessageIterCloseContainer(&iter, &arrayIter);
+            _ = DbusMessageIterCloseContainer(ref iter, ref arrayIter);
 
-            return api.ConnectionSendWithReplyAndBlock(conn, msg, 10000, err);
+            return DbusConnectionSendWithReplyAndBlock(conn, msg, 10000, ref err);
         }
         finally
         {
             if (msg != 0)
             {
-                api.MessageUnref(msg);
+                DbusMessageUnref(msg);
             }
 
             Marshal.FreeCoTaskMem(sigBoolPtr);
@@ -184,134 +231,154 @@ internal static unsafe class WaylandScreenCapture
         }
     }
 
-    private static void AppendDictString(DbusApi* api, DbusMessageIter* arrayIter, nint keyPtr, nint sigStringPtr, nint valPtr)
+    private static void AppendDictString(ref DbusMessageIter arrayIter, nint keyPtr, nint sigStringPtr, nint valPtr)
     {
-        DbusMessageIter entryIter = default;
-        DbusMessageIter variantIter = default;
-        api->MessageIterOpenContainer(arrayIter, DbusTypeDictEntry, 0, &entryIter);
-        nint k = keyPtr;
-        api->MessageIterAppendBasic(&entryIter, DbusTypeString, &k);
-        api->MessageIterOpenContainer(&entryIter, DbusTypeVariant, sigStringPtr, &variantIter);
-        nint v = valPtr;
-        api->MessageIterAppendBasic(&variantIter, DbusTypeString, &v);
-        api->MessageIterCloseContainer(&entryIter, &variantIter);
-        api->MessageIterCloseContainer(arrayIter, &entryIter);
+        _ = DbusMessageIterOpenContainer(ref arrayIter, DbusTypeDictEntry, 0, out DbusMessageIter entryIter);
+        nint key = keyPtr;
+        _ = DbusMessageIterAppendBasicPtr(ref entryIter, DbusTypeString, ref key);
+        _ = DbusMessageIterOpenContainer(ref entryIter, DbusTypeVariant, sigStringPtr, out DbusMessageIter variantIter);
+        nint val = valPtr;
+        _ = DbusMessageIterAppendBasicPtr(ref variantIter, DbusTypeString, ref val);
+        _ = DbusMessageIterCloseContainer(ref entryIter, ref variantIter);
+        _ = DbusMessageIterCloseContainer(ref arrayIter, ref entryIter);
     }
 
-    private static void AppendDictBool(DbusApi* api, DbusMessageIter* arrayIter, nint keyPtr, nint sigBoolPtr, uint boolVal)
+    private static void AppendDictBool(ref DbusMessageIter arrayIter, nint keyPtr, nint sigBoolPtr, uint boolVal)
     {
-        DbusMessageIter entryIter = default;
-        DbusMessageIter variantIter = default;
-        api->MessageIterOpenContainer(arrayIter, DbusTypeDictEntry, 0, &entryIter);
-        nint k = keyPtr;
-        api->MessageIterAppendBasic(&entryIter, DbusTypeString, &k);
-        api->MessageIterOpenContainer(&entryIter, DbusTypeVariant, sigBoolPtr, &variantIter);
-        uint v = boolVal;
-        api->MessageIterAppendBasic(&variantIter, DbusTypeBoolean, &v);
-        api->MessageIterCloseContainer(&entryIter, &variantIter);
-        api->MessageIterCloseContainer(arrayIter, &entryIter);
+        _ = DbusMessageIterOpenContainer(ref arrayIter, DbusTypeDictEntry, 0, out DbusMessageIter entryIter);
+        nint key = keyPtr;
+        _ = DbusMessageIterAppendBasicPtr(ref entryIter, DbusTypeString, ref key);
+        _ = DbusMessageIterOpenContainer(ref entryIter, DbusTypeVariant, sigBoolPtr, out DbusMessageIter variantIter);
+        uint val = boolVal;
+        _ = DbusMessageIterAppendBasicUInt32(ref variantIter, DbusTypeBoolean, ref val);
+        _ = DbusMessageIterCloseContainer(ref entryIter, ref variantIter);
+        _ = DbusMessageIterCloseContainer(ref arrayIter, ref entryIter);
     }
 
-    private static string? WaitForScreenshotResponseUri(DbusApi api, nint conn, string expectedPath, int timeoutMs)
+    private static string? WaitForScreenshotResponseUri(nint conn, string expectedPath, int timeoutMs)
     {
         var sw = Stopwatch.StartNew();
         while (sw.ElapsedMilliseconds < timeoutMs)
         {
-            if (api.ConnectionReadWrite(conn, 100) == 0)
+            if (DbusConnectionReadWrite(conn, 100) == 0)
             {
                 return null;
             }
 
-            while (true)
+            if (TryReadResponseFromQueuedMessages(conn, expectedPath, out string? uri))
             {
-                nint msg = api.ConnectionPopMessage(conn);
-                if (msg == 0)
-                {
-                    break;
-                }
-
-                try
-                {
-                    if (api.MessageGetType(msg) != DbusMessageTypeSignal)
-                    {
-                        continue;
-                    }
-
-                    nint pathPtr = api.MessageGetPath(msg);
-                    string? path = pathPtr != 0 ? Marshal.PtrToStringUTF8(pathPtr) : null;
-                    if (!string.Equals(path, expectedPath, StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-
-                    nint memberPtr = api.MessageGetMember(msg);
-                    string? member = memberPtr != 0 ? Marshal.PtrToStringUTF8(memberPtr) : null;
-                    if (!string.Equals(member, "Response", StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-
-                    return ParsePortalResponseUri(api, msg);
-                }
-                finally
-                {
-                    api.MessageUnref(msg);
-                }
+                return uri;
             }
         }
 
         return null;
     }
 
-    private static string? ParsePortalResponseUri(DbusApi api, nint msg)
+    private static bool TryReadResponseFromQueuedMessages(nint conn, string expectedPath, out string? uri)
     {
-        DbusMessageIter iter = default;
-        if (api.MessageIterInit(msg, &iter) == 0 || api.MessageIterGetArgType(&iter) != DbusTypeUint32)
+        while (true)
         {
-            return null;
-        }
-
-        uint responseCode = 1;
-        api.MessageIterGetBasic(&iter, &responseCode);
-        if (responseCode != 0 || api.MessageIterNext(&iter) == 0 || api.MessageIterGetArgType(&iter) != DbusTypeArray)
-        {
-            return null;
-        }
-
-        DbusMessageIter dictIter = default;
-        api.MessageIterRecurse(&iter, &dictIter);
-        while (api.MessageIterGetArgType(&dictIter) == DbusTypeDictEntry)
-        {
-            DbusMessageIter entryIter = default;
-            api.MessageIterRecurse(&dictIter, &entryIter);
-
-            if (api.MessageIterGetArgType(&entryIter) == DbusTypeString)
+            nint msg = DbusConnectionPopMessage(conn);
+            if (msg == 0)
             {
-                nint keyPtr = 0;
-                api.MessageIterGetBasic(&entryIter, &keyPtr);
-                string? key = keyPtr != 0 ? Marshal.PtrToStringUTF8(keyPtr) : null;
-                if (string.Equals(key, "uri", StringComparison.Ordinal)
-                    && api.MessageIterNext(&entryIter) != 0
-                    && api.MessageIterGetArgType(&entryIter) == DbusTypeVariant)
-                {
-                    DbusMessageIter varIter = default;
-                    api.MessageIterRecurse(&entryIter, &varIter);
-                    if (api.MessageIterGetArgType(&varIter) == DbusTypeString)
-                    {
-                        nint uriPtr = 0;
-                        api.MessageIterGetBasic(&varIter, &uriPtr);
-                        return uriPtr != 0 ? Marshal.PtrToStringUTF8(uriPtr) : null;
-                    }
-                }
+                uri = null;
+                return false;
             }
 
-            if (api.MessageIterNext(&dictIter) == 0)
+            try
+            {
+                if (IsMatchingPortalResponse(msg, expectedPath))
+                {
+                    uri = ParsePortalResponseUri(msg);
+                    return true;
+                }
+            }
+            finally
+            {
+                DbusMessageUnref(msg);
+            }
+        }
+    }
+
+    private static bool IsMatchingPortalResponse(nint msg, string expectedPath)
+    {
+        if (DbusMessageGetType(msg) != DbusMessageTypeSignal)
+        {
+            return false;
+        }
+
+        nint pathPtr = DbusMessageGetPath(msg);
+        string? path = pathPtr != 0 ? Marshal.PtrToStringUTF8(pathPtr) : null;
+        if (!string.Equals(path, expectedPath, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        nint memberPtr = DbusMessageGetMember(msg);
+        string? member = memberPtr != 0 ? Marshal.PtrToStringUTF8(memberPtr) : null;
+        return string.Equals(member, "Response", StringComparison.Ordinal);
+    }
+
+    private static string? ParsePortalResponseUri(nint msg)
+    {
+        if (DbusMessageIterInit(msg, out DbusMessageIter iter) == 0
+            || DbusMessageIterGetArgType(ref iter) != DbusTypeUint32)
+        {
+            return null;
+        }
+
+        DbusMessageIterGetBasicUInt32(ref iter, out uint responseCode);
+        if (responseCode != 0
+            || DbusMessageIterNext(ref iter) == 0
+            || DbusMessageIterGetArgType(ref iter) != DbusTypeArray)
+        {
+            return null;
+        }
+
+        DbusMessageIterRecurse(ref iter, out DbusMessageIter dictIter);
+        while (DbusMessageIterGetArgType(ref dictIter) == DbusTypeDictEntry)
+        {
+            if (TryReadUriFromDictEntry(ref dictIter, out string? uri))
+            {
+                return uri;
+            }
+
+            if (DbusMessageIterNext(ref dictIter) == 0)
             {
                 break;
             }
         }
 
         return null;
+    }
+
+    private static bool TryReadUriFromDictEntry(ref DbusMessageIter dictIter, out string? uri)
+    {
+        uri = null;
+        DbusMessageIterRecurse(ref dictIter, out DbusMessageIter entryIter);
+        if (DbusMessageIterGetArgType(ref entryIter) != DbusTypeString)
+        {
+            return false;
+        }
+
+        DbusMessageIterGetBasicPtr(ref entryIter, out nint keyPtr);
+        string? key = keyPtr != 0 ? Marshal.PtrToStringUTF8(keyPtr) : null;
+        if (!string.Equals(key, "uri", StringComparison.Ordinal)
+            || DbusMessageIterNext(ref entryIter) == 0
+            || DbusMessageIterGetArgType(ref entryIter) != DbusTypeVariant)
+        {
+            return false;
+        }
+
+        DbusMessageIterRecurse(ref entryIter, out DbusMessageIter varIter);
+        if (DbusMessageIterGetArgType(ref varIter) != DbusTypeString)
+        {
+            return false;
+        }
+
+        DbusMessageIterGetBasicPtr(ref varIter, out nint uriPtr);
+        uri = uriPtr != 0 ? Marshal.PtrToStringUTF8(uriPtr) : null;
+        return true;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -342,96 +409,85 @@ internal static unsafe class WaylandScreenCapture
         public nint Pad3;
     }
 
-    private struct DbusApi
-    {
-        public delegate* unmanaged[Cdecl]<DbusError*, void> ErrorInit;
-        public delegate* unmanaged[Cdecl]<DbusError*, void> ErrorFree;
-        public delegate* unmanaged[Cdecl]<int, DbusError*, nint> BusGetPrivate;
-        public delegate* unmanaged[Cdecl]<nint, nint> BusGetUniqueName;
-        public delegate* unmanaged[Cdecl]<nint, nint, DbusError*, void> BusAddMatch;
-        public delegate* unmanaged[Cdecl]<nint, void> ConnectionFlush;
-        public delegate* unmanaged[Cdecl]<nint, void> ConnectionClose;
-        public delegate* unmanaged[Cdecl]<nint, void> ConnectionUnref;
-        public delegate* unmanaged[Cdecl]<nint, int, uint> ConnectionReadWrite;
-        public delegate* unmanaged[Cdecl]<nint, nint> ConnectionPopMessage;
-        public delegate* unmanaged[Cdecl]<nint, nint, int, DbusError*, nint> ConnectionSendWithReplyAndBlock;
-        public delegate* unmanaged[Cdecl]<nint, nint, nint, nint, nint> MessageNewMethodCall;
-        public delegate* unmanaged[Cdecl]<nint, void> MessageUnref;
-        public delegate* unmanaged[Cdecl]<nint, int> MessageGetType;
-        public delegate* unmanaged[Cdecl]<nint, nint> MessageGetPath;
-        public delegate* unmanaged[Cdecl]<nint, nint> MessageGetMember;
-        public delegate* unmanaged[Cdecl]<nint, DbusMessageIter*, uint> MessageIterInit;
-        public delegate* unmanaged[Cdecl]<nint, DbusMessageIter*, void> MessageIterInitAppend;
-        public delegate* unmanaged[Cdecl]<DbusMessageIter*, int> MessageIterGetArgType;
-        public delegate* unmanaged[Cdecl]<DbusMessageIter*, void*, void> MessageIterGetBasic;
-        public delegate* unmanaged[Cdecl]<DbusMessageIter*, uint> MessageIterNext;
-        public delegate* unmanaged[Cdecl]<DbusMessageIter*, DbusMessageIter*, void> MessageIterRecurse;
-        public delegate* unmanaged[Cdecl]<DbusMessageIter*, int, void*, uint> MessageIterAppendBasic;
-        public delegate* unmanaged[Cdecl]<DbusMessageIter*, int, nint, DbusMessageIter*, uint> MessageIterOpenContainer;
-        public delegate* unmanaged[Cdecl]<DbusMessageIter*, DbusMessageIter*, uint> MessageIterCloseContainer;
+    [DllImport(DbusLib, EntryPoint = "dbus_error_init", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void DbusErrorInit(ref DbusError error);
 
-        public static bool TryLoad(nint lib, out DbusApi api)
-        {
-            api = default;
-            if (!NativeLibrary.TryGetExport(lib, "dbus_error_init", out nint p1)
-                || !NativeLibrary.TryGetExport(lib, "dbus_error_free", out nint p2)
-                || !NativeLibrary.TryGetExport(lib, "dbus_bus_get_private", out nint p3)
-                || !NativeLibrary.TryGetExport(lib, "dbus_bus_get_unique_name", out nint p4)
-                || !NativeLibrary.TryGetExport(lib, "dbus_bus_add_match", out nint p5)
-                || !NativeLibrary.TryGetExport(lib, "dbus_connection_flush", out nint p6)
-                || !NativeLibrary.TryGetExport(lib, "dbus_connection_close", out nint p7)
-                || !NativeLibrary.TryGetExport(lib, "dbus_connection_unref", out nint p8)
-                || !NativeLibrary.TryGetExport(lib, "dbus_connection_read_write", out nint p9)
-                || !NativeLibrary.TryGetExport(lib, "dbus_connection_pop_message", out nint p10)
-                || !NativeLibrary.TryGetExport(lib, "dbus_connection_send_with_reply_and_block", out nint p11)
-                || !NativeLibrary.TryGetExport(lib, "dbus_message_new_method_call", out nint p12)
-                || !NativeLibrary.TryGetExport(lib, "dbus_message_unref", out nint p13)
-                || !NativeLibrary.TryGetExport(lib, "dbus_message_get_type", out nint p14)
-                || !NativeLibrary.TryGetExport(lib, "dbus_message_get_path", out nint p15)
-                || !NativeLibrary.TryGetExport(lib, "dbus_message_get_member", out nint p16)
-                || !NativeLibrary.TryGetExport(lib, "dbus_message_iter_init", out nint p17)
-                || !NativeLibrary.TryGetExport(lib, "dbus_message_iter_init_append", out nint p18)
-                || !NativeLibrary.TryGetExport(lib, "dbus_message_iter_get_arg_type", out nint p19)
-                || !NativeLibrary.TryGetExport(lib, "dbus_message_iter_get_basic", out nint p20)
-                || !NativeLibrary.TryGetExport(lib, "dbus_message_iter_next", out nint p21)
-                || !NativeLibrary.TryGetExport(lib, "dbus_message_iter_recurse", out nint p22)
-                || !NativeLibrary.TryGetExport(lib, "dbus_message_iter_append_basic", out nint p23)
-                || !NativeLibrary.TryGetExport(lib, "dbus_message_iter_open_container", out nint p24)
-                || !NativeLibrary.TryGetExport(lib, "dbus_message_iter_close_container", out nint p25))
-            {
-                return false;
-            }
+    [DllImport(DbusLib, EntryPoint = "dbus_error_free", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void DbusErrorFree(ref DbusError error);
 
-            api = new DbusApi
-            {
-                ErrorInit = (delegate* unmanaged[Cdecl]<DbusError*, void>)p1,
-                ErrorFree = (delegate* unmanaged[Cdecl]<DbusError*, void>)p2,
-                BusGetPrivate = (delegate* unmanaged[Cdecl]<int, DbusError*, nint>)p3,
-                BusGetUniqueName = (delegate* unmanaged[Cdecl]<nint, nint>)p4,
-                BusAddMatch = (delegate* unmanaged[Cdecl]<nint, nint, DbusError*, void>)p5,
-                ConnectionFlush = (delegate* unmanaged[Cdecl]<nint, void>)p6,
-                ConnectionClose = (delegate* unmanaged[Cdecl]<nint, void>)p7,
-                ConnectionUnref = (delegate* unmanaged[Cdecl]<nint, void>)p8,
-                ConnectionReadWrite = (delegate* unmanaged[Cdecl]<nint, int, uint>)p9,
-                ConnectionPopMessage = (delegate* unmanaged[Cdecl]<nint, nint>)p10,
-                ConnectionSendWithReplyAndBlock = (delegate* unmanaged[Cdecl]<nint, nint, int, DbusError*, nint>)p11,
-                MessageNewMethodCall = (delegate* unmanaged[Cdecl]<nint, nint, nint, nint, nint>)p12,
-                MessageUnref = (delegate* unmanaged[Cdecl]<nint, void>)p13,
-                MessageGetType = (delegate* unmanaged[Cdecl]<nint, int>)p14,
-                MessageGetPath = (delegate* unmanaged[Cdecl]<nint, nint>)p15,
-                MessageGetMember = (delegate* unmanaged[Cdecl]<nint, nint>)p16,
-                MessageIterInit = (delegate* unmanaged[Cdecl]<nint, DbusMessageIter*, uint>)p17,
-                MessageIterInitAppend = (delegate* unmanaged[Cdecl]<nint, DbusMessageIter*, void>)p18,
-                MessageIterGetArgType = (delegate* unmanaged[Cdecl]<DbusMessageIter*, int>)p19,
-                MessageIterGetBasic = (delegate* unmanaged[Cdecl]<DbusMessageIter*, void*, void>)p20,
-                MessageIterNext = (delegate* unmanaged[Cdecl]<DbusMessageIter*, uint>)p21,
-                MessageIterRecurse = (delegate* unmanaged[Cdecl]<DbusMessageIter*, DbusMessageIter*, void>)p22,
-                MessageIterAppendBasic = (delegate* unmanaged[Cdecl]<DbusMessageIter*, int, void*, uint>)p23,
-                MessageIterOpenContainer = (delegate* unmanaged[Cdecl]<DbusMessageIter*, int, nint, DbusMessageIter*, uint>)p24,
-                MessageIterCloseContainer = (delegate* unmanaged[Cdecl]<DbusMessageIter*, DbusMessageIter*, uint>)p25,
-            };
-            return true;
-        }
-    }
+    [DllImport(DbusLib, EntryPoint = "dbus_bus_get_private", CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint DbusBusGetPrivate(int type, ref DbusError error);
+
+    [DllImport(DbusLib, EntryPoint = "dbus_bus_get_unique_name", CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint DbusBusGetUniqueName(nint connection);
+
+    [DllImport(DbusLib, EntryPoint = "dbus_bus_add_match", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void DbusBusAddMatch(nint connection, nint rule, ref DbusError error);
+
+    [DllImport(DbusLib, EntryPoint = "dbus_connection_flush", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void DbusConnectionFlush(nint connection);
+
+    [DllImport(DbusLib, EntryPoint = "dbus_connection_close", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void DbusConnectionClose(nint connection);
+
+    [DllImport(DbusLib, EntryPoint = "dbus_connection_unref", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void DbusConnectionUnref(nint connection);
+
+    [DllImport(DbusLib, EntryPoint = "dbus_connection_read_write", CallingConvention = CallingConvention.Cdecl)]
+    private static extern uint DbusConnectionReadWrite(nint connection, int timeoutMilliseconds);
+
+    [DllImport(DbusLib, EntryPoint = "dbus_connection_pop_message", CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint DbusConnectionPopMessage(nint connection);
+
+    [DllImport(DbusLib, EntryPoint = "dbus_connection_send_with_reply_and_block", CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint DbusConnectionSendWithReplyAndBlock(nint connection, nint message, int timeoutMilliseconds, ref DbusError error);
+
+    [DllImport(DbusLib, EntryPoint = "dbus_message_new_method_call", CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint DbusMessageNewMethodCall(nint destination, nint path, nint iface, nint method);
+
+    [DllImport(DbusLib, EntryPoint = "dbus_message_unref", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void DbusMessageUnref(nint message);
+
+    [DllImport(DbusLib, EntryPoint = "dbus_message_get_type", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int DbusMessageGetType(nint message);
+
+    [DllImport(DbusLib, EntryPoint = "dbus_message_get_path", CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint DbusMessageGetPath(nint message);
+
+    [DllImport(DbusLib, EntryPoint = "dbus_message_get_member", CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint DbusMessageGetMember(nint message);
+
+    [DllImport(DbusLib, EntryPoint = "dbus_message_iter_init", CallingConvention = CallingConvention.Cdecl)]
+    private static extern uint DbusMessageIterInit(nint message, out DbusMessageIter iter);
+
+    [DllImport(DbusLib, EntryPoint = "dbus_message_iter_init_append", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void DbusMessageIterInitAppend(nint message, out DbusMessageIter iter);
+
+    [DllImport(DbusLib, EntryPoint = "dbus_message_iter_get_arg_type", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int DbusMessageIterGetArgType(ref DbusMessageIter iter);
+
+    [DllImport(DbusLib, EntryPoint = "dbus_message_iter_get_basic", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void DbusMessageIterGetBasicUInt32(ref DbusMessageIter iter, out uint value);
+
+    [DllImport(DbusLib, EntryPoint = "dbus_message_iter_get_basic", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void DbusMessageIterGetBasicPtr(ref DbusMessageIter iter, out nint value);
+
+    [DllImport(DbusLib, EntryPoint = "dbus_message_iter_next", CallingConvention = CallingConvention.Cdecl)]
+    private static extern uint DbusMessageIterNext(ref DbusMessageIter iter);
+
+    [DllImport(DbusLib, EntryPoint = "dbus_message_iter_recurse", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void DbusMessageIterRecurse(ref DbusMessageIter iter, out DbusMessageIter sub);
+
+    [DllImport(DbusLib, EntryPoint = "dbus_message_iter_append_basic", CallingConvention = CallingConvention.Cdecl)]
+    private static extern uint DbusMessageIterAppendBasicPtr(ref DbusMessageIter iter, int type, ref nint value);
+
+    [DllImport(DbusLib, EntryPoint = "dbus_message_iter_append_basic", CallingConvention = CallingConvention.Cdecl)]
+    private static extern uint DbusMessageIterAppendBasicUInt32(ref DbusMessageIter iter, int type, ref uint value);
+
+    [DllImport(DbusLib, EntryPoint = "dbus_message_iter_open_container", CallingConvention = CallingConvention.Cdecl)]
+    private static extern uint DbusMessageIterOpenContainer(ref DbusMessageIter iter, int type, nint containedSignature, out DbusMessageIter sub);
+
+    [DllImport(DbusLib, EntryPoint = "dbus_message_iter_close_container", CallingConvention = CallingConvention.Cdecl)]
+    private static extern uint DbusMessageIterCloseContainer(ref DbusMessageIter iter, ref DbusMessageIter sub);
 }
 #endif

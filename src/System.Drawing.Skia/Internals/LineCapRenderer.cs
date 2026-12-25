@@ -5,6 +5,24 @@ namespace System.Drawing.Internals;
 
 internal static class LineCapRenderer
 {
+    private readonly struct CapEndpoint
+    {
+        public CapEndpoint(float x, float y, float dirX, float dirY, LineCap cap)
+        {
+            X = x;
+            Y = y;
+            DirX = dirX;
+            DirY = dirY;
+            Cap = cap;
+        }
+
+        public float X { get; }
+        public float Y { get; }
+        public float DirX { get; }
+        public float DirY { get; }
+        public LineCap Cap { get; }
+    }
+
     public static void DrawLineEndpointCaps(
         SKCanvas canvas,
         SKPaint strokePaint,
@@ -24,29 +42,28 @@ internal static class LineCapRenderer
 
         float ux = dx / len;
         float uy = dy / len;
-        DrawEndpointCaps(canvas, strokePaint, x1, y1, -ux, -uy, pen.StartCap, x2, y2, ux, uy, pen.EndCap);
+        var start = new CapEndpoint(x1, y1, -ux, -uy, pen.StartCap);
+        var end = new CapEndpoint(x2, y2, ux, uy, pen.EndCap);
+        DrawEndpointCaps(canvas, strokePaint, start, end);
     }
 
     public static void DrawArcEndpointCaps(
         SKCanvas canvas,
         SKPaint strokePaint,
         Pen pen,
-        float x,
-        float y,
-        float width,
-        float height,
+        SKRect bounds,
         float startAngle,
         float sweepAngle)
     {
-        if (width <= 0f || height <= 0f)
+        if (bounds.Width <= 0f || bounds.Height <= 0f)
         {
             return;
         }
 
-        float cx = x + (width * 0.5f);
-        float cy = y + (height * 0.5f);
-        float rx = width * 0.5f;
-        float ry = height * 0.5f;
+        float cx = bounds.MidX;
+        float cy = bounds.MidY;
+        float rx = bounds.Width * 0.5f;
+        float ry = bounds.Height * 0.5f;
         float sign = sweepAngle > 0f ? 1f : -1f;
 
         float startRad = startAngle * (MathF.PI / 180f);
@@ -65,35 +82,17 @@ internal static class LineCapRenderer
 
         if (sLen > 1e-6f && eLen > 1e-6f)
         {
-            DrawEndpointCaps(
-                canvas,
-                strokePaint,
-                sx,
-                sy,
-                sdx / sLen,
-                sdy / sLen,
-                pen.StartCap,
-                ex,
-                ey,
-                edx / eLen,
-                edy / eLen,
-                pen.EndCap);
+            var start = new CapEndpoint(sx, sy, sdx / sLen, sdy / sLen, pen.StartCap);
+            var end = new CapEndpoint(ex, ey, edx / eLen, edy / eLen, pen.EndCap);
+            DrawEndpointCaps(canvas, strokePaint, start, end);
         }
     }
 
     private static void DrawEndpointCaps(
         SKCanvas canvas,
         SKPaint strokePaint,
-        float startX,
-        float startY,
-        float startDirX,
-        float startDirY,
-        LineCap startCap,
-        float endX,
-        float endY,
-        float endDirX,
-        float endDirY,
-        LineCap endCap)
+        CapEndpoint start,
+        CapEndpoint end)
     {
         float halfW = strokePaint.StrokeWidth * 0.5f;
         if (halfW <= 0f)
@@ -110,25 +109,25 @@ internal static class LineCapRenderer
             BlendMode = strokePaint.BlendMode,
         };
 
-        DrawSingleCap(canvas, fillPaint, startX, startY, startDirX, startDirY, halfW, startCap);
-        DrawSingleCap(canvas, fillPaint, endX, endY, endDirX, endDirY, halfW, endCap);
+        DrawSingleCap(canvas, fillPaint, start, halfW);
+        DrawSingleCap(canvas, fillPaint, end, halfW);
     }
 
     private static void DrawSingleCap(
         SKCanvas canvas,
         SKPaint fillPaint,
-        float x,
-        float y,
-        float dirX,
-        float dirY,
-        float halfW,
-        LineCap cap)
+        CapEndpoint endpoint,
+        float halfW)
     {
+        float x = endpoint.X;
+        float y = endpoint.Y;
+        float dirX = endpoint.DirX;
+        float dirY = endpoint.DirY;
         float perpX = -dirY;
         float perpY = dirX;
         float overlap = MathF.Min(0.5f, halfW * 0.25f);
 
-        switch (cap)
+        switch (endpoint.Cap)
         {
             case LineCap.Round:
             case LineCap.RoundAnchor:
