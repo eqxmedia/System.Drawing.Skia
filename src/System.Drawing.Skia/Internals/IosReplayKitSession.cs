@@ -86,6 +86,7 @@ internal sealed class IosReplayKitSession : IDisposable
 
         if (shouldStart)
         {
+#pragma warning disable CA1422 // ReplayKit is intentionally used for iOS 15-26 / Mac Catalyst compatibility.
             RPScreenRecorder recorder = RPScreenRecorder.SharedRecorder;
             if (!recorder.Available)
             {
@@ -94,6 +95,7 @@ internal sealed class IosReplayKitSession : IDisposable
             }
 
             recorder.StartCapture(OnSampleBuffer, OnStartCompleted);
+#pragma warning restore CA1422
         }
 
         if (!_startCompleted.IsSet)
@@ -211,7 +213,9 @@ internal sealed class IosReplayKitSession : IDisposable
         {
             try
             {
+#pragma warning disable CA1422 // ReplayKit is intentionally used for iOS 15-26 / Mac Catalyst compatibility.
                 RPScreenRecorder.SharedRecorder.StopCapture(_ => { });
+#pragma warning restore CA1422
             }
             catch
             {
