@@ -1,6 +1,6 @@
 # System.Drawing.Skia Samples
 
-This repository includes seven desktop sample applications under [`src/samples/`](src/samples/): three dual-engine `System.Drawing` benchmark suites (`DrawingShowcase`, `TypographyStudio`, and `WeatherDashboard`) plus four unmodified third-party NuGet redirection samples (`ScottPlotRedirectSample`, `SvgRedirectSample`, `HtmlRendererRedirectSample`, and `QrCoderRedirectSample`). They serve two purposes: helping developers see how real `System.Drawing` and third-party `System.Drawing.Common` workloads behave on `System.Drawing.Skia`, and giving architects, team leads, and QA engineers hard numbers and visual side-by-side output before committing to a migration off `System.Drawing.Common`.
+This repository includes seven desktop sample applications under [`src/samples/`](../src/samples/): three dual-engine `System.Drawing` benchmark suites (`DrawingShowcase`, `TypographyStudio`, and `WeatherDashboard`) plus four unmodified third-party NuGet redirection samples (`ScottPlotRedirectSample`, `SvgRedirectSample`, `HtmlRendererRedirectSample`, and `QrCoderRedirectSample`). They serve two purposes: helping developers see how real `System.Drawing` and third-party `System.Drawing.Common` workloads behave on `System.Drawing.Skia`, and giving architects, team leads, and QA engineers hard numbers and visual side-by-side output before committing to a migration off `System.Drawing.Common`.
 
 Every screenshot below was rendered on Windows in Release mode by running the exact same C# drawing code (or unmodified precompiled NuGet binary) against both backends: Microsoft's `System.Drawing.Common` (Windows GDI+) on the left, and `System.Drawing.Skia` (SkiaSharp) on the right.
 
@@ -37,7 +37,7 @@ For anyone evaluating migration risk, this layout is the main point: if existing
 
 ### Prerequisites
 
-- .NET 9 SDK or .NET 10 SDK ([`Directory.Build.props`](Directory.Build.props) picks the matching target framework automatically).
+- .NET 9 SDK or .NET 10 SDK ([`Directory.Build.props`](../Directory.Build.props) picks the matching target framework automatically).
 - Windows 10/11 if you want live GDI+ vs. Skia side-by-side comparison.
 - Linux or macOS for running in Skia-only mode.
 
@@ -63,7 +63,7 @@ dotnet run --project src/samples/WeatherDashboard/WeatherDashboard/WeatherDashbo
 
 ## 1. DrawingShowcase
 
-Location: [`src/samples/DrawingShowcase/`](src/samples/DrawingShowcase/) | Render size: `620x440` (96 DPI)
+Location: [`src/samples/DrawingShowcase/`](../src/samples/DrawingShowcase/) | Render size: `620x440` (96 DPI)
 
 `DrawingShowcase` exercises the core API surface across `System.Drawing`, `System.Drawing.Drawing2D`, `System.Drawing.Text`, `System.Drawing.Imaging`, and `System.Drawing.Printing`.
 
@@ -86,52 +86,52 @@ Location: [`src/samples/DrawingShowcase/`](src/samples/DrawingShowcase/) | Rende
 #### Enterprise Financial Analytics (`enterprise-dashboard`)
 KPI cards, dashed gridlines, a `LinearGradientBrush` area fill, and a cardinal spline trendline (`DrawCurve`).
 
-![Enterprise Financial Analytics: GDI+ vs System.Drawing.Skia](showcase/DrawingShowcase/enterprise-dashboard.png)
+![Enterprise Financial Analytics: GDI+ vs System.Drawing.Skia](images/DrawingShowcase/sample-enterprise-dashboard.png)
 
 #### Precision Telemetry Dial & Clock (`enterprise-gauge`)
 `Matrix` tick rotations, metallic `LinearGradientBrush` bezels, radial `PathGradientBrush` dials, arc zones, and polygon needles.
 
-![Precision Telemetry Dial & Clock: GDI+ vs System.Drawing.Skia](showcase/DrawingShowcase/enterprise-gauge.png)
+![Precision Telemetry Dial & Clock: GDI+ vs System.Drawing.Skia](images/DrawingShowcase/sample-enterprise-gauge.png)
 
 #### CAD Mechanical Blueprint (`enterprise-blueprint`)
 `HatchBrush` cross-sections, `DashDot` centerlines, bolt-hole circle layout, arcs, and dimension callouts.
 
-![CAD Mechanical Blueprint: GDI+ vs System.Drawing.Skia](showcase/DrawingShowcase/enterprise-blueprint.png)
+![CAD Mechanical Blueprint: GDI+ vs System.Drawing.Skia](images/DrawingShowcase/sample-enterprise-blueprint.png)
 
 #### Linear & Path Gradient Brushes (`brushes-gradients`)
 Multi-stop `ColorBlend`, angled `LinearGradientBrush`, radial `PathGradientBrush`, and polygon `SurroundColors` (99.68% pixel match).
 
-![Linear & Path Gradient Brushes: GDI+ vs System.Drawing.Skia](showcase/DrawingShowcase/brushes-gradients.png)
+![Linear & Path Gradient Brushes: GDI+ vs System.Drawing.Skia](images/DrawingShowcase/sample-brushes-gradients.png)
 
 #### `GraphicsPath`, Warp & Flatten (`paths-studio`)
 `FillMode.Alternate` vs. `FillMode.Winding`, `GraphicsPath.Flatten()`, perspective/bilinear `Warp()`, `GetBounds()`, and `GraphicsPathIterator`.
 
-![GraphicsPath, Warp & Flatten: GDI+ vs System.Drawing.Skia](showcase/DrawingShowcase/paths-studio.png)
+![GraphicsPath, Warp & Flatten: GDI+ vs System.Drawing.Skia](images/DrawingShowcase/sample-paths-studio.png)
 
 #### GDI+ Image Effects Studio (`imaging-effects`)
 `System.Drawing.Imaging.Effects` filters (Blur, Sharpen, Brightness/Contrast, Levels, Grayscale, Invert, Sepia, Color Balance, and Tint), running 3.04x faster on Skia.
 
-![GDI+ Image Effects Studio: GDI+ vs System.Drawing.Skia](showcase/DrawingShowcase/imaging-effects.png)
+![GDI+ Image Effects Studio: GDI+ vs System.Drawing.Skia](images/DrawingShowcase/sample-imaging-effects.png)
 
 #### `ImageAttributes` Filter & Wrap Studio (`imaging-attributes`)
 `SetRemapTable` (`ColorMap[]`), `SetColorKey` RGB chroma cutouts, `ColorMatrixFlag.SkipGrays` & `AltGrays`, `SetOutputChannel` CMYK plate separation, `SetGamma`, `SetThreshold`, and `SetWrapMode(WrapMode.TileFlipXY)` (93.17% pixel match, 1.84x faster on Skia).
 
-![ImageAttributes Filter & Wrap Studio: GDI+ vs System.Drawing.Skia](showcase/DrawingShowcase/imaging-attributes.png)
+![ImageAttributes Filter & Wrap Studio: GDI+ vs System.Drawing.Skia](images/DrawingShowcase/sample-imaging-attributes.png)
 
 #### Multi-Frame GIF, `ImageAnimator` & Multi-Page TIFF (`imaging-multiframe-tiff`)
 4-frame animated GIF89a decoding (`FrameDimension.Time`, `PropertyTagFrameDelay` `0x5100`, `SelectActiveFrame`, and `ImageAnimator`) alongside a 3-page archival TIFF written with `EncoderValue.MultiFrame` and `Image.SaveAdd` (96.60% pixel match, 100% metadata match).
 
-![Multi-Frame GIF, ImageAnimator & TIFF: GDI+ vs System.Drawing.Skia](showcase/DrawingShowcase/imaging-multiframe-tiff.png)
+![Multi-Frame GIF, ImageAnimator & TIFF: GDI+ vs System.Drawing.Skia](images/DrawingShowcase/sample-imaging-multiframe-tiff.png)
 
 #### EMF & WMF `Metafile` Recording & Playback (`imaging-metafiles`)
 Live `.emf` stream recording with `Graphics.AddMetafileComment`, record-by-record replay via `Graphics.EnumerateMetafile` + `Metafile.PlayRecord`, and 16-bit Aldus Placeable `.wmf` vector record parsing (94.82% pixel match, 1.67x faster on Skia).
 
-![EMF & WMF Metafile Recording & Playback: GDI+ vs System.Drawing.Skia](showcase/DrawingShowcase/imaging-metafiles.png)
+![EMF & WMF Metafile Recording & Playback: GDI+ vs System.Drawing.Skia](images/DrawingShowcase/sample-imaging-metafiles.png)
 
 #### `HDC`, `HRGN`, `DEVMODE` & Buffer Pooling (`printing-interop-hdc`)
 `Graphics.GetHdc()` + pooled `BufferedGraphicsContext.Allocate(IntPtr)` + `BufferedGraphics.Render(IntPtr)`, `Region.GetHrgn` / `Region.FromHrgn` / `ReleaseHrgn` CSG round-tripping, and 220-byte Unicode `DEVMODEW` / `DEVNAMES` marshaling (98.32% pixel match, 293x faster on Skia).
 
-![HDC, HRGN, DEVMODE & Buffer Pooling: GDI+ vs System.Drawing.Skia](showcase/DrawingShowcase/printing-interop-hdc.png)
+![HDC, HRGN, DEVMODE & Buffer Pooling: GDI+ vs System.Drawing.Skia](images/DrawingShowcase/sample-printing-interop-hdc.png)
 
 <details>
 <summary><strong>Show the other 9 DrawingShowcase scenes</strong></summary>
@@ -139,47 +139,47 @@ Live `.emf` stream recording with `Graphics.AddMetafileComment`, record-by-recor
 #### 2D Primitives, Pens & Strokes (`primitives-pens`)
 Lines, rectangles, ellipses, arcs, pies, polygons, all `DashStyle` patterns, and `LineCap` / `LineJoin` options.
 
-![2D Primitives, Pens & Strokes: GDI+ vs System.Drawing.Skia](showcase/DrawingShowcase/primitives-pens.png)
+![2D Primitives, Pens & Strokes: GDI+ vs System.Drawing.Skia](images/DrawingShowcase/sample-primitives-pens.png)
 
 #### Cardinal Splines & Bézier Curves (`curves-splines`)
 `DrawCurve`, `DrawClosedCurve`, `FillClosedCurve`, and cubic Bézier curves with control hulls.
 
-![Cardinal Splines & Bézier Curves: GDI+ vs System.Drawing.Skia](showcase/DrawingShowcase/curves-splines.png)
+![Cardinal Splines & Bézier Curves: GDI+ vs System.Drawing.Skia](images/DrawingShowcase/sample-curves-splines.png)
 
 #### Hatch & Texture Brushes (`brushes-hatch-texture`)
 12 `HatchStyle` patterns alongside `TextureBrush` `WrapMode` tiling and flip modes.
 
-![Hatch & Texture Brushes: GDI+ vs System.Drawing.Skia](showcase/DrawingShowcase/brushes-hatch-texture.png)
+![Hatch & Texture Brushes: GDI+ vs System.Drawing.Skia](images/DrawingShowcase/sample-brushes-hatch-texture.png)
 
 #### Region Boolean Ops & Clipping (`regions-clipping`)
 `Region.Union`, `Intersect`, `Xor`, `Exclude`, `Complement`, `FillRegion`, and `Graphics.SetClip(GraphicsPath)` with `Save`/`Restore`.
 
-![Region Boolean Ops & Clipping: GDI+ vs System.Drawing.Skia](showcase/DrawingShowcase/regions-clipping.png)
+![Region Boolean Ops & Clipping: GDI+ vs System.Drawing.Skia](images/DrawingShowcase/sample-regions-clipping.png)
 
 #### Affine Transforms & Matrix (`transforms-matrix`)
 `RotateTransform`, `Matrix.Shear`, `ScaleTransform`, `MatrixOrder.Prepend` vs. `Append`, and nested transform state.
 
-![Affine Transforms & Matrix: GDI+ vs System.Drawing.Skia](showcase/DrawingShowcase/transforms-matrix.png)
+![Affine Transforms & Matrix: GDI+ vs System.Drawing.Skia](images/DrawingShowcase/sample-transforms-matrix.png)
 
 #### Typography, Trimming & Hotkeys (`typography-layout`)
 9-point `Alignment` x `LineAlignment`, all 6 `StringTrimming` modes, `HotkeyPrefix` (`Show`/`Hide`/`None`), and `MeasureString` bounds.
 
-![Typography, Trimming & Hotkeys: GDI+ vs System.Drawing.Skia](showcase/DrawingShowcase/typography-layout.png)
+![Typography, Trimming & Hotkeys: GDI+ vs System.Drawing.Skia](images/DrawingShowcase/sample-typography-layout.png)
 
 #### RTL BiDi & Vertical Text (`typography-bidi-vertical`)
 Unicode UAX #9 BiDi reordering (`DirectionRightToLeft`), `DirectionVertical`, and `GenericDefault` vs. `GenericTypographic`.
 
-![RTL BiDi & Vertical Text: GDI+ vs System.Drawing.Skia](showcase/DrawingShowcase/typography-bidi-vertical.png)
+![RTL BiDi & Vertical Text: GDI+ vs System.Drawing.Skia](images/DrawingShowcase/sample-typography-bidi-vertical.png)
 
 #### Bitmap, RotateFlip & SystemIcons (`imaging-bitmap-ops`)
 `Bitmap` creation, `DrawImage` scaling, `RotateFlip`, `Bitmap.Clone` cropping, `MakeTransparent`, and `SystemIcons`.
 
-![Bitmap, RotateFlip & SystemIcons: GDI+ vs System.Drawing.Skia](showcase/DrawingShowcase/imaging-bitmap-ops.png)
+![Bitmap, RotateFlip & SystemIcons: GDI+ vs System.Drawing.Skia](images/DrawingShowcase/sample-imaging-bitmap-ops.png)
 
 #### PrintDocument & BufferedGraphics (`printing-buffering`)
 Multi-page `PreviewPrintController` rendering and `BufferedGraphicsManager`. Skia renders pages directly in memory without hitting the Windows print spooler (375x faster here).
 
-![PrintDocument & BufferedGraphics: GDI+ vs System.Drawing.Skia](showcase/DrawingShowcase/printing-buffering.png)
+![PrintDocument & BufferedGraphics: GDI+ vs System.Drawing.Skia](images/DrawingShowcase/sample-printing-buffering.png)
 
 </details>
 
@@ -187,7 +187,7 @@ Multi-page `PreviewPrintController` rendering and `BufferedGraphicsManager`. Ski
 
 ## 2. TypographyStudio
 
-Location: [`src/samples/TypographyStudio/`](src/samples/TypographyStudio/) | Render size: `680x520` (Per-Monitor DPI-Aware)
+Location: [`src/samples/TypographyStudio/`](../src/samples/TypographyStudio/) | Render size: `680x520` (Per-Monitor DPI-Aware)
 
 Text layout is usually where GDI+ replacements break down first: slightly different line heights or glyph advances cause clipped labels, shifted columns in invoices, or broken page breaks. `TypographyStudio` tests 10 focused text scenarios against Windows GDI+ to verify both rendered pixels and measured layout values.
 
@@ -210,27 +210,27 @@ Text layout is usually where GDI+ replacements break down first: slightly differ
 #### Type Specimen & Font Anatomy (`font-anatomy`)
 `FontFamily` design metrics (`GetEmHeight`, `GetCellAscent`, `GetCellDescent`, `GetLineSpacing`), baseline and em-box guides, multi-family waterfalls, and `FontStyle` combinations.
 
-![Type Specimen & Font Anatomy: GDI+ vs System.Drawing.Skia](showcase/TypographyStudio/font-anatomy.png)
+![Type Specimen & Font Anatomy: GDI+ vs System.Drawing.Skia](images/TypographyStudio/sample-font-anatomy.png)
 
 #### Editorial Multi-Column Flow & Wrapping (`editorial-multicolumn`)
 3-column text flow driven by `MeasureString(text, font, layoutArea, sf, out charactersFitted, out linesFilled)` (98.63% pixel match and identical pagination counts).
 
-![Editorial Multi-Column Flow & Wrapping: GDI+ vs System.Drawing.Skia](showcase/TypographyStudio/editorial-multicolumn.png)
+![Editorial Multi-Column Flow & Wrapping: GDI+ vs System.Drawing.Skia](images/TypographyStudio/sample-editorial-multicolumn.png)
 
 #### `GraphicsPath.AddString` & Vector Outlines (`vector-path-typography`)
 Glyph contours converted via `AddString` for outlined gradient headlines, drop shadows, `HatchBrush` stencils, and `GraphicsPath.Warp` perspective text.
 
-![GraphicsPath.AddString & Vector Outlines: GDI+ vs System.Drawing.Skia](showcase/TypographyStudio/vector-path-typography.png)
+![GraphicsPath.AddString & Vector Outlines: GDI+ vs System.Drawing.Skia](images/TypographyStudio/sample-vector-path-typography.png)
 
 #### Transformed, Rotated & Curved Arc Text (`transformed-curved-text`)
 Per-glyph tangential placement around a circular seal, `Matrix.Shear` banners, and rotated watermark tiling (3.79x faster on Skia).
 
-![Transformed, Rotated & Curved Arc Text: GDI+ vs System.Drawing.Skia](showcase/TypographyStudio/transformed-curved-text.png)
+![Transformed, Rotated & Curved Arc Text: GDI+ vs System.Drawing.Skia](images/TypographyStudio/sample-transformed-curved-text.png)
 
 #### International, BiDi RTL & Vertical Scripts (`international-bidi-vertical`)
 European and Greek diacritics, Unicode UAX #9 BiDi reordering with mixed LTR/RTL numerals and mirrored brackets, and `DirectionVertical` columns.
 
-![International, BiDi RTL & Vertical Scripts: GDI+ vs System.Drawing.Skia](showcase/TypographyStudio/international-bidi-vertical.png)
+![International, BiDi RTL & Vertical Scripts: GDI+ vs System.Drawing.Skia](images/TypographyStudio/sample-international-bidi-vertical.png)
 
 <details>
 <summary><strong>Show the other 5 TypographyStudio specimens</strong></summary>
@@ -238,27 +238,27 @@ European and Greek diacritics, Unicode UAX #9 BiDi reordering with mixed LTR/RTL
 #### `TextRenderingHint` & Subpixel Hinting (`hinting-rasterization`)
 All 6 `TextRenderingHint` modes (`ClearTypeGridFit`, `AntiAliasGridFit`, `AntiAlias`, `SingleBitPerPixelGridFit`, `SingleBitPerPixel`, `SystemDefault`) on light and dark backgrounds at 9pt and 15pt.
 
-![TextRenderingHint & Subpixel Hinting: GDI+ vs System.Drawing.Skia](showcase/TypographyStudio/hinting-rasterization.png)
+![TextRenderingHint & Subpixel Hinting: GDI+ vs System.Drawing.Skia](images/TypographyStudio/sample-hinting-rasterization.png)
 
 #### Alignment, Trimming & Hotkeys (`alignment-trimming-hotkeys`)
 3x3 `Alignment` x `LineAlignment` grid, all 6 `StringTrimming` modes (including `EllipsisPath`), and `HotkeyPrefix` underlines.
 
-![Alignment, Trimming & Hotkeys: GDI+ vs System.Drawing.Skia](showcase/TypographyStudio/alignment-trimming-hotkeys.png)
+![Alignment, Trimming & Hotkeys: GDI+ vs System.Drawing.Skia](images/TypographyStudio/sample-alignment-trimming-hotkeys.png)
 
 #### `MeasureCharacterRanges` & Rich Highlights (`character-ranges`)
 `StringFormat.SetMeasurableCharacterRanges` and `Graphics.MeasureCharacterRanges` for multi-line search hits, selections, and inline token highlights.
 
-![MeasureCharacterRanges & Rich Highlights: GDI+ vs System.Drawing.Skia](showcase/TypographyStudio/character-ranges.png)
+![MeasureCharacterRanges & Rich Highlights: GDI+ vs System.Drawing.Skia](images/TypographyStudio/sample-character-ranges.png)
 
 #### Tabular Ledgers & Custom Tab Stops (`tabular-tabstops`)
 `StringFormat.SetTabStops(firstTabOffset, tabStops)` aligning multi-column financial tables in single `DrawString` calls.
 
-![Tabular Ledgers & Custom Tab Stops: GDI+ vs System.Drawing.Skia](showcase/TypographyStudio/tabular-tabstops.png)
+![Tabular Ledgers & Custom Tab Stops: GDI+ vs System.Drawing.Skia](images/TypographyStudio/sample-tabular-tabstops.png)
 
 #### Brush-Filled & Clipped Typography (`brush-clipped-text`)
 `DrawString` with `LinearGradientBrush`, `HatchBrush`, and `TextureBrush`, plus `Graphics.SetClip(textPath)` masking vector artwork inside letterforms.
 
-![Brush-Filled & Clipped Typography: GDI+ vs System.Drawing.Skia](showcase/TypographyStudio/brush-clipped-text.png)
+![Brush-Filled & Clipped Typography: GDI+ vs System.Drawing.Skia](images/TypographyStudio/sample-brush-clipped-text.png)
 
 </details>
 
@@ -266,7 +266,7 @@ All 6 `TextRenderingHint` modes (`ClearTypeGridFit`, `AntiAliasGridFit`, `AntiAl
 
 ## 3. WeatherDashboard
 
-Location: [`src/samples/WeatherDashboard/`](src/samples/WeatherDashboard/) | Render size: `1280x800`
+Location: [`src/samples/WeatherDashboard/`](../src/samples/WeatherDashboard/) | Render size: `1280x800`
 
 **ATMOS (`WeatherDashboard`)** is an end-to-end desktop app rather than a test bench. The entire UI is drawn with `System.Drawing`: sky gradients, ambient rain/snow/star particles, translucent cards, vector weather icons, a 24-hour temperature spline and precipitation bar chart, a 7-day range list, wind compass, solar arc, barometer, UV/humidity meters, air quality readout, search bar, preset city pills, and footer telemetry bar.
 
@@ -290,28 +290,28 @@ Location: [`src/samples/WeatherDashboard/`](src/samples/WeatherDashboard/) | Ren
 #### Clear Sunny Day: Sydney (°C)
 Daytime clear-sky theme with upper-left solar bloom, vector sun rays, high UV indicator, and 24-hour spline curve.
 
-![ATMOS Weather: Sydney Clear Sunny Day (GDI+ vs System.Drawing.Skia)](showcase/WeatherDashboard/sydney-clear-day.png)
+![ATMOS Weather: Sydney Clear Sunny Day (GDI+ vs System.Drawing.Skia)](images/WeatherDashboard/sample-sydney-clear-day.png)
 
 #### Thunderstorm & Heavy Rain: New York (°F)
 Storm palette with falling rain streaks, vector lightning-cloud icon, precipitation bars, and Imperial units (°F, mph, mi).
 
-![ATMOS Weather: New York Thunderstorm (GDI+ vs System.Drawing.Skia)](showcase/WeatherDashboard/newyork-thunderstorm.png)
+![ATMOS Weather: New York Thunderstorm (GDI+ vs System.Drawing.Skia)](images/WeatherDashboard/sample-newyork-thunderstorm.png)
 
 #### Arctic Snowfall: Reykjavik (°C)
 Cold snow palette with drifting snowflakes, low-pressure barometer arc, and wind compass telemetry.
 
-![ATMOS Weather: Reykjavik Arctic Snowfall (GDI+ vs System.Drawing.Skia)](showcase/WeatherDashboard/reykjavik-arctic-snow.png)
+![ATMOS Weather: Reykjavik Arctic Snowfall (GDI+ vs System.Drawing.Skia)](images/WeatherDashboard/sample-reykjavik-arctic-snow.png)
 
 #### Clear Starry Night: Tokyo (°C)
 Night sky gradient with animated starfield, crescent moon icon, and dark indigo card styling.
 
-![ATMOS Weather: Tokyo Clear Starry Night (GDI+ vs System.Drawing.Skia)](showcase/WeatherDashboard/tokyo-starry-night.png)
+![ATMOS Weather: Tokyo Clear Starry Night (GDI+ vs System.Drawing.Skia)](images/WeatherDashboard/sample-tokyo-starry-night.png)
 
 ---
 
 ## 4. ScottPlotRedirectSample
 
-Location: [`src/samples/RedirectSamples/ScottPlotRedirectSample/`](src/samples/RedirectSamples/ScottPlotRedirectSample/) | Render size: `680x440`
+Location: [`src/samples/RedirectSamples/ScottPlotRedirectSample/`](../src/samples/RedirectSamples/ScottPlotRedirectSample/) | Render size: `680x440`
 
 `ScottPlotRedirectSample` loads the precompiled **`ScottPlot 4.1.74`** NuGet package (compiled strictly against Microsoft's `System.Drawing.Common`) and redirects all `System.Drawing.*` calls at runtime through the `System.Drawing.Common.Facade` type-forwarding assembly into `System.Drawing.Skia`. It includes both a hybrid Windows Forms host (running native GDI+ and redirected Skia side by side in the same process) and a cross-platform Avalonia desktop host.
 
@@ -329,31 +329,31 @@ Location: [`src/samples/RedirectSamples/ScottPlotRedirectSample/`](src/samples/R
 ### Side-by-Side Output
 
 #### Live Harmonic Signal Comparison (`harmonic-signal`)
-![ScottPlot 4 Live Harmonic Signal Comparison: GDI+ vs System.Drawing.Skia](showcase/ScottPlotRedirectSample/harmonic-signal.png)
+![ScottPlot 4 Live Harmonic Signal Comparison: GDI+ vs System.Drawing.Skia](images/ScottPlotRedirectSample/sample-harmonic-signal.png)
 
 #### Platform Share Donut / Pie (`platform-donut-pie`)
-![ScottPlot 4 Platform Share Donut / Pie: GDI+ vs System.Drawing.Skia](showcase/ScottPlotRedirectSample/platform-donut-pie.png)
+![ScottPlot 4 Platform Share Donut / Pie: GDI+ vs System.Drawing.Skia](images/ScottPlotRedirectSample/sample-platform-donut-pie.png)
 
 #### 2D Interference Heatmap & Colorbar (`interference-heatmap`)
-![ScottPlot 4 2D Interference Heatmap: GDI+ vs System.Drawing.Skia](showcase/ScottPlotRedirectSample/interference-heatmap.png)
+![ScottPlot 4 2D Interference Heatmap: GDI+ vs System.Drawing.Skia](images/ScottPlotRedirectSample/sample-interference-heatmap.png)
 
 #### Financial Candlesticks (OHLC) (`financial-candlesticks`)
-![ScottPlot 4 Financial Candlesticks: GDI+ vs System.Drawing.Skia](showcase/ScottPlotRedirectSample/financial-candlesticks.png)
+![ScottPlot 4 Financial Candlesticks: GDI+ vs System.Drawing.Skia](images/ScottPlotRedirectSample/sample-financial-candlesticks.png)
 
 <details>
 <summary><strong>Show the other 4 ScottPlotRedirectSample charts</strong></summary>
 
 #### Dynamic Quarterly Throughput (`quarterly-bar-chart`)
-![ScottPlot 4 Dynamic Quarterly Throughput: GDI+ vs System.Drawing.Skia](showcase/ScottPlotRedirectSample/quarterly-bar-chart.png)
+![ScottPlot 4 Dynamic Quarterly Throughput: GDI+ vs System.Drawing.Skia](images/ScottPlotRedirectSample/sample-quarterly-bar-chart.png)
 
 #### Live Telemetry Scatter & Trend (`telemetry-scatter`)
-![ScottPlot 4 Live Telemetry Scatter: GDI+ vs System.Drawing.Skia](showcase/ScottPlotRedirectSample/telemetry-scatter.png)
+![ScottPlot 4 Live Telemetry Scatter: GDI+ vs System.Drawing.Skia](images/ScottPlotRedirectSample/sample-telemetry-scatter.png)
 
 #### Multi-Axis Radar / Spider Chart (`multi-axis-radar`)
-![ScottPlot 4 Multi-Axis Radar Chart: GDI+ vs System.Drawing.Skia](showcase/ScottPlotRedirectSample/multi-axis-radar.png)
+![ScottPlot 4 Multi-Axis Radar Chart: GDI+ vs System.Drawing.Skia](images/ScottPlotRedirectSample/sample-multi-axis-radar.png)
 
 #### Radial KPI Gauges (`radial-kpi-gauges`)
-![ScottPlot 4 Radial KPI Gauges: GDI+ vs System.Drawing.Skia](showcase/ScottPlotRedirectSample/radial-kpi-gauges.png)
+![ScottPlot 4 Radial KPI Gauges: GDI+ vs System.Drawing.Skia](images/ScottPlotRedirectSample/sample-radial-kpi-gauges.png)
 
 </details>
 
@@ -361,7 +361,7 @@ Location: [`src/samples/RedirectSamples/ScottPlotRedirectSample/`](src/samples/R
 
 ## 5. SvgRedirectSample
 
-Location: [`src/samples/RedirectSamples/SvgRedirectSample/`](src/samples/RedirectSamples/SvgRedirectSample/) | Render size: `680x425`
+Location: [`src/samples/RedirectSamples/SvgRedirectSample/`](../src/samples/RedirectSamples/SvgRedirectSample/) | Render size: `680x425`
 
 `SvgRedirectSample` runs unmodified **`Svg.NET 3.4.8`** (`Svg.dll`) inside an Avalonia desktop app via `System.Drawing.Common` type-forwarding. It exercises hierarchical `<g>` matrix transforms, `viewBox` scaling, `LinearGradientBrush` and `PathGradientBrush` radial stops with `Region.Exclude` outer-ring clipping, `CompositingQuality.HighQuality` 2.2 linear-gamma opacity blending, dashed cubic Bézier curves, and SVG typography, and includes a live editable SVG markup playground.
 
@@ -375,22 +375,22 @@ Location: [`src/samples/RedirectSamples/SvgRedirectSample/`](src/samples/Redirec
 ### Side-by-Side Output
 
 #### Isometric Cloud Topology (`isometric-cloud-topology`)
-![Svg.NET Isometric Cloud Topology: GDI+ vs System.Drawing.Skia](showcase/SvgRedirectSample/isometric-cloud-topology.png)
+![Svg.NET Isometric Cloud Topology: GDI+ vs System.Drawing.Skia](images/SvgRedirectSample/sample-isometric-cloud-topology.png)
 
 #### Precision Telemetry Gauge (`precision-telemetry-gauge`)
-![Svg.NET Precision Telemetry Gauge: GDI+ vs System.Drawing.Skia](showcase/SvgRedirectSample/precision-telemetry-gauge.png)
+![Svg.NET Precision Telemetry Gauge: GDI+ vs System.Drawing.Skia](images/SvgRedirectSample/sample-precision-telemetry-gauge.png)
 
 #### Parametric Vector Mandala (`parametric-vector-mandala`)
-![Svg.NET Parametric Vector Mandala: GDI+ vs System.Drawing.Skia](showcase/SvgRedirectSample/parametric-vector-mandala.png)
+![Svg.NET Parametric Vector Mandala: GDI+ vs System.Drawing.Skia](images/SvgRedirectSample/sample-parametric-vector-mandala.png)
 
 #### Architectural CAD Schematic (`architectural-cad-schematic`)
-![Svg.NET Architectural CAD Schematic: GDI+ vs System.Drawing.Skia](showcase/SvgRedirectSample/architectural-cad-schematic.png)
+![Svg.NET Architectural CAD Schematic: GDI+ vs System.Drawing.Skia](images/SvgRedirectSample/sample-architectural-cad-schematic.png)
 
 ---
 
 ## 6. HtmlRendererRedirectSample
 
-Location: [`src/samples/RedirectSamples/HtmlRendererRedirectSample/`](src/samples/RedirectSamples/HtmlRendererRedirectSample/) | Render size: `680x460`
+Location: [`src/samples/RedirectSamples/HtmlRendererRedirectSample/`](../src/samples/RedirectSamples/HtmlRendererRedirectSample/) | Render size: `680x460`
 
 `HtmlRendererRedirectSample` hosts **`TheArtOfDev.HtmlRenderer.WinForms 1.6.1`** (`HtmlRender.RenderGdiPlus`) on `System.Drawing.Skia` inside an Avalonia desktop UI. It measures thousands of individual word runs, lays out HTML tables and CSS box-model borders, margins, and padding, renders bold and italic font families, and supports live HTML + CSS editing without `gdiplus.dll` or `libgdiplus`.
 
@@ -403,19 +403,19 @@ Location: [`src/samples/RedirectSamples/HtmlRendererRedirectSample/`](src/sample
 ### Side-by-Side Output
 
 #### Executive Invoice & Ledger (`executive-invoice-ledger`)
-![HtmlRenderer Executive Invoice & Ledger: GDI+ vs System.Drawing.Skia](showcase/HtmlRendererRedirectSample/executive-invoice-ledger.png)
+![HtmlRenderer Executive Invoice & Ledger: GDI+ vs System.Drawing.Skia](images/HtmlRendererRedirectSample/sample-executive-invoice-ledger.png)
 
 #### Developer Release Notes (`developer-release-notes`)
-![HtmlRenderer Developer Release Notes: GDI+ vs System.Drawing.Skia](showcase/HtmlRendererRedirectSample/developer-release-notes.png)
+![HtmlRenderer Developer Release Notes: GDI+ vs System.Drawing.Skia](images/HtmlRendererRedirectSample/sample-developer-release-notes.png)
 
 #### Editorial Article & Quote (`editorial-article-quote`)
-![HtmlRenderer Editorial Article & Quote: GDI+ vs System.Drawing.Skia](showcase/HtmlRendererRedirectSample/editorial-article-quote.png)
+![HtmlRenderer Editorial Article & Quote: GDI+ vs System.Drawing.Skia](images/HtmlRendererRedirectSample/sample-editorial-article-quote.png)
 
 ---
 
 ## 7. QrCoderRedirectSample
 
-Location: [`src/samples/RedirectSamples/QrCoderRedirectSample/`](src/samples/RedirectSamples/QrCoderRedirectSample/) | Render size: `539x539`
+Location: [`src/samples/RedirectSamples/QrCoderRedirectSample/`](../src/samples/RedirectSamples/QrCoderRedirectSample/) | Render size: `539x539`
 
 `QrCoderRedirectSample` redirects **`QRCoder 1.10.0`**'s `System.Drawing.Common`-based `QRCode` and `ArtQRCode` renderers to `System.Drawing.Skia`, achieving **100.00% bit-exact pixel output** on standard high-contrast QR matrices and **up to 4.87× faster** rendering on dotted `ArtQRCode` matrices and custom vector-badged QR codes.
 
@@ -429,16 +429,16 @@ Location: [`src/samples/RedirectSamples/QrCoderRedirectSample/`](src/samples/Red
 ### Side-by-Side Output
 
 #### Classic High-Contrast QR: 100.00% Bit-Exact (`classic-high-contrast-qr`)
-![QRCoder Classic High-Contrast QR: GDI+ vs System.Drawing.Skia](showcase/QrCoderRedirectSample/classic-high-contrast-qr.png)
+![QRCoder Classic High-Contrast QR: GDI+ vs System.Drawing.Skia](images/QrCoderRedirectSample/sample-classic-high-contrast-qr.png)
 
 #### Branded QR & Vector Logo Badge (`branded-qr-vector-badge`)
-![QRCoder Branded QR & Vector Logo Badge: GDI+ vs System.Drawing.Skia](showcase/QrCoderRedirectSample/branded-qr-vector-badge.png)
+![QRCoder Branded QR & Vector Logo Badge: GDI+ vs System.Drawing.Skia](images/QrCoderRedirectSample/sample-branded-qr-vector-badge.png)
 
 #### ArtQRCode Dotted Matrix: 4.87× Faster (`artqrcode-dotted-matrix`)
-![QRCoder ArtQRCode Dotted Matrix: GDI+ vs System.Drawing.Skia](showcase/QrCoderRedirectSample/artqrcode-dotted-matrix.png)
+![QRCoder ArtQRCode Dotted Matrix: GDI+ vs System.Drawing.Skia](images/QrCoderRedirectSample/sample-artqrcode-dotted-matrix.png)
 
 #### ArtQRCode Custom Rounded Finders (`artqrcode-rounded-finders`)
-![QRCoder ArtQRCode Custom Rounded Finders: GDI+ vs System.Drawing.Skia](showcase/QrCoderRedirectSample/artqrcode-rounded-finders.png)
+![QRCoder ArtQRCode Custom Rounded Finders: GDI+ vs System.Drawing.Skia](images/QrCoderRedirectSample/sample-artqrcode-rounded-finders.png)
 
 ---
 

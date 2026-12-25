@@ -394,14 +394,14 @@ internal sealed class SkiaDrawingLoadContext : AssemblyLoadContext
 
 ### Verified Third-Party Redirection Showcase (GDI+ vs. `System.Drawing.Skia`)
 
-Full working redirection samples and 19 side-by-side GDI+ vs. Skia comparison cards (with parity %, match levels, and Release frame timings) are included in [`SAMPLES.md`](SAMPLES.md):
+Full working redirection samples and 19 side-by-side GDI+ vs. Skia comparison cards (with parity %, match levels, and Release frame timings) are included in [`docs/samples.md`](docs/samples.md):
 
 | Precompiled NuGet Package | Sample | Scenes | Avg. Parity (±12) | Match Level | Speed vs. Windows GDI+ |
 | --- | --- | ---: | ---: | --- | --- |
-| **`ScottPlot 4.1.74`** | [`ScottPlotRedirectSample`](SAMPLES.md#4-scottplotredirectsample) | 8 charts | **97.08%** *(peak 98.77%)* | Near-Identical / Excellent | **Up to 2.38× faster** |
-| **`Svg.NET 3.4.8`** | [`SvgRedirectSample`](SAMPLES.md#5-svgredirectsample) | 4 vector scenes | **97.58%** *(peak 98.17%)* | Near-Identical / Excellent | **1.02× – 2.61× faster** |
-| **`HtmlRenderer.WinForms 1.6.1`** | [`HtmlRendererRedirectSample`](SAMPLES.md#6-htmlrendererredirectsample) | 3 HTML+CSS docs | **92.05%** *(peak 93.14%)* | High Parity | **~1.0× native throughput** |
-| **`QRCoder 1.10.0`** | [`QrCoderRedirectSample`](SAMPLES.md#7-qrcoderredirectsample) | 4 QR styles | **98.12%** *(peak 100.00%)* | Bit-Exact / Near-Identical | **1.50× – 4.87× faster** |
+| **`ScottPlot 4.1.74`** | [`ScottPlotRedirectSample`](docs/samples.md#4-scottplotredirectsample) | 8 charts | **97.08%** *(peak 98.77%)* | Near-Identical / Excellent | **Up to 2.38× faster** |
+| **`Svg.NET 3.4.8`** | [`SvgRedirectSample`](docs/samples.md#5-svgredirectsample) | 4 vector scenes | **97.58%** *(peak 98.17%)* | Near-Identical / Excellent | **1.02× – 2.61× faster** |
+| **`HtmlRenderer.WinForms 1.6.1`** | [`HtmlRendererRedirectSample`](docs/samples.md#6-htmlrendererredirectsample) | 3 HTML+CSS docs | **92.05%** *(peak 93.14%)* | High Parity | **~1.0× native throughput** |
+| **`QRCoder 1.10.0`** | [`QrCoderRedirectSample`](docs/samples.md#7-qrcoderredirectsample) | 4 QR styles | **98.12%** *(peak 100.00%)* | Bit-Exact / Near-Identical | **1.50× – 4.87× faster** |
 
 ---
 
@@ -412,6 +412,7 @@ Full working redirection samples and 19 side-by-side GDI+ vs. Skia comparison ca
 - **.NET WebAssembly** (`net8.0-browser`, `net9.0-browser`, `net10.0-browser`, `net11.0-browser`): Blazor WebAssembly, Avalonia Browser, and standalone WASM apps
 
 For platform-specific guides and code examples, see:
+- [Samples & Visual Parity Showcase](docs/samples.md) (7 desktop sample apps and 52 side-by-side GDI+ vs. Skia comparisons)
 - [Cross-Platform & TFM Support Guide](docs/platform-support.md) (TFM matrix, OS particularities, workloads & source builds)
 - [Cross-Platform Printing & Print Preview Guide](docs/printing.md) (`PrintDocument`, WinSpool, CUPS, `PrintManager`, AirPrint, Browser & Vector PDF)
 - [Cross-Platform Screen Capture Guide](docs/screen-capture.md) (`Graphics.CopyFromScreen`)
