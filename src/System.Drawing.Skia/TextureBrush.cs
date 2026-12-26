@@ -105,11 +105,13 @@ public sealed class TextureBrush : Brush
 
     internal SKPaint CreateSKPaint(bool compensateHalfPixel)
     {
+        // The paint takes its own native references; dispose managed wrappers so they never reach the finalizer.
+        using SKColorFilter? colorFilter = _imageAttributes?.CreateSKColorFilter(ColorAdjustType.Brush);
         var paint = new SKPaint
         {
             Style = SKPaintStyle.Fill,
             IsAntialias = true,
-            ColorFilter = _imageAttributes?.CreateSKColorFilter(ColorAdjustType.Brush),
+            ColorFilter = colorFilter,
         };
 
         if (_image.NativeBitmap is { } bmp)
@@ -132,12 +134,14 @@ public sealed class TextureBrush : Brush
                 using var subset = new SKBitmap();
                 if (bmp.ExtractSubset(subset, cropRect))
                 {
-                    paint.Shader = SKShader.CreateBitmap(subset, tileX, tileY, shaderMatrix);
+                    using SKShader subsetShader = SKShader.CreateBitmap(subset, tileX, tileY, shaderMatrix);
+                    paint.Shader = subsetShader;
                 }
             }
             else
             {
-                paint.Shader = SKShader.CreateBitmap(bmp, tileX, tileY, shaderMatrix);
+                using SKShader bitmapShader = SKShader.CreateBitmap(bmp, tileX, tileY, shaderMatrix);
+                paint.Shader = bitmapShader;
             }
         }
 

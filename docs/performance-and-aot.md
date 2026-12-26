@@ -17,7 +17,7 @@
     <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="EQXMedia.System.Drawing.Skia" Version="1.1.0.1" />
+    <PackageReference Include="EQXMedia.System.Drawing.Skia" Version="1.1.1" />
   </ItemGroup>
 </Project>
 ```

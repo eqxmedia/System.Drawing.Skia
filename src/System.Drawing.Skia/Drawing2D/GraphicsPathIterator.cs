@@ -27,6 +27,8 @@ public sealed class GraphicsPathIterator : MarshalByRefObject, IDisposable
             _points = path.PathPoints;
             _types = path.PathTypes;
         }
+
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>Gets the number of points in the path.</summary>

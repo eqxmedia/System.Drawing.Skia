@@ -400,7 +400,7 @@ public sealed class Bitmap : Image
     public override object Clone()
     {
         SKBitmap bmp = NativeBitmap ?? throw new ObjectDisposedException(nameof(Bitmap));
-        var clone = new Bitmap(bmp.Copy());
+        var clone = new Bitmap(SkiaBitmapCopy.Copy(bmp));
         CopyMetadataAndFramesTo(clone);
         return clone;
     }

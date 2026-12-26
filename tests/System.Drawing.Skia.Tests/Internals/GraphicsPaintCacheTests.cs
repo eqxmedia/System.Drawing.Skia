@@ -54,8 +54,9 @@ public sealed class GraphicsPaintCacheTests
         Assert.NotNull(initialGamma.Blender);
 
         using var hatch = new HatchBrush(HatchStyle.Horizontal, Color.Red, Color.White);
-        using SKPaint hatchPaint = cache.AcquireFillPaint(hatch, isAntialias: true, compensateHalfPixel: true, CompositingMode.SourceCopy, gammaCompositingEnabled: false, allowGammaCompositing: true, out bool ownsHatch);
-        Assert.True(ownsHatch);
+        SKPaint hatchPaint = cache.AcquireFillPaint(hatch, isAntialias: true, compensateHalfPixel: true, CompositingMode.SourceCopy, gammaCompositingEnabled: false, allowGammaCompositing: true, out bool ownsHatch);
+        Assert.False(ownsHatch);
+        Assert.NotNull(hatchPaint.Shader);
         Assert.Equal(SKBlendMode.Src, hatchPaint.BlendMode);
 
         using var bmp = new Bitmap(4, 4);
@@ -65,9 +66,18 @@ public sealed class GraphicsPaintCacheTests
         Assert.NotNull(texPaint.Shader);
 
         using var grad = new LinearGradientBrush(new Point(0, 0), new Point(10, 0), Color.FromArgb(128, 255, 0, 0), Color.FromArgb(128, 0, 0, 255));
-        using SKPaint gradPaint = cache.AcquireFillPaint(grad, isAntialias: true, compensateHalfPixel: false, CompositingMode.SourceOver, gammaCompositingEnabled: true, allowGammaCompositing: true, out bool ownsGrad);
-        Assert.True(ownsGrad);
+        SKPaint gradPaint = cache.AcquireFillPaint(grad, isAntialias: true, compensateHalfPixel: false, CompositingMode.SourceOver, gammaCompositingEnabled: true, allowGammaCompositing: true, out bool ownsGrad);
+        Assert.False(ownsGrad);
+        Assert.Same(hatchPaint, gradPaint);
+        Assert.NotNull(gradPaint.Shader);
         Assert.NotNull(gradPaint.Blender);
+
+        // Switching back to non-gamma SourceOver clears Blender on the reusable shader fill paint.
+        SKPaint gradStandard = cache.AcquireFillPaint(grad, isAntialias: false, compensateHalfPixel: false, CompositingMode.SourceOver, gammaCompositingEnabled: false, allowGammaCompositing: true, out bool ownsGradStandard);
+        Assert.False(ownsGradStandard);
+        Assert.Same(gradPaint, gradStandard);
+        Assert.Null(gradStandard.Blender);
+        Assert.Equal(SKBlendMode.SrcOver, gradStandard.BlendMode);
     }
 
     [Fact]

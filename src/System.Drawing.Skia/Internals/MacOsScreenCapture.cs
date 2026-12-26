@@ -296,7 +296,7 @@ internal static class MacOsScreenCapture
 
             if (decoded.Width == width && decoded.Height == height)
             {
-                return decoded.Copy();
+                return SkiaBitmapCopy.Copy(decoded);
             }
 
             var resized = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Opaque);

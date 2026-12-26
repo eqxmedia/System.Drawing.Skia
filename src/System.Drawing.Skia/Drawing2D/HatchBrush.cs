@@ -23,6 +23,7 @@ public sealed class HatchBrush : Brush
         HatchStyle = hatchstyle;
         ForegroundColor = foreColor;
         BackgroundColor = backColor;
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>Gets the hatch style of this <see cref="HatchBrush"/> object.</summary>
@@ -41,20 +42,15 @@ public sealed class HatchBrush : Brush
 
     internal override SKPaint CreateSKPaint() => CreateSKPaint(compensateHalfPixel: false);
 
+    internal override bool TryGetCachedShader(bool compensateHalfPixel, out SKShader? shader)
+    {
+        shader = GetOrCreateShader(compensateHalfPixel);
+        return true;
+    }
+
     internal SKPaint CreateSKPaint(bool compensateHalfPixel)
     {
-        if (_cachedShader is null)
-        {
-            using SKBitmap tile = HatchPatternFactory.CreateTile(HatchStyle, ForegroundColor, BackgroundColor);
-            _cachedShader = SKShader.CreateBitmap(tile, SKShaderTileMode.Repeat, SKShaderTileMode.Repeat);
-        }
-
-        SKShader shader = _cachedShader;
-        if (compensateHalfPixel)
-        {
-            shader = _cachedOffsetShader ??= _cachedShader.WithLocalMatrix(SKMatrix.CreateTranslation(-0.5f, -0.5f));
-        }
-
+        SKShader shader = GetOrCreateShader(compensateHalfPixel);
         return new SKPaint
         {
             Shader = shader,
@@ -63,17 +59,30 @@ public sealed class HatchBrush : Brush
         };
     }
 
+    private SKShader GetOrCreateShader(bool compensateHalfPixel)
+    {
+        if (_cachedShader is null)
+        {
+            using SKBitmap tile = HatchPatternFactory.CreateTile(HatchStyle, ForegroundColor, BackgroundColor);
+            _cachedShader = SKShader.CreateBitmap(tile, SKShaderTileMode.Repeat, SKShaderTileMode.Repeat);
+            GC.ReRegisterForFinalize(this);
+        }
+
+        if (compensateHalfPixel)
+        {
+            return _cachedOffsetShader ??= _cachedShader.WithLocalMatrix(SKMatrix.CreateTranslation(-0.5f, -0.5f));
+        }
+
+        return _cachedShader;
+    }
+
     /// <inheritdoc/>
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
-        {
-            _cachedOffsetShader?.Dispose();
-            _cachedOffsetShader = null;
-            _cachedShader?.Dispose();
-            _cachedShader = null;
-        }
-
+        _cachedOffsetShader?.Dispose();
+        _cachedOffsetShader = null;
+        _cachedShader?.Dispose();
+        _cachedShader = null;
         base.Dispose(disposing);
     }
 }

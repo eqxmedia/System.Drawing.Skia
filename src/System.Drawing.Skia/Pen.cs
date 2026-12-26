@@ -40,6 +40,7 @@ public sealed class Pen : MarshalByRefObject, ICloneable, IDisposable
     {
         Color = color;
         Width = width;
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>Initializes a new instance of the <see cref="Pen"/> class with the specified <see cref="Brush"/>.</summary>
@@ -55,6 +56,7 @@ public sealed class Pen : MarshalByRefObject, ICloneable, IDisposable
         Brush = brush;
         Color = brush is SolidBrush sb ? sb.Color : Color.Black;
         Width = width;
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>Gets or sets the color of this <see cref="Pen"/>.</summary>
@@ -188,22 +190,27 @@ public sealed class Pen : MarshalByRefObject, ICloneable, IDisposable
 
     internal SKPaint CreateSKPaint(bool isAntialias, float deviceScale = 1f)
     {
-        var paint = new SKPaint
-        {
-            Color = Color.ToSKColor(),
-            StrokeWidth = ComputeEffectiveStrokeWidth(isAntialias, deviceScale),
-            Style = SKPaintStyle.Stroke,
-            IsAntialias = isAntialias,
-            StrokeCap = MapLineCap(StartCap, EndCap),
-            StrokeJoin = MapLineJoin(LineJoin),
-            StrokeMiter = MiterLimit,
-        };
-
+        SKPaint paint;
         if (Brush is not null and not SolidBrush)
         {
+            // Clone copies the brush shader natively. Reading SKPaint.Shader would allocate a managed
+            // wrapper on every call that can only be reclaimed by the finalizer.
             using SKPaint brushPaint = Brush.CreateSKPaint();
-            paint.Shader = brushPaint.Shader;
+            paint = brushPaint.Clone();
+            paint.ColorFilter = null;
         }
+        else
+        {
+            paint = new SKPaint();
+        }
+
+        paint.Color = Color.ToSKColor();
+        paint.StrokeWidth = ComputeEffectiveStrokeWidth(isAntialias, deviceScale);
+        paint.Style = SKPaintStyle.Stroke;
+        paint.IsAntialias = isAntialias;
+        paint.StrokeCap = MapLineCap(StartCap, EndCap);
+        paint.StrokeJoin = MapLineJoin(LineJoin);
+        paint.StrokeMiter = MiterLimit;
 
         SKPathEffect? pathEffect = GetOrCreateDashPathEffect();
         if (pathEffect is not null)
@@ -255,6 +262,11 @@ public sealed class Pen : MarshalByRefObject, ICloneable, IDisposable
             }
 
             _cachedPathEffect = SKPathEffect.CreateDash(scaled, DashOffset * scale);
+            if (_cachedPathEffect is not null)
+            {
+                GC.ReRegisterForFinalize(this);
+            }
+
             _cachedDashStyle = dashStyle;
             _cachedDashWidth = scale;
             _cachedDashOffset = DashOffset;

@@ -188,4 +188,31 @@ public sealed class PathGradientBrushTests
         Assert.True(center.R > center.B);
         Assert.True(corner.B > corner.R);
     }
+
+    [Fact]
+    public void TryGetCachedShader_CachesAndInvalidatesOnUniformAndNonUniformEllipses()
+    {
+        using var ellipsePath = new GraphicsPath();
+        ellipsePath.AddEllipse(4f, 6f, 48f, 36f);
+        Color[] repeatedSurround = new Color[13];
+        Array.Fill(repeatedSurround, Color.Blue);
+
+        using var brush = new PathGradientBrush(ellipsePath)
+        {
+            CenterColor = Color.Yellow,
+            SurroundColors = repeatedSurround,
+        };
+
+        Assert.True(brush.TryGetCachedShader(compensateHalfPixel: false, out SKShader? s1));
+        Assert.NotNull(s1);
+        Assert.True(brush.TryGetCachedShader(compensateHalfPixel: true, out SKShader? s2));
+        Assert.Same(s1, s2);
+
+        // Mutating SurroundColors to non-uniform values invalidates the cached shader and uses the mesh path.
+        repeatedSurround[3] = Color.Red;
+        brush.SurroundColors = repeatedSurround;
+        Assert.True(brush.TryGetCachedShader(compensateHalfPixel: false, out SKShader? s3));
+        Assert.NotNull(s3);
+        Assert.NotSame(s1, s3);
+    }
 }

@@ -19,18 +19,21 @@ public sealed class Matrix : MarshalByRefObject, IDisposable
     public Matrix()
     {
         _matrix = Matrix3x2.Identity;
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>Initializes a new instance of the <see cref="Matrix"/> class with the specified elements.</summary>
     public Matrix(float m11, float m12, float m21, float m22, float dx, float dy)
     {
         _matrix = new Matrix3x2(m11, m12, m21, m22, dx, dy);
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>Initializes a new instance of the <see cref="Matrix"/> class using the specified <see cref="Matrix3x2"/>.</summary>
     public Matrix(Matrix3x2 matrix)
     {
         _matrix = matrix;
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>Initializes a new instance of the <see cref="Matrix"/> class to the geometric transform defined by the specified rectangle and array of points.</summary>
@@ -43,6 +46,7 @@ public sealed class Matrix : MarshalByRefObject, IDisposable
         }
 
         _matrix = CreateParallelogramMatrix(rect, plgpts[0], plgpts[1], plgpts[2]);
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>Initializes a new instance of the <see cref="Matrix"/> class to the geometric transform defined by the specified rectangle and array of points.</summary>
@@ -59,6 +63,7 @@ public sealed class Matrix : MarshalByRefObject, IDisposable
             new PointF(plgpts[0].X, plgpts[0].Y),
             new PointF(plgpts[1].X, plgpts[1].Y),
             new PointF(plgpts[2].X, plgpts[2].Y));
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>Gets an array of floating-point values that represents the elements of this <see cref="Matrix"/>.</summary>

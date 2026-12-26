@@ -17,7 +17,9 @@ public sealed class LinearGradientBrush : Brush
     private RectangleF _rectangle;
     private Blend? _blend;
     private ColorBlend? _interpolationColors;
+    private WrapMode _wrapMode = WrapMode.Tile;
     private Matrix _transform = new();
+    private SKShader? _cachedShader;
 
     /// <summary>Initializes a new instance of the <see cref="LinearGradientBrush"/> class with the specified points and colors.</summary>
     public LinearGradientBrush(PointF point1, PointF point2, Color color1, Color color2)
@@ -29,6 +31,7 @@ public sealed class LinearGradientBrush : Brush
         float x = MathF.Min(point1.X, point2.X);
         float y = MathF.Min(point1.Y, point2.Y);
         _rectangle = new RectangleF(x, y, MathF.Abs(point2.X - point1.X), MathF.Abs(point2.Y - point1.Y));
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>Initializes a new instance of the <see cref="LinearGradientBrush"/> class with the specified points and colors.</summary>
@@ -67,6 +70,7 @@ public sealed class LinearGradientBrush : Brush
         _color1 = color1;
         _color2 = color2;
         ComputeGradientEndpoints(rect, angle, out _startPoint, out _endPoint);
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>Creates a new instance of the <see cref="LinearGradientBrush"/> class based on a rectangle, starting and ending colors, and an orientation angle.</summary>
@@ -95,6 +99,7 @@ public sealed class LinearGradientBrush : Brush
 
             _color1 = value[0];
             _color2 = value[1];
+            InvalidateShader();
         }
     }
 
@@ -113,6 +118,7 @@ public sealed class LinearGradientBrush : Brush
             ArgumentNullException.ThrowIfNull(value);
             _blend = value;
             _interpolationColors = null;
+            InvalidateShader();
         }
     }
 
@@ -125,11 +131,23 @@ public sealed class LinearGradientBrush : Brush
             ArgumentNullException.ThrowIfNull(value);
             _interpolationColors = value;
             _blend = null;
+            InvalidateShader();
         }
     }
 
     /// <summary>Gets or sets a <see cref="Drawing2D.WrapMode"/> enumeration that indicates the wrap mode for this <see cref="LinearGradientBrush"/>.</summary>
-    public WrapMode WrapMode { get; set; } = WrapMode.Tile;
+    public WrapMode WrapMode
+    {
+        get => _wrapMode;
+        set
+        {
+            if (_wrapMode != value)
+            {
+                _wrapMode = value;
+                InvalidateShader();
+            }
+        }
+    }
 
     /// <summary>Gets or sets a copy of the <see cref="Matrix"/> that defines a local geometric transform for this <see cref="LinearGradientBrush"/>.</summary>
     public Matrix Transform
@@ -140,6 +158,7 @@ public sealed class LinearGradientBrush : Brush
             ArgumentNullException.ThrowIfNull(value);
             _transform.Dispose();
             _transform = value.Clone();
+            InvalidateShader();
         }
     }
 
@@ -151,6 +170,7 @@ public sealed class LinearGradientBrush : Brush
     {
         _blend = GradientShaderHelper.CreateSigmaBellBlend(focus, scale);
         _interpolationColors = null;
+        InvalidateShader();
     }
 
     /// <summary>Creates a linear gradient with a center color and a linear falloff to a single color on both ends.</summary>
@@ -161,34 +181,71 @@ public sealed class LinearGradientBrush : Brush
     {
         _blend = GradientShaderHelper.CreateTriangularBlend(focus, scale);
         _interpolationColors = null;
+        InvalidateShader();
     }
 
     /// <summary>Resets the <see cref="Transform"/> property to identity.</summary>
-    public void ResetTransform() => _transform.Reset();
+    public void ResetTransform()
+    {
+        _transform.Reset();
+        InvalidateShader();
+    }
 
     /// <summary>Multiplies the <see cref="Matrix"/> that represents the local geometric transform of this <see cref="LinearGradientBrush"/> by the specified <see cref="Matrix"/> by prepending the specified <see cref="Matrix"/>.</summary>
-    public void MultiplyTransform(Matrix matrix) => _transform.Multiply(matrix);
+    public void MultiplyTransform(Matrix matrix)
+    {
+        _transform.Multiply(matrix);
+        InvalidateShader();
+    }
 
     /// <summary>Multiplies the <see cref="Matrix"/> that represents the local geometric transform of this <see cref="LinearGradientBrush"/> by the specified <see cref="Matrix"/> in the specified order.</summary>
-    public void MultiplyTransform(Matrix matrix, MatrixOrder order) => _transform.Multiply(matrix, order);
+    public void MultiplyTransform(Matrix matrix, MatrixOrder order)
+    {
+        _transform.Multiply(matrix, order);
+        InvalidateShader();
+    }
 
     /// <summary>Translates the local geometric transform by the specified dimensions.</summary>
-    public void TranslateTransform(float dx, float dy) => _transform.Translate(dx, dy);
+    public void TranslateTransform(float dx, float dy)
+    {
+        _transform.Translate(dx, dy);
+        InvalidateShader();
+    }
 
     /// <summary>Translates the local geometric transform by the specified dimensions in the specified order.</summary>
-    public void TranslateTransform(float dx, float dy, MatrixOrder order) => _transform.Translate(dx, dy, order);
+    public void TranslateTransform(float dx, float dy, MatrixOrder order)
+    {
+        _transform.Translate(dx, dy, order);
+        InvalidateShader();
+    }
 
     /// <summary>Scales the local geometric transform by the specified amounts.</summary>
-    public void ScaleTransform(float sx, float sy) => _transform.Scale(sx, sy);
+    public void ScaleTransform(float sx, float sy)
+    {
+        _transform.Scale(sx, sy);
+        InvalidateShader();
+    }
 
     /// <summary>Scales the local geometric transform by the specified amounts in the specified order.</summary>
-    public void ScaleTransform(float sx, float sy, MatrixOrder order) => _transform.Scale(sx, sy, order);
+    public void ScaleTransform(float sx, float sy, MatrixOrder order)
+    {
+        _transform.Scale(sx, sy, order);
+        InvalidateShader();
+    }
 
     /// <summary>Rotates the local geometric transform by the specified amount.</summary>
-    public void RotateTransform(float angle) => _transform.Rotate(angle);
+    public void RotateTransform(float angle)
+    {
+        _transform.Rotate(angle);
+        InvalidateShader();
+    }
 
     /// <summary>Rotates the local geometric transform by the specified amount in the specified order.</summary>
-    public void RotateTransform(float angle, MatrixOrder order) => _transform.Rotate(angle, order);
+    public void RotateTransform(float angle, MatrixOrder order)
+    {
+        _transform.Rotate(angle, order);
+        InvalidateShader();
+    }
 
     internal override bool HasTranslucentColors
     {
@@ -242,29 +299,60 @@ public sealed class LinearGradientBrush : Brush
         return clone;
     }
 
+    internal override bool TryGetCachedShader(bool compensateHalfPixel, out SKShader? shader)
+    {
+        shader = GetOrCreateShader();
+        return true;
+    }
+
     internal override SKPaint CreateSKPaint()
     {
+        return new SKPaint
+        {
+            Shader = GetOrCreateShader(),
+            Style = SKPaintStyle.Fill,
+            IsAntialias = true,
+        };
+    }
+
+    private SKShader GetOrCreateShader()
+    {
+        if (_cachedShader is not null)
+        {
+            return _cachedShader;
+        }
+
         (SKColor[]? colors, float[]? positions) = GradientShaderHelper.BuildStops(_color1, _color2, _blend, _interpolationColors);
-        var tileMode = GradientShaderHelper.ToSKShaderTileMode(WrapMode);
-        var localMatrix = _transform.ToSKMatrix();
-        var shader = SKShader.CreateLinearGradient(
+        SKShaderTileMode tileMode = GradientShaderHelper.ToSKShaderTileMode(_wrapMode);
+        SKMatrix localMatrix = _transform.ToSKMatrix();
+        _cachedShader = SKShader.CreateLinearGradient(
             _startPoint.ToSKPoint(),
             _endPoint.ToSKPoint(),
             colors,
             positions,
             tileMode,
             localMatrix);
-        return new SKPaint
+        if (_cachedShader is not null)
         {
-            Shader = shader,
-            Style = SKPaintStyle.Fill,
-            IsAntialias = true,
-        };
+            GC.ReRegisterForFinalize(this);
+        }
+
+        return _cachedShader!;
+    }
+
+    private void InvalidateShader()
+    {
+        if (_cachedShader is not null)
+        {
+            _cachedShader.Dispose();
+            _cachedShader = null;
+        }
     }
 
     /// <inheritdoc/>
     protected override void Dispose(bool disposing)
     {
+        InvalidateShader();
         if (disposing)
         {
             _transform.Dispose();

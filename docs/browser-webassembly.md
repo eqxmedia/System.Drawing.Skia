@@ -34,7 +34,7 @@ Add `EQXMedia.System.Drawing.Skia` to your Blazor WebAssembly or `.NET Browser` 
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="EQXMedia.System.Drawing.Skia" Version="1.1.0.1" />
+    <PackageReference Include="EQXMedia.System.Drawing.Skia" Version="1.1.1" />
   </ItemGroup>
 </Project>
 ```
@@ -370,7 +370,7 @@ To run an unmodified third-party library (such as `ScottPlot 4`, `Svg.NET`, or `
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="EQXMedia.System.Drawing.Skia" Version="1.1.0.1" />
+    <PackageReference Include="EQXMedia.System.Drawing.Skia" Version="1.1.1" />
     <PackageReference Include="ScottPlot" Version="4.1.74" />
 
     <!-- Prevent the transitive System.Drawing.Common.dll from overwriting the facade -->

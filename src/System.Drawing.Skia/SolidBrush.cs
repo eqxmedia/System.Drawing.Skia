@@ -8,6 +8,7 @@ public sealed class SolidBrush : Brush
     public SolidBrush(Color color)
     {
         Color = color;
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>Gets or sets the color of this <see cref="SolidBrush"/> object.</summary>

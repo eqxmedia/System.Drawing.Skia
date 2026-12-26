@@ -285,6 +285,27 @@ public sealed class ImageAttributesTests
         Assert.Throws<ObjectDisposedException>(() => attrs.Clone());
     }
 
+    [Fact]
+    public void GetCachedBitmapColorFilter_ReusesFilterUntilMutated()
+    {
+        using var attrs = new ImageAttributes();
+        Assert.Null(attrs.GetCachedBitmapColorFilter());
+
+        attrs.SetGamma(1.4f);
+        SkiaSharp.SKColorFilter? f1 = attrs.GetCachedBitmapColorFilter();
+        Assert.NotNull(f1);
+        SkiaSharp.SKColorFilter? f2 = attrs.GetCachedBitmapColorFilter();
+        Assert.Same(f1, f2);
+
+        attrs.SetGamma(1.8f);
+        SkiaSharp.SKColorFilter? f3 = attrs.GetCachedBitmapColorFilter();
+        Assert.NotNull(f3);
+        Assert.NotSame(f1, f3);
+
+        attrs.ClearGamma();
+        Assert.Null(attrs.GetCachedBitmapColorFilter());
+    }
+
     private static Bitmap CreateSolidBitmap(int width, int height, Color color)
     {
         var bmp = new Bitmap(width, height);

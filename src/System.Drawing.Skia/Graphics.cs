@@ -5,6 +5,7 @@ using System.Drawing.Imaging.Effects;
 using System.Drawing.Internals;
 using System.Drawing.Text;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using SkiaSharp;
 
@@ -31,15 +32,16 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     private const float DeviceInfiniteClipBound = 65_536f;
     private const string MinThreePointsMessage = "At least 3 points are required.";
 
-    private readonly struct SavedGraphicsFrame
+    private struct SavedGraphicsFrame
     {
         public required int StateId { get; init; }
         public required bool IsContainer { get; init; }
+        public required bool ClipsMaterialized { get; set; }
         public required SKMatrix TotalMatrix { get; init; }
         public required SKMatrix ContainerRootMatrix { get; init; }
         public required SKMatrix ContainerBaseMatrix { get; init; }
-        public required SKPath? ContainerClipPath { get; init; }
-        public required SKPath? OwnDeviceClipPath { get; init; }
+        public required SKPath? ContainerClipPath { get; set; }
+        public required SKPath? OwnDeviceClipPath { get; set; }
         public required SmoothingMode SmoothingMode { get; init; }
         public required CompositingMode CompositingMode { get; init; }
         public required CompositingQuality CompositingQuality { get; init; }
@@ -51,7 +53,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         public required float PageScale { get; init; }
         public required Point RenderingOrigin { get; init; }
 
-        public void DisposePaths()
+        public readonly void DisposePaths()
         {
             ContainerClipPath?.Dispose();
             OwnDeviceClipPath?.Dispose();
@@ -60,6 +62,11 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
 
     private readonly SKSurface? _ownedSurface;
     private readonly Image? _targetImage;
+    private readonly SKBitmap? _cachedTargetBitmap;
+    private readonly int _cachedTargetWidth;
+    private readonly int _cachedTargetHeight;
+    private readonly int _cachedTargetRowBytes;
+    private readonly SKColorType _cachedTargetColorType;
     private readonly nint _externalHdc;
     private readonly SKCanvas _canvas;
     private readonly bool _ownsCanvas;
@@ -72,12 +79,15 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     private float _pageScale = 1f;
     private SKPath? _containerClipPath;
     private SKPath? _ownDeviceClipPath;
-    private Stack<SavedGraphicsFrame>? _stateStack;
+    private SKRect? _knownOwnDeviceClipRect;
+    private List<SavedGraphicsFrame>? _stateStack;
     private int _nextStateId;
     private readonly GraphicsPaintCache _paintCache = new();
     private bool _matrixDirty;
     private bool _isPureTranslation;
     private float _cachedDeviceScale;
+    private bool _halfPixelShiftActive;
+    private bool _rawCanvasExposed;
     private nint _activeHdc;
     private bool _disposed;
 
@@ -92,6 +102,19 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     {
         _ownedSurface = ownedSurface;
         _targetImage = targetImage;
+        if (ownedSurface is not null && targetImage?.NativeBitmap is { } tb)
+        {
+            SKColorType ct = tb.ColorType;
+            if (ct is SKColorType.Bgra8888 or SKColorType.Rgba8888 && tb.GetPixels() != IntPtr.Zero)
+            {
+                _cachedTargetBitmap = tb;
+                _cachedTargetWidth = tb.Width;
+                _cachedTargetHeight = tb.Height;
+                _cachedTargetRowBytes = tb.RowBytes;
+                _cachedTargetColorType = ct;
+            }
+        }
+
         _externalHdc = externalHdc;
         _canvas = canvas;
         _ownsCanvas = ownsCanvas;
@@ -173,6 +196,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         get
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            ExitHalfPixelShift();
             if (_containerBaseMatrix.TryInvert(out SKMatrix invBase))
             {
                 return Matrix.FromSKMatrix(invBase.PreConcat(_canvas.TotalMatrix));
@@ -184,6 +208,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             ArgumentNullException.ThrowIfNull(value);
+            ExitHalfPixelShift();
             SKMatrix combined = _containerBaseMatrix.PreConcat(value.ToSKMatrix());
             _canvas.SetMatrix(combined);
             UpdateMatrixMetrics(combined);
@@ -193,6 +218,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     public void ResetTransform()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ExitHalfPixelShift();
         _canvas.SetMatrix(_containerBaseMatrix);
         UpdateMatrixMetrics(_containerBaseMatrix);
     }
@@ -203,6 +229,14 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(matrix);
+        ExitHalfPixelShift();
+        if (order == MatrixOrder.Prepend)
+        {
+            _canvas.Concat(matrix.ToSKMatrix());
+            _matrixDirty = true;
+            return;
+        }
+
         using Matrix current = Transform;
         current.Multiply(matrix, order);
         Transform = current;
@@ -213,6 +247,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     public void TranslateTransform(float dx, float dy, MatrixOrder order)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ExitHalfPixelShift();
         if (order == MatrixOrder.Prepend)
         {
             _canvas.Translate(dx, dy);
@@ -229,6 +264,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     public void ScaleTransform(float sx, float sy, MatrixOrder order)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ExitHalfPixelShift();
         if (order == MatrixOrder.Prepend)
         {
             _canvas.Scale(sx, sy);
@@ -246,6 +282,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     public void RotateTransform(float angle, MatrixOrder order)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ExitHalfPixelShift();
         if (order == MatrixOrder.Prepend)
         {
             _canvas.RotateDegrees(angle);
@@ -262,13 +299,21 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     {
         get
         {
-            using Matrix m = Transform;
-            return m.MatrixElements;
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            ExitHalfPixelShift();
+            SKMatrix world = _containerBaseMatrix.TryInvert(out SKMatrix invBase)
+                ? invBase.PreConcat(_canvas.TotalMatrix)
+                : _canvas.TotalMatrix;
+            return new Matrix3x2(world.ScaleX, world.SkewY, world.SkewX, world.ScaleY, world.TransX, world.TransY);
         }
         set
         {
-            using var m = new Matrix(value);
-            Transform = m;
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            ExitHalfPixelShift();
+            var skWorld = new SKMatrix(value.M11, value.M21, value.M31, value.M12, value.M22, value.M32, 0f, 0f, 1f);
+            SKMatrix combined = _containerBaseMatrix.PreConcat(skWorld);
+            _canvas.SetMatrix(combined);
+            UpdateMatrixMetrics(combined);
         }
     }
 
@@ -287,6 +332,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
                 return Region.FromSKPath(path: null, takeOwnership: false);
             }
 
+            ExitHalfPixelShift();
             var worldPath = new SKPath(_ownDeviceClipPath);
             SKMatrix total = _canvas.TotalMatrix;
             if (!total.IsIdentity && total.TryInvert(out SKMatrix invTotal))
@@ -329,6 +375,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         get
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            ExitHalfPixelShift();
             if (_canvas.IsClipEmpty)
             {
                 return RectangleF.Empty;
@@ -353,6 +400,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         get
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            ExitHalfPixelShift();
             return _canvas.IsClipEmpty;
         }
     }
@@ -365,6 +413,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             throw new InvalidOperationException("Device context handle is already in use; call ReleaseHdc before calling GetHdc again.");
         }
 
+        ExitHalfPixelShift();
         _canvas.Flush();
         _activeHdc = GdiHandleInterop.AcquireHdc(_canvas, _ownedSurface, _targetImage, _dpiX, _dpiY);
         return _activeHdc;
@@ -392,6 +441,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     public void Flush()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ExitHalfPixelShift();
         _canvas.Flush();
         if (_externalHdc != 0 && _ownedSurface is not null)
         {
@@ -472,6 +522,12 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             return;
         }
 
+        if (region.KnownAxisAlignedRect is { } fastRect && combineMode is CombineMode.Replace or CombineMode.Intersect)
+        {
+            SetClip(new RectangleF(fastRect.Left, fastRect.Top, fastRect.Width, fastRect.Height), combineMode);
+            return;
+        }
+
         SKPath devPath = TransformWorldPathToDevice(region.InternalPath);
         ApplyDeviceClipPath(devPath, isNewInfinite: false, combineMode);
     }
@@ -513,21 +569,104 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     public void SetClip(RectangleF rect, CombineMode combineMode)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ExitHalfPixelShift();
         if (rect.Width <= 0f || rect.Height <= 0f)
         {
             ApplyDeviceClipPath(devNew: null, isNewInfinite: false, combineMode);
             return;
         }
 
+        SKMatrix total = _canvas.TotalMatrix;
+        if (combineMode is CombineMode.Replace or CombineMode.Intersect
+            && TryMapAxisAlignedRect(rect.ToSKRect(), total, out SKRect devRect)
+            && TryApplyFastDeviceRectClip(devRect, combineMode, total))
+        {
+            return;
+        }
+
         var worldRectPath = new SKPath { FillType = SKPathFillType.EvenOdd };
         worldRectPath.AddRect(rect.ToSKRect());
-        SKMatrix total = _canvas.TotalMatrix;
         if (!total.IsIdentity)
         {
             worldRectPath.Transform(total);
         }
 
         ApplyDeviceClipPath(worldRectPath, isNewInfinite: false, combineMode);
+    }
+
+    private static bool TryMapAxisAlignedRect(SKRect rect, SKMatrix m, out SKRect mapped)
+    {
+        const float Eps = 1e-6f;
+        if (MathF.Abs(m.SkewX) >= Eps || MathF.Abs(m.SkewY) >= Eps
+            || MathF.Abs(m.Persp0) >= Eps || MathF.Abs(m.Persp1) >= Eps || MathF.Abs(m.Persp2 - 1f) >= Eps)
+        {
+            mapped = default;
+            return false;
+        }
+
+        float x0 = (rect.Left * m.ScaleX) + m.TransX;
+        float x1 = (rect.Right * m.ScaleX) + m.TransX;
+        float y0 = (rect.Top * m.ScaleY) + m.TransY;
+        float y1 = (rect.Bottom * m.ScaleY) + m.TransY;
+        mapped = new SKRect(MathF.Min(x0, x1), MathF.Min(y0, y1), MathF.Max(x0, x1), MathF.Max(y0, y1));
+        return true;
+    }
+
+    private bool TryApplyFastDeviceRectClip(SKRect devRect, CombineMode combineMode, SKMatrix totalMatrix)
+    {
+        if (combineMode == CombineMode.Intersect && _ownDeviceClipPath is not null)
+        {
+            if (_ownDeviceClipPath.IsEmpty)
+            {
+                return true;
+            }
+
+            if (_knownOwnDeviceClipRect is not { } curRect)
+            {
+                return false;
+            }
+
+            SKRect intersected = SKRect.Intersect(curRect, devRect);
+            EnsureStackClipsDetached();
+            if (intersected.Width <= 0f || intersected.Height <= 0f)
+            {
+                SetOwnClipEmpty();
+                _knownOwnDeviceClipRect = null;
+            }
+            else
+            {
+                _ownDeviceClipPath.Reset();
+                _ownDeviceClipPath.AddRect(intersected);
+                _knownOwnDeviceClipRect = intersected;
+            }
+
+            SyncCanvasClipAndMatrix(totalMatrix);
+            return true;
+        }
+
+        EnsureStackClipsDetached();
+        if (devRect.Width <= 0f || devRect.Height <= 0f)
+        {
+            SetOwnClipEmpty();
+            _knownOwnDeviceClipRect = null;
+        }
+        else
+        {
+            if (_ownDeviceClipPath is null)
+            {
+                _ownDeviceClipPath = new SKPath { FillType = SKPathFillType.EvenOdd };
+            }
+            else
+            {
+                _ownDeviceClipPath.Reset();
+            }
+
+            _ownDeviceClipPath.AddRect(devRect);
+            _knownOwnDeviceClipRect = devRect;
+        }
+
+        SyncCanvasClipAndMatrix(totalMatrix);
+        return true;
     }
 
     /// <summary>Resets the clip region of this <see cref="Graphics"/> to an infinite region.</summary>
@@ -539,8 +678,11 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             return;
         }
 
+        ExitHalfPixelShift();
+        EnsureStackClipsDetached();
         _ownDeviceClipPath.Dispose();
         _ownDeviceClipPath = null;
+        _knownOwnDeviceClipRect = null;
         SyncCanvasClipAndMatrix(_canvas.TotalMatrix);
     }
 
@@ -568,10 +710,17 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             return;
         }
 
+        ExitHalfPixelShift();
+        EnsureStackClipsDetached();
         SKMatrix m = _canvas.TotalMatrix;
         float devDx = (m.ScaleX * dx) + (m.SkewX * dy);
         float devDy = (m.SkewY * dx) + (m.ScaleY * dy);
         _ownDeviceClipPath.Offset(devDx, devDy);
+        if (_knownOwnDeviceClipRect is { } r)
+        {
+            _knownOwnDeviceClipRect = new SKRect(r.Left + devDx, r.Top + devDy, r.Right + devDx, r.Bottom + devDy);
+        }
+
         SyncCanvasClipAndMatrix(m);
     }
 
@@ -585,6 +734,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     public bool IsVisible(float x, float y)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ExitHalfPixelShift();
         return !_canvas.IsClipEmpty && _canvas.LocalClipBounds.Contains(x, y);
     }
 
@@ -599,6 +749,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     public bool IsVisible(RectangleF rect)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ExitHalfPixelShift();
         return !_canvas.IsClipEmpty && _canvas.LocalClipBounds.IntersectsWith(rect.ToSKRect());
     }
 
@@ -630,6 +781,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             return;
         }
 
+        ExitHalfPixelShift();
         using SKBitmap captured = ScreenCapture.Capture(sourceX, sourceY, blockRegionSize.Width, blockRegionSize.Height, copyPixelOperation);
         _canvas.DrawBitmap(captured, destinationX, destinationY);
     }
@@ -648,6 +800,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     public void GetContextInfo(out PointF offset)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ExitHalfPixelShift();
         SKMatrix m = _canvas.TotalMatrix;
         offset = new PointF(m.TransX, m.TransY);
     }
@@ -657,6 +810,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     public void GetContextInfo(out PointF offset, out Region? clip)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ExitHalfPixelShift();
         SKMatrix m = _canvas.TotalMatrix;
         offset = new PointF(m.TransX, m.TransY);
         clip = _canvas.IsClipEmpty ? null : Clip;
@@ -680,6 +834,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
 
     private SKPath TransformWorldPathToDevice(SKPath worldPath)
     {
+        ExitHalfPixelShift();
         var devPath = new SKPath(worldPath);
         SKMatrix total = _canvas.TotalMatrix;
         if (!total.IsIdentity)
@@ -716,6 +871,9 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
 
     private void ApplyDeviceClipPath(SKPath? devNew, bool isNewInfinite, CombineMode combineMode)
     {
+        ExitHalfPixelShift();
+        EnsureStackClipsDetached();
+        _knownOwnDeviceClipRect = null;
         bool isNewEmpty = !isNewInfinite && (devNew is null || devNew.IsEmpty);
         bool isCurInfinite = _ownDeviceClipPath is null;
         bool isCurEmpty = !isCurInfinite && _ownDeviceClipPath!.IsEmpty;
@@ -957,6 +1115,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
 
     private void SyncCanvasClipAndMatrix(SKMatrix targetTotalMatrix)
     {
+        _halfPixelShiftActive = false;
         if (_canvas.SaveCount > _baseSaveCount)
         {
             _canvas.RestoreToCount(_baseSaveCount);
@@ -966,18 +1125,24 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         {
             _canvas.Save();
             _canvas.ResetMatrix();
-            ApplySingleDeviceClipToCanvas(_containerClipPath);
-            ApplySingleDeviceClipToCanvas(_ownDeviceClipPath);
+            ApplySingleDeviceClipToCanvas(_containerClipPath, knownRect: null);
+            ApplySingleDeviceClipToCanvas(_ownDeviceClipPath, _knownOwnDeviceClipRect);
         }
 
         _canvas.SetMatrix(targetTotalMatrix);
         UpdateMatrixMetrics(targetTotalMatrix);
     }
 
-    private void ApplySingleDeviceClipToCanvas(SKPath? deviceClip)
+    private void ApplySingleDeviceClipToCanvas(SKPath? deviceClip, SKRect? knownRect)
     {
         if (deviceClip is null)
         {
+            return;
+        }
+
+        if (knownRect is { } fastRect)
+        {
+            _canvas.ClipRect(fastRect, SKClipOperation.Intersect, antialias: false);
             return;
         }
 
@@ -996,18 +1161,40 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         _canvas.ClipPath(deviceClip, SKClipOperation.Intersect, antialias: IsAntialiasEnabled());
     }
 
+    private void EnsureStackClipsDetached()
+    {
+        if (_stateStack is not { Count: > 0 } stack)
+        {
+            return;
+        }
+
+        for (int i = 0; i < stack.Count; i++)
+        {
+            SavedGraphicsFrame frame = stack[i];
+            if (!frame.ClipsMaterialized)
+            {
+                frame.ContainerClipPath = _containerClipPath is not null ? new SKPath(_containerClipPath) : null;
+                frame.OwnDeviceClipPath = _ownDeviceClipPath is not null ? new SKPath(_ownDeviceClipPath) : null;
+                frame.ClipsMaterialized = true;
+                stack[i] = frame;
+            }
+        }
+    }
+
     private int PushStateFrame(bool isContainer)
     {
+        ExitHalfPixelShift();
         int id = ++_nextStateId;
-        (_stateStack ??= new Stack<SavedGraphicsFrame>()).Push(new SavedGraphicsFrame
+        (_stateStack ??= new List<SavedGraphicsFrame>(4)).Add(new SavedGraphicsFrame
         {
             StateId = id,
             IsContainer = isContainer,
+            ClipsMaterialized = isContainer,
             TotalMatrix = _canvas.TotalMatrix,
             ContainerRootMatrix = _containerRootMatrix,
             ContainerBaseMatrix = _containerBaseMatrix,
-            ContainerClipPath = _containerClipPath is not null ? new SKPath(_containerClipPath) : null,
-            OwnDeviceClipPath = _ownDeviceClipPath is not null ? new SKPath(_ownDeviceClipPath) : null,
+            ContainerClipPath = isContainer && _containerClipPath is not null ? new SKPath(_containerClipPath) : null,
+            OwnDeviceClipPath = isContainer && _ownDeviceClipPath is not null ? new SKPath(_ownDeviceClipPath) : null,
             SmoothingMode = SmoothingMode,
             CompositingMode = CompositingMode,
             CompositingQuality = CompositingQuality,
@@ -1024,12 +1211,15 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
 
     private int PushContainerFrame(SKMatrix relativeMapping)
     {
+        ExitHalfPixelShift();
+        EnsureStackClipsDetached();
         int id = PushStateFrame(isContainer: true);
         SKPath? effectiveClip = CloneEffectiveDeviceClipPath();
         _containerClipPath?.Dispose();
         _containerClipPath = effectiveClip;
         _ownDeviceClipPath?.Dispose();
         _ownDeviceClipPath = null;
+        _knownOwnDeviceClipRect = null;
 
         SKMatrix newBase = _canvas.TotalMatrix.PreConcat(relativeMapping);
         _containerRootMatrix = newBase;
@@ -1042,43 +1232,35 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
 
     private void PopStateFrame(int targetStateId, bool expectContainer)
     {
-        if (_stateStack is null || _stateStack.Count == 0)
+        ExitHalfPixelShift();
+        if (_stateStack is not { Count: > 0 } stack)
         {
             return;
         }
 
-        bool found = false;
-        foreach (SavedGraphicsFrame candidate in _stateStack)
+        int targetIndex = -1;
+        for (int i = stack.Count - 1; i >= 0; i--)
         {
-            if (candidate.StateId == targetStateId && candidate.IsContainer == expectContainer)
+            if (stack[i].StateId == targetStateId && stack[i].IsContainer == expectContainer)
             {
-                found = true;
+                targetIndex = i;
                 break;
             }
         }
 
-        if (!found)
+        if (targetIndex < 0)
         {
             return;
         }
 
-        SavedGraphicsFrame restored = default;
-        while (_stateStack.Count > 0)
+        for (int i = stack.Count - 1; i > targetIndex; i--)
         {
-            SavedGraphicsFrame popped = _stateStack.Pop();
-            if (popped.StateId == targetStateId && popped.IsContainer == expectContainer)
-            {
-                restored = popped;
-                break;
-            }
-
-            popped.DisposePaths();
+            stack[i].DisposePaths();
         }
 
-        _containerClipPath?.Dispose();
-        _containerClipPath = restored.ContainerClipPath;
-        _ownDeviceClipPath?.Dispose();
-        _ownDeviceClipPath = restored.OwnDeviceClipPath;
+        SavedGraphicsFrame restored = stack[targetIndex];
+        stack.RemoveRange(targetIndex, stack.Count - targetIndex);
+
         _containerRootMatrix = restored.ContainerRootMatrix;
         _containerBaseMatrix = restored.ContainerBaseMatrix;
         SmoothingMode = restored.SmoothingMode;
@@ -1091,6 +1273,20 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         _pageUnit = restored.PageUnit;
         _pageScale = restored.PageScale;
         RenderingOrigin = restored.RenderingOrigin;
+
+        if (!restored.ClipsMaterialized)
+        {
+            _canvas.SetMatrix(restored.TotalMatrix);
+            UpdateMatrixMetrics(restored.TotalMatrix);
+            return;
+        }
+
+        EnsureStackClipsDetached();
+        _containerClipPath?.Dispose();
+        _containerClipPath = restored.ContainerClipPath;
+        _ownDeviceClipPath?.Dispose();
+        _ownDeviceClipPath = restored.OwnDeviceClipPath;
+        _knownOwnDeviceClipRect = null;
         SyncCanvasClipAndMatrix(restored.TotalMatrix);
     }
 
@@ -1130,19 +1326,14 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(pen);
         ArgumentNullException.ThrowIfNull(path);
+        EnsureHalfPixelShift();
         SKPaint paint = AcquireStrokePaint(pen, out bool ownsPaint);
-        bool shifted = BeginStrokeTransform();
         try
         {
             _canvas.DrawPath(path.GetSKPath(), paint);
         }
         finally
         {
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -1155,7 +1346,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(brush);
         ArgumentNullException.ThrowIfNull(path);
-        bool shifted = BeginStrokeTransform();
+        bool shifted = EnsureHalfPixelShift();
         SKPaint paint = AcquireFillPaint(brush, IsAntialiasEnabled(), shifted, out bool ownsPaint);
         try
         {
@@ -1163,11 +1354,6 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
         finally
         {
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -1185,6 +1371,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             return;
         }
 
+        ExitHalfPixelShift();
         SKPaint paint = AcquireFillPaint(brush, isAntialias: false, out bool ownsPaint);
         try
         {
@@ -1222,6 +1409,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(image);
+        ExitHalfPixelShift();
         if (image.NativePicture is { } pic)
         {
             int pw = Math.Max(1, image.Width);
@@ -1238,7 +1426,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         if (image.GetCachedSKImage() is { } skImg)
         {
             var dest = rect.ToSKRect();
-            SKPaint? blitPaint = GetSimpleBlitPaint(skImg);
+            SKPaint? blitPaint = GetSimpleBlitPaint(image, skImg);
             EnsureMatrixMetrics();
             if (_isPureTranslation
                 && MathF.Abs(dest.Width - skImg.Width) < 0.01f
@@ -1300,14 +1488,14 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         public required SKBlender? GammaBlender { get; init; }
     }
 
-    private SKPaint? GetSimpleBlitPaint(SKImage skImg)
+    private SKPaint? GetSimpleBlitPaint(Image image, SKImage skImg)
     {
         if (CompositingMode == CompositingMode.SourceCopy)
         {
             return s_sourceCopyPaint;
         }
 
-        return skImg.AlphaType != SKAlphaType.Opaque && IsGammaCompositingEnabled()
+        return skImg.AlphaType != SKAlphaType.Opaque && !image.IsCachedImageOpaque && IsGammaCompositingEnabled()
             ? GammaCompositingHelper.BlitPaint
             : null;
     }
@@ -1324,6 +1512,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(image);
+        ExitHalfPixelShift();
         if (image.NativePicture is { } pic && image.NativeBitmap is null)
         {
             DrawPictureSubRect(pic, destRect, srcX, srcY, srcWidth, srcHeight);
@@ -1345,12 +1534,22 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         SKRect dstRect = destRect.ToSKRect();
 
         bool preFilterTexels = imageAttr is not null && imageAttr.RequiresPreSamplingFilter();
-        using SKColorFilter? colorFilter = preFilterTexels ? null : imageAttr?.CreateSKColorFilter();
-        using SKBitmap? preFilteredBmp = preFilterTexels ? imageAttr!.PreFilterBitmapCpu(bmp) : null;
+        bool preFilteredAllOpaque = false;
+        SKColorFilter? colorFilter = preFilterTexels ? null : imageAttr?.GetCachedBitmapColorFilter();
+        using SKBitmap? preFilteredBmp = preFilterTexels ? imageAttr!.PreFilterBitmapCpu(bmp, out preFilteredAllOpaque) : null;
 
         SKBitmap sourceBmp = preFilteredBmp ?? bmp;
+        bool useCachedImage = preFilteredBmp is null;
+        bool isTiled = CanUseTiledWrap(imageAttr, srcRect, dstRect);
+        bool cachedSourceOpaque = useCachedImage && image.GetCachedSKImage() is not null && image.IsCachedImageOpaque;
+        bool filterPreservesOpaque = imageAttr is null || !imageAttr.CanReduceAlpha();
+        bool tiledEdgesOpaque = !isTiled || (EnsureMatrixIsPureTranslation() && IsIntegerAlignedRect(dstRect));
+        bool isGuaranteedOpaque = tiledEdgesOpaque
+            && (sourceBmp.AlphaType == SKAlphaType.Opaque
+                || (preFilterTexels && preFilteredAllOpaque && colorFilter is null)
+                || (cachedSourceOpaque && filterPreservesOpaque));
         bool isSourceCopy = CompositingMode == CompositingMode.SourceCopy;
-        SKBlender? gammaBlender = !isSourceCopy && (imageAttr is not null || sourceBmp.AlphaType != SKAlphaType.Opaque) && IsGammaCompositingEnabled()
+        SKBlender? gammaBlender = !isSourceCopy && !isGuaranteedOpaque && (imageAttr is not null || sourceBmp.AlphaType != SKAlphaType.Opaque) && IsGammaCompositingEnabled()
             ? GammaCompositingHelper.SrcOverBlender
             : null;
         var options = new ImageBlitOptions
@@ -1363,8 +1562,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             GammaBlender = gammaBlender,
         };
 
-        bool useCachedImage = preFilteredBmp is null;
-        if (CanUseTiledWrap(imageAttr, srcRect, dstRect))
+        if (isTiled)
         {
             DrawTiledImage(image, sourceBmp, useCachedImage, imageAttr!.WrapMode, in options);
             return;
@@ -1372,6 +1570,18 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
 
         DrawStandardImage(image, sourceBmp, useCachedImage, in options);
     }
+
+    private bool EnsureMatrixIsPureTranslation()
+    {
+        EnsureMatrixMetrics();
+        return _isPureTranslation;
+    }
+
+    private static bool IsIntegerAlignedRect(SKRect rect)
+        => MathF.Abs(rect.Left - MathF.Round(rect.Left)) < 0.001f
+            && MathF.Abs(rect.Top - MathF.Round(rect.Top)) < 0.001f
+            && MathF.Abs(rect.Right - MathF.Round(rect.Right)) < 0.001f
+            && MathF.Abs(rect.Bottom - MathF.Round(rect.Bottom)) < 0.001f;
 
     private void DrawPictureSubRect(SKPicture pic, RectangleF destRect, float srcX, float srcY, float srcWidth, float srcHeight)
     {
@@ -1499,6 +1709,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             return;
         }
 
+        ExitHalfPixelShift();
         _canvas.Save();
         if (transform is not null)
         {
@@ -1522,7 +1733,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             using var inputFilter = SKImageFilter.CreateShader(shader);
             using SKImageFilter? imageFilter = effect.CreateImageFilter(inputFilter);
             using SKColorFilter? effectColorFilter = effect.CreateColorFilter();
-            using SKColorFilter? attrColorFilter = effectColorFilter is null ? imageAttr?.CreateSKColorFilter() : null;
+            SKColorFilter? attrColorFilter = effectColorFilter is null ? imageAttr?.GetCachedBitmapColorFilter() : null;
             using var paint = new SKPaint
             {
                 ImageFilter = imageFilter,
@@ -1534,7 +1745,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         else
         {
             using SKColorFilter? effectColorFilter = effect.CreateColorFilter();
-            using SKColorFilter? attrColorFilter = effectColorFilter is null ? imageAttr?.CreateSKColorFilter() : null;
+            SKColorFilter? attrColorFilter = effectColorFilter is null ? imageAttr?.GetCachedBitmapColorFilter() : null;
             using var paint = new SKPaint
             {
                 ColorFilter = effectColorFilter ?? attrColorFilter,
@@ -1638,6 +1849,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             return;
         }
 
+        ExitHalfPixelShift();
         PointF p0 = destPoints[0];
         PointF p1 = destPoints[1];
         PointF p2 = destPoints[2];
@@ -1687,6 +1899,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(icon);
+        ExitHalfPixelShift();
         _canvas.Save();
         _canvas.ClipRect(targetRect.ToSKRect());
         _canvas.DrawBitmap(icon.NativeBitmap, targetRect.X, targetRect.Y);
@@ -1925,7 +2138,8 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
                 .PreConcat(SKMatrix.CreateTranslation(-effSrcX, -effSrcY));
         }
 
-        using SKColorFilter? filter = imageAttr?.CreateSKColorFilter();
+        ExitHalfPixelShift();
+        SKColorFilter? filter = imageAttr?.GetCachedBitmapColorFilter();
         using SKPaint? layerPaint = filter is not null ? new SKPaint { ColorFilter = filter } : null;
 
         int savedCount = layerPaint is not null ? _canvas.SaveLayer(layerPaint) : _canvas.Save();
@@ -1972,6 +2186,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         ArgumentNullException.ThrowIfNull(cachedBitmap);
         if (cachedBitmap.NativeImage is { } img)
         {
+            ExitHalfPixelShift();
             _canvas.DrawImage(img, x, y);
         }
     }
@@ -1980,6 +2195,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(icon);
+        ExitHalfPixelShift();
         _canvas.DrawBitmap(icon.NativeBitmap, x, y);
     }
 
@@ -1987,6 +2203,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(icon);
+        ExitHalfPixelShift();
         _canvas.DrawBitmap(icon.NativeBitmap, targetRect.ToSKRect());
     }
 
@@ -2052,6 +2269,8 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     internal SKCanvas GetSKCanvas()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ExitHalfPixelShift();
+        _rawCanvasExposed = true;
         _matrixDirty = true;
         return _canvas;
     }
@@ -2060,6 +2279,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     public void Clear(Color color)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ExitHalfPixelShift();
         _canvas.Clear(color.ToSKColor());
     }
 
@@ -2074,7 +2294,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         ArgumentNullException.ThrowIfNull(pen);
         SKPaint paint = AcquireStrokePaint(pen, out bool ownsPaint);
         bool explicitCaps = pen.RequiresExplicitLineCaps;
-        if (!explicitCaps && CanInlineHalfPixelShift(ownsPaint))
+        if (!_halfPixelShiftActive && !explicitCaps && CanInlineHalfPixelShift(ownsPaint))
         {
             try
             {
@@ -2090,7 +2310,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             return;
         }
 
-        bool shifted = BeginStrokeTransform();
+        EnsureHalfPixelShift();
         SKStrokeCap previousCap = paint.StrokeCap;
         try
         {
@@ -2111,11 +2331,6 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             if (explicitCaps)
             {
                 paint.StrokeCap = previousCap;
-            }
-
-            if (shifted)
-            {
-                _canvas.Restore();
             }
 
             if (ownsPaint)
@@ -2143,7 +2358,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(pen);
         SKPaint paint = AcquireStrokePaint(pen, out bool ownsPaint);
-        if (CanInlineHalfPixelShift(ownsPaint))
+        if (!_halfPixelShiftActive && CanInlineHalfPixelShift(ownsPaint))
         {
             try
             {
@@ -2159,18 +2374,13 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             return;
         }
 
-        bool shifted = BeginStrokeTransform();
+        EnsureHalfPixelShift();
         try
         {
             _canvas.DrawRect(x, y, width, height, paint);
         }
         finally
         {
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -2192,19 +2402,14 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(pen);
+        EnsureHalfPixelShift();
         SKPaint paint = AcquireStrokePaint(pen, out bool ownsPaint);
-        bool shifted = BeginStrokeTransform();
         try
         {
             _canvas.DrawRoundRect(rect.ToSKRect(), radius.Width, radius.Height, paint);
         }
         finally
         {
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -2219,6 +2424,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(brush);
+        ExitHalfPixelShift();
         SKPaint paint = AcquireFillPaint(brush, IsAntialiasEnabled(), out bool ownsPaint);
         try
         {
@@ -2242,7 +2448,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(brush);
-        if (brush is SolidBrush && ShouldApplyHalfPixelShift())
+        if (!_halfPixelShiftActive && brush is SolidBrush && ShouldApplyHalfPixelShift())
         {
             EnsureMatrixMetrics();
             if (_isPureTranslation)
@@ -2253,7 +2459,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             }
         }
 
-        bool shifted = BeginStrokeTransform();
+        bool shifted = EnsureHalfPixelShift();
         SKPaint paint = AcquireFillPaint(brush, IsAntialiasEnabled(), shifted, out bool ownsPaint);
         try
         {
@@ -2261,11 +2467,6 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
         finally
         {
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -2287,7 +2488,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(pen);
         SKPaint paint = AcquireStrokePaint(pen, out bool ownsPaint);
-        if (CanInlineHalfPixelShift(ownsPaint))
+        if (!_halfPixelShiftActive && CanInlineHalfPixelShift(ownsPaint))
         {
             try
             {
@@ -2303,18 +2504,13 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             return;
         }
 
-        bool shifted = BeginStrokeTransform();
+        EnsureHalfPixelShift();
         try
         {
             _canvas.DrawOval(SKRect.Create(x, y, width, height), paint);
         }
         finally
         {
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -2339,7 +2535,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(brush);
-        if (brush is SolidBrush && ShouldApplyHalfPixelShift())
+        if (!_halfPixelShiftActive && brush is SolidBrush && ShouldApplyHalfPixelShift())
         {
             EnsureMatrixMetrics();
             if (_isPureTranslation)
@@ -2350,7 +2546,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             }
         }
 
-        bool shifted = BeginStrokeTransform();
+        bool shifted = EnsureHalfPixelShift();
         SKPaint paint = AcquireFillPaint(brush, IsAntialiasEnabled(), shifted, out bool ownsPaint);
         try
         {
@@ -2358,11 +2554,6 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
         finally
         {
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -2387,7 +2578,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(pen);
         SKPaint paint = AcquireStrokePaint(pen, out bool ownsPaint);
-        bool shifted = BeginStrokeTransform();
+        EnsureHalfPixelShift();
         bool explicitCaps = MathF.Abs(sweepAngle) < 360f && sweepAngle != 0f && pen.RequiresExplicitLineCaps;
         SKStrokeCap previousCap = paint.StrokeCap;
         try
@@ -2422,11 +2613,6 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
                 paint.StrokeCap = previousCap;
             }
 
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -2448,7 +2634,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(pen);
         SKPaint paint = AcquireStrokePaint(pen, out bool ownsPaint);
-        bool shifted = BeginStrokeTransform();
+        EnsureHalfPixelShift();
         try
         {
             using SKPath path = BuildPiePath(x, y, width, height, startAngle, sweepAngle);
@@ -2456,11 +2642,6 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
         finally
         {
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -2481,7 +2662,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(brush);
-        bool shifted = BeginStrokeTransform();
+        bool shifted = EnsureHalfPixelShift();
         SKPaint paint = AcquireFillPaint(brush, IsAntialiasEnabled(), shifted, out bool ownsPaint);
         try
         {
@@ -2490,11 +2671,6 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
         finally
         {
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -2516,7 +2692,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(pen);
         SKPaint paint = AcquireStrokePaint(pen, out bool ownsPaint);
-        bool shifted = BeginStrokeTransform();
+        EnsureHalfPixelShift();
         try
         {
             using var path = new SKPath();
@@ -2526,11 +2702,6 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
         finally
         {
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -2566,7 +2737,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
 
         SKPaint paint = AcquireStrokePaint(pen, out bool ownsPaint);
-        bool shifted = BeginStrokeTransform();
+        EnsureHalfPixelShift();
         try
         {
             using var path = new SKPath();
@@ -2580,11 +2751,6 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
         finally
         {
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -2602,7 +2768,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
 
         SKPaint paint = AcquireStrokePaint(pen, out bool ownsPaint);
-        bool shifted = BeginStrokeTransform();
+        EnsureHalfPixelShift();
         try
         {
             using var path = new SKPath();
@@ -2616,11 +2782,6 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
         finally
         {
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -2659,7 +2820,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
 
         SKPaint paint = AcquireStrokePaint(pen, out bool ownsPaint);
-        bool shifted = BeginStrokeTransform();
+        EnsureHalfPixelShift();
         try
         {
             using SKPath path = BuildPolyPath(points, close: false);
@@ -2667,11 +2828,6 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
         finally
         {
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -2690,7 +2846,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
 
         SKPaint paint = AcquireStrokePaint(pen, out bool ownsPaint);
-        bool shifted = BeginStrokeTransform();
+        EnsureHalfPixelShift();
         try
         {
             using SKPath path = BuildPolyPath(points, close: false);
@@ -2698,11 +2854,6 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
         finally
         {
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -2741,7 +2892,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
 
         SKPaint paint = AcquireStrokePaint(pen, out bool ownsPaint);
-        bool shifted = BeginStrokeTransform();
+        EnsureHalfPixelShift();
         try
         {
             using SKPath path = BuildPolyPath(points, close: true);
@@ -2749,11 +2900,6 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
         finally
         {
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -2772,7 +2918,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
 
         SKPaint paint = AcquireStrokePaint(pen, out bool ownsPaint);
-        bool shifted = BeginStrokeTransform();
+        EnsureHalfPixelShift();
         try
         {
             using SKPath path = BuildPolyPath(points, close: true);
@@ -2780,11 +2926,6 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
         finally
         {
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -2813,7 +2954,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             return;
         }
 
-        bool shifted = BeginStrokeTransform();
+        bool shifted = EnsureHalfPixelShift();
         SKPaint paint = AcquireFillPaint(brush, IsAntialiasEnabled(), shifted, out bool ownsPaint);
         try
         {
@@ -2822,11 +2963,6 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
         finally
         {
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -2855,7 +2991,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             return;
         }
 
-        bool shifted = BeginStrokeTransform();
+        bool shifted = EnsureHalfPixelShift();
         SKPaint paint = AcquireFillPaint(brush, IsAntialiasEnabled(), shifted, out bool ownsPaint);
         try
         {
@@ -2864,11 +3000,6 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
         finally
         {
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -2912,7 +3043,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         ArgumentNullException.ThrowIfNull(pen);
         ValidateCurveSegments(points.Length, offset, numberOfSegments);
         SKPaint paint = AcquireStrokePaint(pen, out bool ownsPaint);
-        bool shifted = BeginStrokeTransform();
+        EnsureHalfPixelShift();
         try
         {
             using SKPath path = PathGeometryHelper.BuildCardinalSplineSKPath(points, offset, numberOfSegments, tension, closed: false);
@@ -2920,11 +3051,6 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
         finally
         {
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -2974,7 +3100,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         ArgumentNullException.ThrowIfNull(pen);
         ValidateCurveSegments(points.Length, offset, numberOfSegments);
         SKPaint paint = AcquireStrokePaint(pen, out bool ownsPaint);
-        bool shifted = BeginStrokeTransform();
+        EnsureHalfPixelShift();
         try
         {
             using SKPath path = PathGeometryHelper.BuildCardinalSplineSKPath(points, offset, numberOfSegments, tension, closed: false);
@@ -2982,11 +3108,6 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
         finally
         {
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -3016,7 +3137,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
 
         SKPaint paint = AcquireStrokePaint(pen, out bool ownsPaint);
-        bool shifted = BeginStrokeTransform();
+        EnsureHalfPixelShift();
         try
         {
             using SKPath path = PathGeometryHelper.BuildCardinalSplineSKPath(points, 0, points.Length, tension, closed: true, fillmode);
@@ -3024,11 +3145,6 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
         finally
         {
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -3058,7 +3174,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
 
         SKPaint paint = AcquireStrokePaint(pen, out bool ownsPaint);
-        bool shifted = BeginStrokeTransform();
+        EnsureHalfPixelShift();
         try
         {
             using SKPath path = PathGeometryHelper.BuildCardinalSplineSKPath(points, 0, points.Length, tension, closed: true, fillmode);
@@ -3066,11 +3182,6 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
         finally
         {
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -3105,7 +3216,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             throw new ArgumentException(MinThreePointsMessage, nameof(points));
         }
 
-        bool shifted = BeginStrokeTransform();
+        bool shifted = EnsureHalfPixelShift();
         SKPaint paint = AcquireFillPaint(brush, IsAntialiasEnabled(), shifted, out bool ownsPaint);
         try
         {
@@ -3114,11 +3225,6 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
         finally
         {
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -3153,7 +3259,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             throw new ArgumentException(MinThreePointsMessage, nameof(points));
         }
 
-        bool shifted = BeginStrokeTransform();
+        bool shifted = EnsureHalfPixelShift();
         SKPaint paint = AcquireFillPaint(brush, IsAntialiasEnabled(), shifted, out bool ownsPaint);
         try
         {
@@ -3162,11 +3268,6 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
         finally
         {
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -3201,7 +3302,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
 
         SKPaint paint = AcquireStrokePaint(pen, out bool ownsPaint);
-        bool shifted = BeginStrokeTransform();
+        EnsureHalfPixelShift();
         try
         {
             foreach (Rectangle r in rects)
@@ -3211,11 +3312,6 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
         finally
         {
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -3234,7 +3330,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
 
         SKPaint paint = AcquireStrokePaint(pen, out bool ownsPaint);
-        bool shifted = BeginStrokeTransform();
+        EnsureHalfPixelShift();
         try
         {
             foreach (RectangleF r in rects)
@@ -3244,11 +3340,6 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
         finally
         {
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -3282,7 +3373,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             return;
         }
 
-        bool shifted = BeginStrokeTransform();
+        bool shifted = EnsureHalfPixelShift();
         SKPaint paint = AcquireFillPaint(brush, IsAntialiasEnabled(), shifted, out bool ownsPaint);
         try
         {
@@ -3293,11 +3384,6 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
         finally
         {
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -3315,7 +3401,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             return;
         }
 
-        bool shifted = BeginStrokeTransform();
+        bool shifted = EnsureHalfPixelShift();
         SKPaint paint = AcquireFillPaint(brush, IsAntialiasEnabled(), shifted, out bool ownsPaint);
         try
         {
@@ -3326,11 +3412,6 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
         finally
         {
-            if (shifted)
-            {
-                _canvas.Restore();
-            }
-
             if (ownsPaint)
             {
                 paint.Dispose();
@@ -3411,50 +3492,59 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
 
     /// <summary>Draws the specified text string at the specified location with the specified formatting.</summary>
     public void DrawString(string? s, Font font, Brush brush, float x, float y, StringFormat? format)
-        => DrawString(s.AsSpan(), font, brush, new RectangleF(x, y, 0f, 0f), format);
+        => DrawStringCore(s.AsSpan(), s, font, brush, new RectangleF(x, y, 0f, 0f), format);
 
     /// <summary>Draws the specified text span at the specified location with the specified formatting.</summary>
     public void DrawString(ReadOnlySpan<char> s, Font font, Brush brush, float x, float y, StringFormat? format)
-        => DrawString(s, font, brush, new RectangleF(x, y, 0f, 0f), format);
+        => DrawStringCore(s, originalString: null, font, brush, new RectangleF(x, y, 0f, 0f), format);
 
     /// <summary>Draws the specified text string at the specified location.</summary>
     public void DrawString(string? s, Font font, Brush brush, float x, float y)
-        => DrawString(s.AsSpan(), font, brush, new RectangleF(x, y, 0f, 0f), null);
+        => DrawStringCore(s.AsSpan(), s, font, brush, new RectangleF(x, y, 0f, 0f), null);
 
     /// <summary>Draws the specified text span at the specified location.</summary>
     public void DrawString(ReadOnlySpan<char> s, Font font, Brush brush, float x, float y)
-        => DrawString(s, font, brush, new RectangleF(x, y, 0f, 0f), null);
+        => DrawStringCore(s, originalString: null, font, brush, new RectangleF(x, y, 0f, 0f), null);
 
     /// <summary>Draws the specified text string at the specified location.</summary>
     public void DrawString(string? s, Font font, Brush brush, PointF point)
-        => DrawString(s.AsSpan(), font, brush, new RectangleF(point.X, point.Y, 0f, 0f), null);
+        => DrawStringCore(s.AsSpan(), s, font, brush, new RectangleF(point.X, point.Y, 0f, 0f), null);
 
     /// <summary>Draws the specified text span at the specified location.</summary>
     public void DrawString(ReadOnlySpan<char> s, Font font, Brush brush, PointF point)
-        => DrawString(s, font, brush, new RectangleF(point.X, point.Y, 0f, 0f), null);
+        => DrawStringCore(s, originalString: null, font, brush, new RectangleF(point.X, point.Y, 0f, 0f), null);
 
     /// <summary>Draws the specified text string at the specified location with the specified formatting.</summary>
     public void DrawString(string? s, Font font, Brush brush, PointF point, StringFormat? format)
-        => DrawString(s.AsSpan(), font, brush, new RectangleF(point.X, point.Y, 0f, 0f), format);
+        => DrawStringCore(s.AsSpan(), s, font, brush, new RectangleF(point.X, point.Y, 0f, 0f), format);
 
     /// <summary>Draws the specified text span at the specified location with the specified formatting.</summary>
     public void DrawString(ReadOnlySpan<char> s, Font font, Brush brush, PointF point, StringFormat? format)
-        => DrawString(s, font, brush, new RectangleF(point.X, point.Y, 0f, 0f), format);
+        => DrawStringCore(s, originalString: null, font, brush, new RectangleF(point.X, point.Y, 0f, 0f), format);
 
     /// <summary>Draws the specified text string in the specified rectangle.</summary>
     public void DrawString(string? s, Font font, Brush brush, RectangleF layoutRectangle)
-        => DrawString(s.AsSpan(), font, brush, layoutRectangle, null);
+        => DrawStringCore(s.AsSpan(), s, font, brush, layoutRectangle, null);
 
     /// <summary>Draws the specified text span in the specified rectangle.</summary>
     public void DrawString(ReadOnlySpan<char> s, Font font, Brush brush, RectangleF layoutRectangle)
-        => DrawString(s, font, brush, layoutRectangle, null);
+        => DrawStringCore(s, originalString: null, font, brush, layoutRectangle, null);
 
     /// <summary>Draws the specified text string in the specified rectangle with the specified formatting.</summary>
     public void DrawString(string? s, Font font, Brush brush, RectangleF layoutRectangle, StringFormat? format)
-        => DrawString(s.AsSpan(), font, brush, layoutRectangle, format);
+        => DrawStringCore(s.AsSpan(), s, font, brush, layoutRectangle, format);
 
     /// <summary>Draws the specified text span in the specified rectangle with the specified formatting.</summary>
     public void DrawString(ReadOnlySpan<char> s, Font font, Brush brush, RectangleF layoutRectangle, StringFormat? format)
+        => DrawStringCore(s, originalString: null, font, brush, layoutRectangle, format);
+
+    private void DrawStringCore(
+        ReadOnlySpan<char> s,
+        string? originalString,
+        Font font,
+        Brush brush,
+        RectangleF layoutRectangle,
+        StringFormat? format)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(font);
@@ -3464,10 +3554,40 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             return;
         }
 
+        ExitHalfPixelShift();
         SKPaint paint = AcquireFillPaint(brush, isAntialias: true, compensateHalfPixel: false, out bool ownsPaint, allowGammaCompositing: false);
         try
         {
-            TextLayoutEngine.Draw(_canvas, s, font, paint, layoutRectangle, format, TextRenderingHint, _dpiY, _ownedSurface, TextContrast);
+            bool isSolid = false;
+            SKColor solidColor = default;
+            if (brush is SolidBrush solidBrush)
+            {
+                isSolid = true;
+                solidColor = solidBrush.Color.ToSKColor();
+            }
+
+            SKBitmap? targetBmp = _ownedSurface is not null ? _targetImage?.NativeBitmap : null;
+            bool hasTargetBmpInfo = _cachedTargetBitmap is not null && ReferenceEquals(_cachedTargetBitmap, targetBmp);
+            var fastCtx = new TextDrawFastContext
+            {
+                TextRenderingHint = TextRenderingHint,
+                DpiY = _dpiY,
+                OriginalString = originalString,
+                Surface = _ownedSurface,
+                TargetBitmap = targetBmp,
+                HasTargetBitmapInfo = hasTargetBmpInfo,
+                TargetWidth = _cachedTargetWidth,
+                TargetHeight = _cachedTargetHeight,
+                TargetRowBytes = _cachedTargetRowBytes,
+                TargetColorType = _cachedTargetColorType,
+                IsKnownUnclipped = _ownedSurface is not null && !_rawCanvasExposed && _containerClipPath is null && _ownDeviceClipPath is null,
+                IsKnownSolidSrcOver = isSolid && CompositingMode == CompositingMode.SourceOver,
+                KnownSolidColor = solidColor,
+                PaintHasNoEffects = isSolid,
+                EffectWrappersAreUnshared = ownsPaint,
+                TextContrast = TextContrast,
+            };
+            TextLayoutEngine.Draw(_canvas, s, font, paint, layoutRectangle, format, in fastCtx);
         }
         finally
         {
@@ -3480,58 +3600,68 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
 
     /// <summary>Measures the specified string when drawn with the specified <see cref="Font"/>.</summary>
     public SizeF MeasureString(string? text, Font font)
-        => MeasureString(text.AsSpan(), font, SizeF.Empty, null, out _, out _);
+        => MeasureStringCore(text.AsSpan(), text, font, SizeF.Empty, null, out _, out _);
 
     /// <summary>Measures the specified text span when drawn with the specified <see cref="Font"/>.</summary>
     public SizeF MeasureString(ReadOnlySpan<char> text, Font font)
-        => MeasureString(text, font, SizeF.Empty, null, out _, out _);
+        => MeasureStringCore(text, originalString: null, font, SizeF.Empty, null, out _, out _);
 
     /// <summary>Measures the specified string when drawn with the specified <see cref="Font"/> and maximum width.</summary>
     public SizeF MeasureString(string? text, Font font, int width)
-        => MeasureString(text.AsSpan(), font, new SizeF(width, 999999f), null, out _, out _);
+        => MeasureStringCore(text.AsSpan(), text, font, new SizeF(width, 999999f), null, out _, out _);
 
     /// <summary>Measures the specified text span when drawn with the specified <see cref="Font"/> and maximum width.</summary>
     public SizeF MeasureString(ReadOnlySpan<char> text, Font font, int width)
-        => MeasureString(text, font, new SizeF(width, 999999f), null, out _, out _);
+        => MeasureStringCore(text, originalString: null, font, new SizeF(width, 999999f), null, out _, out _);
 
     /// <summary>Measures the specified string when drawn with the specified <see cref="Font"/> in the specified layout area.</summary>
     public SizeF MeasureString(string? text, Font font, SizeF layoutArea)
-        => MeasureString(text.AsSpan(), font, layoutArea, null, out _, out _);
+        => MeasureStringCore(text.AsSpan(), text, font, layoutArea, null, out _, out _);
 
     /// <summary>Measures the specified text span when drawn with the specified <see cref="Font"/> in the specified layout area.</summary>
     public SizeF MeasureString(ReadOnlySpan<char> text, Font font, SizeF layoutArea)
-        => MeasureString(text, font, layoutArea, null, out _, out _);
+        => MeasureStringCore(text, originalString: null, font, layoutArea, null, out _, out _);
 
     /// <summary>Measures the specified string when drawn with the specified <see cref="Font"/> and formatting at the specified origin.</summary>
     public SizeF MeasureString(string? text, Font font, PointF origin, StringFormat? stringFormat)
-        => MeasureString(text.AsSpan(), font, SizeF.Empty, stringFormat, out _, out _);
+        => MeasureStringCore(text.AsSpan(), text, font, SizeF.Empty, stringFormat, out _, out _);
 
     /// <summary>Measures the specified text span when drawn with the specified <see cref="Font"/> and formatting at the specified origin.</summary>
     public SizeF MeasureString(ReadOnlySpan<char> text, Font font, PointF origin, StringFormat? stringFormat)
-        => MeasureString(text, font, SizeF.Empty, stringFormat, out _, out _);
+        => MeasureStringCore(text, originalString: null, font, SizeF.Empty, stringFormat, out _, out _);
 
     /// <summary>Measures the specified string when drawn with the specified <see cref="Font"/>, maximum width, and formatting.</summary>
     public SizeF MeasureString(string? text, Font font, int width, StringFormat? format)
-        => MeasureString(text.AsSpan(), font, new SizeF(width, 999999f), format, out _, out _);
+        => MeasureStringCore(text.AsSpan(), text, font, new SizeF(width, 999999f), format, out _, out _);
 
     /// <summary>Measures the specified text span when drawn with the specified <see cref="Font"/>, maximum width, and formatting.</summary>
     public SizeF MeasureString(ReadOnlySpan<char> text, Font font, int width, StringFormat? format)
-        => MeasureString(text, font, new SizeF(width, 999999f), format, out _, out _);
+        => MeasureStringCore(text, originalString: null, font, new SizeF(width, 999999f), format, out _, out _);
 
     /// <summary>Measures the specified string when drawn with the specified <see cref="Font"/> in the specified layout area with the specified formatting.</summary>
     public SizeF MeasureString(string? text, Font font, SizeF layoutArea, StringFormat? stringFormat)
-        => MeasureString(text.AsSpan(), font, layoutArea, stringFormat, out _, out _);
+        => MeasureStringCore(text.AsSpan(), text, font, layoutArea, stringFormat, out _, out _);
 
     /// <summary>Measures the specified text span when drawn with the specified <see cref="Font"/> in the specified layout area with the specified formatting.</summary>
     public SizeF MeasureString(ReadOnlySpan<char> text, Font font, SizeF layoutArea, StringFormat? stringFormat)
-        => MeasureString(text, font, layoutArea, stringFormat, out _, out _);
+        => MeasureStringCore(text, originalString: null, font, layoutArea, stringFormat, out _, out _);
 
     /// <summary>Measures the specified string when drawn with the specified <see cref="Font"/> and returns the number of characters and lines fitted.</summary>
     public SizeF MeasureString(string? text, Font font, SizeF layoutArea, StringFormat? stringFormat, out int charactersFitted, out int linesFilled)
-        => MeasureString(text.AsSpan(), font, layoutArea, stringFormat, out charactersFitted, out linesFilled);
+        => MeasureStringCore(text.AsSpan(), text, font, layoutArea, stringFormat, out charactersFitted, out linesFilled);
 
     /// <summary>Measures the specified text span when drawn with the specified <see cref="Font"/> and returns the number of characters and lines fitted.</summary>
     public SizeF MeasureString(ReadOnlySpan<char> text, Font font, SizeF layoutArea, StringFormat? stringFormat, out int charactersFitted, out int linesFilled)
+        => MeasureStringCore(text, originalString: null, font, layoutArea, stringFormat, out charactersFitted, out linesFilled);
+
+    private SizeF MeasureStringCore(
+        ReadOnlySpan<char> text,
+        string? originalString,
+        Font font,
+        SizeF layoutArea,
+        StringFormat? stringFormat,
+        out int charactersFitted,
+        out int linesFilled)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(font);
@@ -3542,7 +3672,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             return SizeF.Empty;
         }
 
-        TextLayoutEngine.LayoutResult result = TextLayoutEngine.Layout(text, font, layoutArea, stringFormat, _dpiY);
+        TextLayoutEngine.LayoutResult result = TextLayoutEngine.Layout(text, font, layoutArea, stringFormat, _dpiY, originalString);
         charactersFitted = result.CharactersFitted;
         linesFilled = result.LinesFilled;
         return result.MeasuredSize;
@@ -3658,11 +3788,27 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
     }
 
-    private bool BeginStrokeTransform()
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void ExitHalfPixelShift()
+    {
+        if (_halfPixelShiftActive)
+        {
+            _canvas.Restore();
+            _halfPixelShiftActive = false;
+        }
+    }
+
+    private bool EnsureHalfPixelShift()
     {
         if (!ShouldApplyHalfPixelShift())
         {
+            ExitHalfPixelShift();
             return false;
+        }
+
+        if (_halfPixelShiftActive)
+        {
+            return true;
         }
 
         EnsureMatrixMetrics();
@@ -3676,6 +3822,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             _canvas.SetMatrix(SKMatrix.CreateTranslation(0.5f, 0.5f).PreConcat(_canvas.TotalMatrix));
         }
 
+        _halfPixelShiftActive = true;
         return true;
     }
 
@@ -3766,6 +3913,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             return;
         }
         _disposed = true;
+        _halfPixelShiftActive = false;
         if (_activeHdc != 0)
         {
             nint hdc = _activeHdc;
@@ -3788,15 +3936,17 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         _paintCache.Dispose();
         _ownDeviceClipPath?.Dispose();
         _ownDeviceClipPath = null;
+        _knownOwnDeviceClipRect = null;
         _containerClipPath?.Dispose();
         _containerClipPath = null;
         if (_stateStack is not null)
         {
-            while (_stateStack.Count > 0)
+            for (int i = 0; i < _stateStack.Count; i++)
             {
-                _stateStack.Pop().DisposePaths();
+                _stateStack[i].DisposePaths();
             }
 
+            _stateStack.Clear();
             _stateStack = null;
         }
         if (_ownsCanvas)

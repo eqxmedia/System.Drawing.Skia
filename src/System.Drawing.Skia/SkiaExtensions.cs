@@ -1,3 +1,4 @@
+using System.Drawing.Internals;
 using SkiaSharp;
 
 namespace System.Drawing;
@@ -130,7 +131,7 @@ public static class SkiaExtensions
     public static Bitmap ToBitmap(this SKBitmap bitmap)
     {
         ArgumentNullException.ThrowIfNull(bitmap);
-        return new Bitmap(bitmap.Copy());
+        return new Bitmap(SkiaBitmapCopy.Copy(bitmap));
     }
 
     /// <summary>Gets the underlying <see cref="SKFont"/> for a <see cref="Font"/>.</summary>

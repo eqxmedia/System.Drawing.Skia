@@ -11,10 +11,15 @@ public sealed class PathGradientBrush : Brush
     private readonly RectangleF _bounds;
     private readonly PointF[] _boundaryPoints;
     private readonly bool _isSingleEllipse;
+    private Color _centerColor;
+    private PointF _centerPoint;
+    private PointF _focusScales;
+    private WrapMode _wrapMode;
     private Color[] _surroundColors = [Color.White];
     private Blend? _blend;
     private ColorBlend? _interpolationColors;
     private Matrix _transform = new();
+    private SKShader? _cachedShader;
 
     /// <summary>Initializes a new instance of the <see cref="PathGradientBrush"/> class with the specified points.</summary>
     public PathGradientBrush(PointF[] points)
@@ -47,6 +52,7 @@ public sealed class PathGradientBrush : Brush
         CenterPoint = ComputeCentroid(_boundaryPoints);
         CenterColor = Color.Black;
         WrapMode = wrapMode;
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>Initializes a new instance of the <see cref="PathGradientBrush"/> class with the specified points.</summary>
@@ -86,22 +92,35 @@ public sealed class PathGradientBrush : Brush
         CenterPoint = ComputeCentroid(ptsF);
         CenterColor = Color.Black;
         WrapMode = wrapMode;
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>Initializes a new instance of the <see cref="PathGradientBrush"/> class with the specified path.</summary>
     public PathGradientBrush(GraphicsPath path)
     {
         ArgumentNullException.ThrowIfNull(path);
-        _bounds = path.GetBounds();
-        PointF[] rawPoints = path.PathPoints;
-        var rawTypes = path.PathTypes;
-        _isSingleEllipse = IsSingleEllipsePath(rawPoints, rawTypes, _bounds);
-        _boundaryPoints = _isSingleEllipse ? [] : ExtractFlattenedBoundary(path);
-        CenterPoint = rawPoints.Length > 0
-            ? ComputeCentroid(rawPoints)
-            : new PointF(_bounds.X + _bounds.Width * 0.5f, _bounds.Y + _bounds.Height * 0.5f);
+        ReadOnlySpan<PointF> rawPoints = path.PointsSpan;
+        ReadOnlySpan<byte> rawTypes = path.TypesSpan;
+        if (TryMatchSingleEllipsePath(rawPoints, rawTypes, out RectangleF ellipseBounds))
+        {
+            _bounds = ellipseBounds;
+            _isSingleEllipse = true;
+            _boundaryPoints = [];
+            CenterPoint = ComputeCentroid(rawPoints);
+        }
+        else
+        {
+            _bounds = path.GetBounds();
+            _isSingleEllipse = false;
+            _boundaryPoints = ExtractFlattenedBoundary(path);
+            CenterPoint = rawPoints.Length > 0
+                ? ComputeCentroid(rawPoints)
+                : new PointF(_bounds.X + _bounds.Width * 0.5f, _bounds.Y + _bounds.Height * 0.5f);
+        }
+
         CenterColor = Color.Black;
         WrapMode = WrapMode.Clamp;
+        GC.SuppressFinalize(this);
     }
 
     private PathGradientBrush(RectangleF bounds, PointF[] boundaryPoints, bool isSingleEllipse)
@@ -109,10 +128,22 @@ public sealed class PathGradientBrush : Brush
         _bounds = bounds;
         _boundaryPoints = boundaryPoints;
         _isSingleEllipse = isSingleEllipse;
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>Gets or sets the color at the center of the path gradient.</summary>
-    public Color CenterColor { get; set; }
+    public Color CenterColor
+    {
+        get => _centerColor;
+        set
+        {
+            if (_centerColor != value)
+            {
+                _centerColor = value;
+                InvalidateShader();
+            }
+        }
+    }
 
     /// <summary>Gets or sets an array of colors that correspond to the points in the path this <see cref="PathGradientBrush"/> fills.</summary>
     public Color[] SurroundColors
@@ -122,11 +153,23 @@ public sealed class PathGradientBrush : Brush
         {
             ArgumentNullException.ThrowIfNull(value);
             _surroundColors = (Color[])value.Clone();
+            InvalidateShader();
         }
     }
 
     /// <summary>Gets or sets the center point of the path gradient.</summary>
-    public PointF CenterPoint { get; set; }
+    public PointF CenterPoint
+    {
+        get => _centerPoint;
+        set
+        {
+            if (_centerPoint != value)
+            {
+                _centerPoint = value;
+                InvalidateShader();
+            }
+        }
+    }
 
     /// <summary>Gets a bounding rectangle for this <see cref="PathGradientBrush"/>.</summary>
     public RectangleF Rectangle => _bounds;
@@ -140,6 +183,7 @@ public sealed class PathGradientBrush : Brush
             ArgumentNullException.ThrowIfNull(value);
             _blend = value;
             _interpolationColors = null;
+            InvalidateShader();
         }
     }
 
@@ -152,6 +196,7 @@ public sealed class PathGradientBrush : Brush
             ArgumentNullException.ThrowIfNull(value);
             _interpolationColors = value;
             _blend = null;
+            InvalidateShader();
         }
     }
 
@@ -164,14 +209,37 @@ public sealed class PathGradientBrush : Brush
             ArgumentNullException.ThrowIfNull(value);
             _transform.Dispose();
             _transform = value.Clone();
+            InvalidateShader();
         }
     }
 
     /// <summary>Gets or sets the focus point for the gradient falloff.</summary>
-    public PointF FocusScales { get; set; }
+    public PointF FocusScales
+    {
+        get => _focusScales;
+        set
+        {
+            if (_focusScales != value)
+            {
+                _focusScales = value;
+                InvalidateShader();
+            }
+        }
+    }
 
     /// <summary>Gets or sets a <see cref="Drawing2D.WrapMode"/> that indicates the wrap mode for this <see cref="PathGradientBrush"/>.</summary>
-    public WrapMode WrapMode { get; set; }
+    public WrapMode WrapMode
+    {
+        get => _wrapMode;
+        set
+        {
+            if (_wrapMode != value)
+            {
+                _wrapMode = value;
+                InvalidateShader();
+            }
+        }
+    }
 
     /// <summary>Creates a gradient falloff based on a bell-shaped curve.</summary>
     public void SetSigmaBellShape(float focus) => SetSigmaBellShape(focus, 1f);
@@ -181,6 +249,7 @@ public sealed class PathGradientBrush : Brush
     {
         _blend = GradientShaderHelper.CreateSigmaBellBlend(focus, scale);
         _interpolationColors = null;
+        InvalidateShader();
     }
 
     /// <summary>Creates a gradient with a center color and a linear falloff to each surrounding color.</summary>
@@ -191,34 +260,71 @@ public sealed class PathGradientBrush : Brush
     {
         _blend = GradientShaderHelper.CreateTriangularBlend(focus, scale);
         _interpolationColors = null;
+        InvalidateShader();
     }
 
     /// <summary>Resets the <see cref="Transform"/> property to identity.</summary>
-    public void ResetTransform() => _transform.Reset();
+    public void ResetTransform()
+    {
+        _transform.Reset();
+        InvalidateShader();
+    }
 
     /// <summary>Updates the brush's transformation matrix with the product of brush's transformation matrix multiplied by another matrix.</summary>
-    public void MultiplyTransform(Matrix matrix) => _transform.Multiply(matrix);
+    public void MultiplyTransform(Matrix matrix)
+    {
+        _transform.Multiply(matrix);
+        InvalidateShader();
+    }
 
     /// <summary>Updates the brush's transformation matrix with the product of the brush's transformation matrix multiplied by another matrix.</summary>
-    public void MultiplyTransform(Matrix matrix, MatrixOrder order) => _transform.Multiply(matrix, order);
+    public void MultiplyTransform(Matrix matrix, MatrixOrder order)
+    {
+        _transform.Multiply(matrix, order);
+        InvalidateShader();
+    }
 
     /// <summary>Applies the specified translation to the local geometric transform.</summary>
-    public void TranslateTransform(float dx, float dy) => _transform.Translate(dx, dy);
+    public void TranslateTransform(float dx, float dy)
+    {
+        _transform.Translate(dx, dy);
+        InvalidateShader();
+    }
 
     /// <summary>Applies the specified translation to the local geometric transform in the specified order.</summary>
-    public void TranslateTransform(float dx, float dy, MatrixOrder order) => _transform.Translate(dx, dy, order);
+    public void TranslateTransform(float dx, float dy, MatrixOrder order)
+    {
+        _transform.Translate(dx, dy, order);
+        InvalidateShader();
+    }
 
     /// <summary>Scales the local geometric transform by the specified amounts.</summary>
-    public void ScaleTransform(float sx, float sy) => _transform.Scale(sx, sy);
+    public void ScaleTransform(float sx, float sy)
+    {
+        _transform.Scale(sx, sy);
+        InvalidateShader();
+    }
 
     /// <summary>Scales the local geometric transform by the specified amounts in the specified order.</summary>
-    public void ScaleTransform(float sx, float sy, MatrixOrder order) => _transform.Scale(sx, sy, order);
+    public void ScaleTransform(float sx, float sy, MatrixOrder order)
+    {
+        _transform.Scale(sx, sy, order);
+        InvalidateShader();
+    }
 
     /// <summary>Rotates the local geometric transform by the specified amount.</summary>
-    public void RotateTransform(float angle) => _transform.Rotate(angle);
+    public void RotateTransform(float angle)
+    {
+        _transform.Rotate(angle);
+        InvalidateShader();
+    }
 
     /// <summary>Rotates the local geometric transform by the specified amount in the specified order.</summary>
-    public void RotateTransform(float angle, MatrixOrder order) => _transform.Rotate(angle, order);
+    public void RotateTransform(float angle, MatrixOrder order)
+    {
+        _transform.Rotate(angle, order);
+        InvalidateShader();
+    }
 
     internal override bool HasTranslucentColors
     {
@@ -287,55 +393,130 @@ public sealed class PathGradientBrush : Brush
         return clone;
     }
 
+    internal override bool TryGetCachedShader(bool compensateHalfPixel, out SKShader? shader)
+    {
+        shader = GetOrCreateShader();
+        return true;
+    }
+
     internal override SKPaint CreateSKPaint()
     {
-        var style = new GradientShaderHelper.PathGradientStyle(
-            CenterColor,
-            _blend,
-            _interpolationColors,
-            WrapMode,
-            _transform.ToSKMatrix());
-
-        SKShader shader;
-        if (_isSingleEllipse && _surroundColors.Length <= 1 && MathF.Abs(FocusScales.X - FocusScales.Y) < 0.001f)
-        {
-            Color surroundColor = _surroundColors.Length > 0 ? _surroundColors[0] : Color.Transparent;
-            shader = GradientShaderHelper.CreateEllipticalPathGradientShader(
-                _bounds,
-                CenterPoint,
-                surroundColor,
-                FocusScales.X,
-                style);
-        }
-        else
-        {
-            PointF[] boundary = _boundaryPoints.Length > 0 ? _boundaryPoints : BuildEllipseBoundary(_bounds);
-            shader = GradientShaderHelper.CreatePathGradientShader(
-                boundary,
-                _bounds,
-                CenterPoint,
-                _surroundColors,
-                FocusScales,
-                style);
-        }
-
         return new SKPaint
         {
-            Shader = shader,
+            Shader = GetOrCreateShader(),
             Style = SKPaintStyle.Fill,
             IsAntialias = true,
         };
     }
 
-    private static bool IsSingleEllipsePath(PointF[] pts, byte[] types, RectangleF bounds)
+    private SKShader GetOrCreateShader()
     {
-        if (pts.Length != 13 || types.Length != 13 || bounds.Width <= 0f || bounds.Height <= 0f)
+        if (_cachedShader is not null)
+        {
+            return _cachedShader;
+        }
+
+        var style = new GradientShaderHelper.PathGradientStyle(
+            _centerColor,
+            _blend,
+            _interpolationColors,
+            _wrapMode,
+            _transform.ToSKMatrix());
+
+        if (_isSingleEllipse && TryGetUniformSurroundColor(out Color surroundColor) && MathF.Abs(_focusScales.X - _focusScales.Y) < 0.001f)
+        {
+            _cachedShader = GradientShaderHelper.CreateEllipticalPathGradientShader(
+                _bounds,
+                _centerPoint,
+                surroundColor,
+                _focusScales.X,
+                style);
+        }
+        else
+        {
+            PointF[] boundary = _boundaryPoints.Length > 0 ? _boundaryPoints : BuildEllipseBoundary(_bounds);
+            _cachedShader = GradientShaderHelper.CreatePathGradientShader(
+                boundary,
+                _bounds,
+                _centerPoint,
+                _surroundColors,
+                _focusScales,
+                style);
+        }
+
+        if (_cachedShader is not null)
+        {
+            GC.ReRegisterForFinalize(this);
+        }
+
+        return _cachedShader!;
+    }
+
+    private void InvalidateShader()
+    {
+        if (_cachedShader is not null)
+        {
+            _cachedShader.Dispose();
+            _cachedShader = null;
+        }
+    }
+
+    private bool TryGetUniformSurroundColor(out Color surroundColor)
+    {
+        if (_interpolationColors is { Colors.Length: >= 2 } || _surroundColors.Length == 0)
+        {
+            surroundColor = Color.Transparent;
+            return true;
+        }
+
+        Color first = _surroundColors[0];
+        int firstArgb = first.ToArgb();
+        for (int i = 1; i < _surroundColors.Length; i++)
+        {
+            if (_surroundColors[i].ToArgb() != firstArgb)
+            {
+                surroundColor = default;
+                return false;
+            }
+        }
+
+        surroundColor = first;
+        return true;
+    }
+
+    private static bool TryMatchSingleEllipsePath(ReadOnlySpan<PointF> pts, ReadOnlySpan<byte> types, out RectangleF bounds)
+    {
+        bounds = default;
+        if (pts.Length != 13 || !HasClosedCubicRingTypes(types))
         {
             return false;
         }
 
-        if ((types[0] & PathGeometryHelper.TypeMask) != PathGeometryHelper.TypeStart ||
-            (types[12] & PathGeometryHelper.FlagCloseSubpath) == 0)
+        float minX = MathF.Min(MathF.Min(pts[0].X, pts[3].X), MathF.Min(pts[6].X, pts[9].X));
+        float maxX = MathF.Max(MathF.Max(pts[0].X, pts[3].X), MathF.Max(pts[6].X, pts[9].X));
+        float minY = MathF.Min(MathF.Min(pts[0].Y, pts[3].Y), MathF.Min(pts[6].Y, pts[9].Y));
+        float maxY = MathF.Max(MathF.Max(pts[0].Y, pts[3].Y), MathF.Max(pts[6].Y, pts[9].Y));
+        float width = maxX - minX;
+        float height = maxY - minY;
+        if (width <= 0f || height <= 0f || !ArePointsWithinBox(pts, minX, minY, maxX, maxY))
+        {
+            return false;
+        }
+
+        if (!AreEllipseCardinalsAligned(pts, minX, minY, width, height))
+        {
+            return false;
+        }
+
+        bounds = new RectangleF(minX, minY, width, height);
+        return true;
+    }
+
+    private static bool HasClosedCubicRingTypes(ReadOnlySpan<byte> types)
+    {
+        if (types.Length != 13
+            || (types[0] & PathGeometryHelper.TypeMask) != PathGeometryHelper.TypeStart
+            || (types[12] & PathGeometryHelper.FlagCloseSubpath) == 0)
         {
             return false;
         }
@@ -348,15 +529,40 @@ public sealed class PathGradientBrush : Brush
             }
         }
 
-        float cx = bounds.X + bounds.Width * 0.5f;
-        float cy = bounds.Y + bounds.Height * 0.5f;
-        float rx = bounds.Width * 0.5f;
-        float ry = bounds.Height * 0.5f;
+        return true;
+    }
+
+    private static bool ArePointsWithinBox(ReadOnlySpan<PointF> pts, float minX, float minY, float maxX, float maxY)
+    {
         const float Eps = 0.05f;
-        return MathF.Abs(pts[0].X - (cx + rx)) < Eps && MathF.Abs(pts[0].Y - cy) < Eps
-               && MathF.Abs(pts[3].X - cx) < Eps && MathF.Abs(pts[3].Y - (cy + ry)) < Eps
-               && MathF.Abs(pts[6].X - (cx - rx)) < Eps && MathF.Abs(pts[6].Y - cy) < Eps
-               && MathF.Abs(pts[9].X - cx) < Eps && MathF.Abs(pts[9].Y - (cy - ry)) < Eps;
+        for (int i = 0; i < pts.Length; i++)
+        {
+            PointF p = pts[i];
+            if (p.X < minX - Eps || p.X > maxX + Eps || p.Y < minY - Eps || p.Y > maxY + Eps)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool AreEllipseCardinalsAligned(ReadOnlySpan<PointF> pts, float minX, float minY, float width, float height)
+    {
+        const float Eps = 0.05f;
+        float cx = minX + width * 0.5f;
+        float cy = minY + height * 0.5f;
+        if (MathF.Abs(pts[0].Y - cy) < Eps && MathF.Abs(pts[6].Y - cy) < Eps
+            && MathF.Abs(pts[3].X - cx) < Eps && MathF.Abs(pts[9].X - cx) < Eps)
+        {
+            return MathF.Abs(MathF.Abs(pts[0].X - pts[6].X) - width) < Eps
+                && MathF.Abs(MathF.Abs(pts[3].Y - pts[9].Y) - height) < Eps;
+        }
+
+        return MathF.Abs(pts[0].X - cx) < Eps && MathF.Abs(pts[6].X - cx) < Eps
+            && MathF.Abs(pts[3].Y - cy) < Eps && MathF.Abs(pts[9].Y - cy) < Eps
+            && MathF.Abs(MathF.Abs(pts[0].Y - pts[6].Y) - height) < Eps
+            && MathF.Abs(MathF.Abs(pts[3].X - pts[9].X) - width) < Eps;
     }
 
     private static PointF[] BuildEllipseBoundary(RectangleF bounds)
@@ -392,6 +598,7 @@ public sealed class PathGradientBrush : Brush
     /// <inheritdoc/>
     protected override void Dispose(bool disposing)
     {
+        InvalidateShader();
         if (disposing)
         {
             _transform.Dispose();

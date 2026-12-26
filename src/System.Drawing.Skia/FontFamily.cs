@@ -25,6 +25,9 @@ public sealed class FontFamily : MarshalByRefObject, IDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         Name = name;
+
+        // No unmanaged state: the finalizer exists only for System.Drawing.Common binary compatibility.
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>
@@ -35,6 +38,7 @@ public sealed class FontFamily : MarshalByRefObject, IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         Name = name;
         _privateCollection = fontCollection as PrivateFontCollection;
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>
@@ -49,6 +53,7 @@ public sealed class FontFamily : MarshalByRefObject, IDisposable
             GenericFontFamilies.Monospace => DefaultMonospaceFamily,
             _ => DefaultSansSerifFamily,
         };
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>

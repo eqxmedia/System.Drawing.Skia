@@ -21,7 +21,7 @@ internal static class ClearTypeTextBlender
     // Default TextContrast = 4 -> Light gamma = 1.80 (cancels DirectWrite's ~1/1.8 white-text lift)
     // and Dark gamma = 0.80 (cancels DirectWrite's dark-text thinning on light surfaces without halo).
     private static readonly byte[][] s_lightGammaLuts = BuildLightGammaLuts();
-    private static readonly byte[][] s_darkGammaLuts = BuildDarkGammaLuts();
+    private static readonly byte[][] s_darkGammaLutsInverted = BuildInvertedDarkGammaLuts();
 
 #pragma warning disable IDE1006 // [ThreadStatic] fields use t_ prefix per dotnet/runtime coding style
     [ThreadStatic]
@@ -29,6 +29,15 @@ internal static class ClearTypeTextBlender
 
     [ThreadStatic]
     private static SKSurface? t_scratchSurface;
+
+    [ThreadStatic]
+    private static int t_scratchWidth;
+
+    [ThreadStatic]
+    private static int t_scratchHeight;
+
+    [ThreadStatic]
+    private static int t_scratchRowBytes;
 
     [ThreadStatic]
     private static SKPaint? t_whiteMaskPaint;
@@ -39,20 +48,43 @@ internal static class ClearTypeTextBlender
 
     private readonly struct BlendTarget
     {
-        public BlendTarget(SKPixmap dstPixmap, SKColor foreground, bool isDarkForeground, bool isPureTranslate, SKMatrix matrix)
+        public BlendTarget(
+            SKBitmap? dstBitmap,
+            SKPixmap? dstPixmap,
+            int dstWidth,
+            int dstHeight,
+            int dstRowBytes,
+            SKColorType dstColorType,
+            SKColor foreground,
+            bool isDarkForeground,
+            bool isPureTranslate,
+            SKMatrix matrix)
         {
+            DstBitmap = dstBitmap;
             DstPixmap = dstPixmap;
+            DstWidth = dstWidth;
+            DstHeight = dstHeight;
+            DstRowBytes = dstRowBytes;
+            DstColorType = dstColorType;
             Foreground = foreground;
             IsDarkForeground = isDarkForeground;
             IsPureTranslate = isPureTranslate;
             Matrix = matrix;
         }
 
-        public SKPixmap DstPixmap { get; }
+        public SKBitmap? DstBitmap { get; }
+        public SKPixmap? DstPixmap { get; }
+        public int DstWidth { get; }
+        public int DstHeight { get; }
+        public int DstRowBytes { get; }
+        public SKColorType DstColorType { get; }
         public SKColor Foreground { get; }
         public bool IsDarkForeground { get; }
         public bool IsPureTranslate { get; }
         public SKMatrix Matrix { get; }
+
+        public ReadOnlySpan<byte> GetDestinationPixelSpan()
+            => DstBitmap is not null ? DstBitmap.GetPixelSpan() : DstPixmap!.GetPixelSpan();
     }
 
     private readonly struct MaskRenderSource
@@ -89,26 +121,24 @@ internal static class ClearTypeTextBlender
 
     private readonly struct BlendConfig
     {
-        public BlendConfig(SKColor fg, bool isBgra, bool isDarkFg, byte[] lut)
+        public BlendConfig(SKColor fg, bool isBgra, bool isDarkFg, byte[] effectiveLut)
         {
-            Lut = lut;
+            EffectiveLut = effectiveLut;
             IsBgra = isBgra;
             FgA = fg.Alpha;
             FgC0 = isBgra ? fg.Blue : fg.Red;
             FgC1 = fg.Green;
             FgC2 = isBgra ? fg.Red : fg.Blue;
             SkipRgb = isDarkFg ? 0x00FFFFFFu : 0x00000000u;
-            InvertMask = isDarkFg ? 255 : 0;
         }
 
-        public byte[] Lut { get; }
+        public byte[] EffectiveLut { get; }
         public bool IsBgra { get; }
         public int FgA { get; }
         public int FgC0 { get; }
         public int FgC1 { get; }
         public int FgC2 { get; }
         public uint SkipRgb { get; }
-        public int InvertMask { get; }
     }
 
     private static byte[][] BuildLightGammaLuts()
@@ -123,13 +153,20 @@ internal static class ClearTypeTextBlender
         return luts;
     }
 
-    private static byte[][] BuildDarkGammaLuts()
+    private static byte[][] BuildInvertedDarkGammaLuts()
     {
         var luts = new byte[13][];
         for (int contrast = 0; contrast <= 12; contrast++)
         {
             float gamma = Math.Clamp(1.0f - contrast * 0.05f, 0.5f, 1.0f);
-            luts[contrast] = BuildGammaLut(gamma);
+            byte[] forward = BuildGammaLut(gamma);
+            var inverted = new byte[256];
+            for (int i = 0; i < 256; i++)
+            {
+                inverted[i] = forward[i ^ 255];
+            }
+
+            luts[contrast] = inverted;
         }
 
         return luts;
@@ -154,24 +191,50 @@ internal static class ClearTypeTextBlender
         SKTextBlob blob,
         SKFont skFont,
         SKPaint paint,
-        int textContrast)
+        int textContrast = 4)
+        => TryDrawBlob(
+            canvas,
+            blob,
+            SKPoint.Empty,
+            precomputedBounds: null,
+            skFont,
+            paint,
+            new TextDrawFastContext
+            {
+                Surface = surface,
+                TextContrast = textContrast,
+            });
+
+    public static bool TryDrawBlob(
+        SKCanvas canvas,
+        SKTextBlob blob,
+        SKPoint blobOrigin,
+        SKRect? precomputedBounds,
+        SKFont skFont,
+        SKPaint paint,
+        in TextDrawFastContext fastCtx)
     {
-        if (!CanApply(canvas, surface, skFont, paint, out BlendTarget target))
+        if (!CanApply(canvas, skFont, paint, in fastCtx, out BlendTarget target, out bool isGrayscale))
         {
             return false;
         }
 
         using (target.DstPixmap)
         {
-            var bounds = blob.Bounds;
-            if (bounds.IsEmpty)
+            SKRect rawBounds = precomputedBounds ?? blob.Bounds;
+            if (rawBounds.IsEmpty)
             {
                 return true;
             }
 
-            SKRect devBounds = ComputeDeviceBounds(bounds, in target);
-            var source = new MaskRenderSource(blob, text: null, SKPoint.Empty, textFont: null);
-            return DrawMaskAndBlend(canvas, in target, devBounds, textContrast, skFont.Edging == SKFontEdging.Antialias, in source);
+            var localBounds = new SKRect(
+                blobOrigin.X + rawBounds.Left,
+                blobOrigin.Y + rawBounds.Top,
+                blobOrigin.X + rawBounds.Right,
+                blobOrigin.Y + rawBounds.Bottom);
+            SKRect devBounds = ComputeDeviceBounds(localBounds, in target);
+            var source = new MaskRenderSource(blob, text: null, blobOrigin, textFont: null);
+            return DrawMaskAndBlend(canvas, in target, devBounds, fastCtx.TextContrast, isGrayscale, fastCtx.IsKnownUnclipped, in source);
         }
     }
 
@@ -182,9 +245,28 @@ internal static class ClearTypeTextBlender
         SKPoint origin,
         SKFont skFont,
         SKPaint paint,
-        int textContrast)
+        int textContrast = 4)
+        => TryDrawText(
+            canvas,
+            text,
+            origin,
+            skFont,
+            paint,
+            new TextDrawFastContext
+            {
+                Surface = surface,
+                TextContrast = textContrast,
+            });
+
+    public static bool TryDrawText(
+        SKCanvas canvas,
+        string text,
+        SKPoint origin,
+        SKFont skFont,
+        SKPaint paint,
+        in TextDrawFastContext fastCtx)
     {
-        if (!CanApply(canvas, surface, skFont, paint, out BlendTarget target))
+        if (!CanApply(canvas, skFont, paint, in fastCtx, out BlendTarget target, out bool isGrayscale))
         {
             return false;
         }
@@ -204,7 +286,7 @@ internal static class ClearTypeTextBlender
                 origin.Y + bounds.Bottom);
             SKRect devBounds = ComputeDeviceBounds(localBounds, in target);
             var source = new MaskRenderSource(blob: null, text, origin, skFont);
-            return DrawMaskAndBlend(canvas, in target, devBounds, textContrast, skFont.Edging == SKFontEdging.Antialias, in source);
+            return DrawMaskAndBlend(canvas, in target, devBounds, fastCtx.TextContrast, isGrayscale, fastCtx.IsKnownUnclipped, in source);
         }
     }
 
@@ -224,35 +306,101 @@ internal static class ClearTypeTextBlender
 
     private static bool CanApply(
         SKCanvas canvas,
-        SKSurface? surface,
         SKFont skFont,
         SKPaint paint,
-        out BlendTarget target)
+        in TextDrawFastContext fastCtx,
+        out BlendTarget target,
+        out bool isGrayscale)
     {
         target = default;
+        isGrayscale = false;
 
-        if (surface is null
-            || skFont.Edging is not (SKFontEdging.SubpixelAntialias or SKFontEdging.Antialias)
-            || paint.Shader is not null
-            || paint.ColorFilter is not null
-            || paint.ImageFilter is not null
-            || paint.BlendMode != SKBlendMode.SrcOver
-            || canvas.IsClipEmpty
-            || !canvas.IsClipRect)
+        SKSurface? surface = fastCtx.Surface;
+        if (surface is null)
         {
             return false;
         }
 
-        SKColor fg = paint.Color;
+        SKFontEdging edging = fastCtx.HasResolvedEdging ? fastCtx.ResolvedEdging : skFont.Edging;
+        if (edging is not (SKFontEdging.SubpixelAntialias or SKFontEdging.Antialias))
+        {
+            return false;
+        }
+
+        isGrayscale = edging == SKFontEdging.Antialias;
+
+        SKColor fg;
+        if (fastCtx.IsKnownSolidSrcOver)
+        {
+            fg = fastCtx.KnownSolidColor;
+        }
+        else
+        {
+            if ((!fastCtx.PaintHasNoEffects && HasPaintEffects(paint, fastCtx.EffectWrappersAreUnshared))
+                || paint.BlendMode != SKBlendMode.SrcOver)
+            {
+                return false;
+            }
+
+            fg = paint.Color;
+        }
+
         if (fg.Alpha == 0)
         {
             return false;
         }
 
-        SKMatrix m = canvas.TotalMatrix;
+        if (!fastCtx.IsKnownUnclipped && (canvas.IsClipEmpty || !canvas.IsClipRect))
+        {
+            return false;
+        }
+
+        SKMatrix m = fastCtx.HasCanvasMatrix ? fastCtx.CanvasMatrix : canvas.TotalMatrix;
         if (!IsSupportedMatrix(m, out bool isPureTranslate))
         {
             return false;
+        }
+
+        float luma = (0.299f * fg.Red + 0.587f * fg.Green + 0.114f * fg.Blue) / 255f;
+        bool isDarkFg = luma < 0.30f;
+
+        if (fastCtx.HasTargetBitmapInfo && fastCtx.TargetBitmap is not null)
+        {
+            target = new BlendTarget(
+                fastCtx.TargetBitmap,
+                dstPixmap: null,
+                fastCtx.TargetWidth,
+                fastCtx.TargetHeight,
+                fastCtx.TargetRowBytes,
+                fastCtx.TargetColorType,
+                fg,
+                isDarkFg,
+                isPureTranslate,
+                m);
+            return true;
+        }
+
+        if (fastCtx.TargetBitmap is { } targetBitmap)
+        {
+            SKColorType bmpColorType = targetBitmap.ColorType;
+            if (bmpColorType is not (SKColorType.Bgra8888 or SKColorType.Rgba8888)
+                || targetBitmap.GetPixels() == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            target = new BlendTarget(
+                targetBitmap,
+                dstPixmap: null,
+                targetBitmap.Width,
+                targetBitmap.Height,
+                targetBitmap.RowBytes,
+                bmpColorType,
+                fg,
+                isDarkFg,
+                isPureTranslate,
+                m);
+            return true;
         }
 
         SKPixmap? pix = surface.PeekPixels();
@@ -264,9 +412,39 @@ internal static class ClearTypeTextBlender
             return false;
         }
 
-        float luma = (0.299f * fg.Red + 0.587f * fg.Green + 0.114f * fg.Blue) / 255f;
-        target = new BlendTarget(pix, fg, luma < 0.30f, isPureTranslate, m);
+        target = new BlendTarget(
+            dstBitmap: null,
+            pix,
+            pix.Width,
+            pix.Height,
+            pix.RowBytes,
+            pix.ColorType,
+            fg,
+            isDarkFg,
+            isPureTranslate,
+            m);
         return true;
+    }
+
+    /// <summary>
+    /// Each SkiaSharp effect getter returns either an existing live wrapper or a freshly allocated owned one.
+    /// When the caller guarantees no other live wrapper exists for these native objects, the fresh wrappers are
+    /// disposed immediately instead of being left for the finalizer.
+    /// </summary>
+    private static bool HasPaintEffects(SKPaint paint, bool effectWrappersAreUnshared)
+    {
+        SKShader? shader = paint.Shader;
+        SKColorFilter? colorFilter = paint.ColorFilter;
+        SKImageFilter? imageFilter = paint.ImageFilter;
+        bool hasEffects = shader is not null || colorFilter is not null || imageFilter is not null;
+        if (effectWrappersAreUnshared)
+        {
+            shader?.Dispose();
+            colorFilter?.Dispose();
+            imageFilter?.Dispose();
+        }
+
+        return hasEffects;
     }
 
     private static bool IsSupportedMatrix(SKMatrix m, out bool isPureTranslate)
@@ -298,9 +476,10 @@ internal static class ClearTypeTextBlender
         SKRect devBounds,
         int textContrast,
         bool isGrayscale,
+        bool isKnownUnclipped,
         in MaskRenderSource source)
     {
-        if (!TryComputeClippedRect(canvas, target.DstPixmap, devBounds, out BlendRect rect))
+        if (!TryComputeClippedRect(canvas, target.DstWidth, target.DstHeight, devBounds, isKnownUnclipped, out BlendRect rect))
         {
             return true;
         }
@@ -310,22 +489,21 @@ internal static class ClearTypeTextBlender
             return false;
         }
 
-        if (!EnsureScratch(rect.Width, rect.Height, out SKBitmap scratchBitmap, out SKSurface scratchSurface))
+        if (!EnsureScratch(rect.Width, rect.Height, out SKBitmap scratchBitmap, out SKSurface scratchSurface, out int maskStride))
         {
             return false;
         }
 
-        RenderScratchMask(scratchBitmap, scratchSurface, in target, in rect, in source);
+        RenderScratchMask(scratchBitmap, scratchSurface, maskStride, in target, in rect, in source);
 
         int clampedContrast = Math.Clamp(textContrast, 0, 12);
-        byte[] lut = target.IsDarkForeground ? s_darkGammaLuts[clampedContrast] : s_lightGammaLuts[clampedContrast];
-        bool isBgra = target.DstPixmap.ColorType == SKColorType.Bgra8888;
-        var cfg = new BlendConfig(target.Foreground, isBgra, target.IsDarkForeground, lut);
+        byte[] effectiveLut = target.IsDarkForeground ? s_darkGammaLutsInverted[clampedContrast] : s_lightGammaLuts[clampedContrast];
+        bool isBgra = target.DstColorType == SKColorType.Bgra8888;
+        var cfg = new BlendConfig(target.Foreground, isBgra, target.IsDarkForeground, effectiveLut);
 
         ReadOnlySpan<byte> maskBytes = scratchBitmap.GetPixelSpan();
-        int maskStride = scratchBitmap.RowBytes;
-        Span<byte> dstBytes = GetMutableSpan(target.DstPixmap.GetPixelSpan());
-        int dstStride = target.DstPixmap.RowBytes;
+        Span<byte> dstBytes = GetMutableSpan(target.GetDestinationPixelSpan());
+        int dstStride = target.DstRowBytes;
 
         if (cfg.FgA == 255 && isGrayscale)
         {
@@ -343,13 +521,38 @@ internal static class ClearTypeTextBlender
         return true;
     }
 
-    private static bool TryComputeClippedRect(SKCanvas canvas, SKPixmap dstPixmap, SKRect devBounds, out BlendRect rect)
+    private static bool TryComputeClippedRect(
+        SKCanvas canvas,
+        int dstWidth,
+        int dstHeight,
+        SKRect devBounds,
+        bool isKnownUnclipped,
+        out BlendRect rect)
     {
-        var clip = canvas.DeviceClipBounds;
-        int rx0 = Math.Max(Math.Max(0, clip.Left), (int)MathF.Floor(devBounds.Left) - 2);
-        int ry0 = Math.Max(Math.Max(0, clip.Top), (int)MathF.Floor(devBounds.Top) - 1);
-        int rx1 = Math.Min(Math.Min(dstPixmap.Width, clip.Right), (int)MathF.Ceiling(devBounds.Right) + 2);
-        int ry1 = Math.Min(Math.Min(dstPixmap.Height, clip.Bottom), (int)MathF.Ceiling(devBounds.Bottom) + 1);
+        int clipLeft;
+        int clipTop;
+        int clipRight;
+        int clipBottom;
+        if (isKnownUnclipped)
+        {
+            clipLeft = 0;
+            clipTop = 0;
+            clipRight = dstWidth;
+            clipBottom = dstHeight;
+        }
+        else
+        {
+            SKRectI clip = canvas.DeviceClipBounds;
+            clipLeft = Math.Max(0, clip.Left);
+            clipTop = Math.Max(0, clip.Top);
+            clipRight = Math.Min(dstWidth, clip.Right);
+            clipBottom = Math.Min(dstHeight, clip.Bottom);
+        }
+
+        int rx0 = Math.Max(clipLeft, (int)MathF.Floor(devBounds.Left) - 2);
+        int ry0 = Math.Max(clipTop, (int)MathF.Floor(devBounds.Top) - 1);
+        int rx1 = Math.Min(clipRight, (int)MathF.Ceiling(devBounds.Right) + 2);
+        int ry1 = Math.Min(clipBottom, (int)MathF.Ceiling(devBounds.Bottom) + 1);
 
         int rw = rx1 - rx0;
         int rh = ry1 - ry0;
@@ -366,12 +569,12 @@ internal static class ClearTypeTextBlender
     private static void RenderScratchMask(
         SKBitmap scratchBitmap,
         SKSurface scratchSurface,
+        int maskStride,
         in BlendTarget target,
         in BlendRect rect,
         in MaskRenderSource source)
     {
         Span<byte> maskBytes = GetMutableSpan(scratchBitmap.GetPixelSpan());
-        int maskStride = scratchBitmap.RowBytes;
 
         // Clear only the tight bounding region of the scratch mask using SIMD Span.Fill:
         // Black-on-White for dark foregrounds (halo-free DirectWrite dark rasterizer),
@@ -406,7 +609,7 @@ internal static class ClearTypeTextBlender
     {
         if (source.Blob is not null)
         {
-            scratchCanvas.DrawText(source.Blob, offsetX, offsetY, maskPaint);
+            scratchCanvas.DrawText(source.Blob, source.Origin.X + offsetX, source.Origin.Y + offsetY, maskPaint);
         }
         else
         {
@@ -428,6 +631,34 @@ internal static class ClearTypeTextBlender
         in BlendRect rect,
         in BlendConfig cfg)
     {
+        byte[] lut = cfg.EffectiveLut;
+        uint skipRgb = cfg.SkipRgb;
+        int fgC0 = cfg.FgC0;
+        int fgC1 = cfg.FgC1;
+        int fgC2 = cfg.FgC2;
+
+        if (BitConverter.IsLittleEndian)
+        {
+            for (int y = 0; y < rect.Height; y++)
+            {
+                ReadOnlySpan<uint> maskRow = MemoryMarshal.Cast<byte, uint>(maskBytes.Slice(y * maskStride, rect.Width * 4));
+                Span<uint> dstRow = MemoryMarshal.Cast<byte, uint>(dstBytes.Slice((rect.Y0 + y) * dstStride + rect.X0 * 4, rect.Width * 4));
+                for (int x = 0; x < maskRow.Length; x++)
+                {
+                    uint mPx = maskRow[x];
+                    if ((mPx & 0x00FFFFFFu) == skipRgb)
+                    {
+                        continue;
+                    }
+
+                    int a = lut[(int)((mPx >> 8) & 0xFFu)];
+                    dstRow[x] = BlendPixelU32(dstRow[x], a, a, a, fgC0, fgC1, fgC2);
+                }
+            }
+
+            return;
+        }
+
         for (int y = 0; y < rect.Height; y++)
         {
             ReadOnlySpan<uint> maskRow = MemoryMarshal.Cast<byte, uint>(maskBytes.Slice(y * maskStride, rect.Width * 4));
@@ -435,13 +666,12 @@ internal static class ClearTypeTextBlender
             for (int x = 0; x < rect.Width; x++)
             {
                 uint mPx = maskRow[x];
-                if ((mPx & 0x00FFFFFFu) == cfg.SkipRgb)
+                if ((mPx & 0x00FFFFFFu) == skipRgb)
                 {
                     continue;
                 }
 
-                int gCov = ((int)((mPx >> 8) & 0xFFu)) ^ cfg.InvertMask;
-                int a = cfg.Lut[gCov];
+                int a = lut[(int)((mPx >> 8) & 0xFFu)];
                 BlendPixel(dstRow.Slice(x * 4, 4), a, a, a, in cfg);
             }
         }
@@ -455,6 +685,36 @@ internal static class ClearTypeTextBlender
         in BlendRect rect,
         in BlendConfig cfg)
     {
+        byte[] lut = cfg.EffectiveLut;
+        uint skipRgb = cfg.SkipRgb;
+        int fgC0 = cfg.FgC0;
+        int fgC1 = cfg.FgC1;
+        int fgC2 = cfg.FgC2;
+
+        if (BitConverter.IsLittleEndian && cfg.IsBgra)
+        {
+            for (int y = 0; y < rect.Height; y++)
+            {
+                ReadOnlySpan<uint> maskRow = MemoryMarshal.Cast<byte, uint>(maskBytes.Slice(y * maskStride, rect.Width * 4));
+                Span<uint> dstRow = MemoryMarshal.Cast<byte, uint>(dstBytes.Slice((rect.Y0 + y) * dstStride + rect.X0 * 4, rect.Width * 4));
+                for (int x = 0; x < maskRow.Length; x++)
+                {
+                    uint mPx = maskRow[x];
+                    if ((mPx & 0x00FFFFFFu) == skipRgb)
+                    {
+                        continue;
+                    }
+
+                    int a0 = lut[(int)(mPx & 0xFFu)];
+                    int a1 = lut[(int)((mPx >> 8) & 0xFFu)];
+                    int a2 = lut[(int)((mPx >> 16) & 0xFFu)];
+                    dstRow[x] = BlendPixelU32(dstRow[x], a0, a1, a2, fgC0, fgC1, fgC2);
+                }
+            }
+
+            return;
+        }
+
         for (int y = 0; y < rect.Height; y++)
         {
             ReadOnlySpan<uint> maskRow = MemoryMarshal.Cast<byte, uint>(maskBytes.Slice(y * maskStride, rect.Width * 4));
@@ -462,14 +722,14 @@ internal static class ClearTypeTextBlender
             for (int x = 0; x < rect.Width; x++)
             {
                 uint mPx = maskRow[x];
-                if ((mPx & 0x00FFFFFFu) == cfg.SkipRgb)
+                if ((mPx & 0x00FFFFFFu) == skipRgb)
                 {
                     continue;
                 }
 
-                int a0 = cfg.Lut[(int)(cfg.IsBgra ? (mPx & 0xFFu) : ((mPx >> 16) & 0xFFu)) ^ cfg.InvertMask];
-                int a1 = cfg.Lut[(int)((mPx >> 8) & 0xFFu) ^ cfg.InvertMask];
-                int a2 = cfg.Lut[(int)(cfg.IsBgra ? ((mPx >> 16) & 0xFFu) : (mPx & 0xFFu)) ^ cfg.InvertMask];
+                int a0 = lut[(int)(cfg.IsBgra ? (mPx & 0xFFu) : ((mPx >> 16) & 0xFFu))];
+                int a1 = lut[(int)((mPx >> 8) & 0xFFu)];
+                int a2 = lut[(int)(cfg.IsBgra ? ((mPx >> 16) & 0xFFu) : (mPx & 0xFFu))];
                 BlendPixel(dstRow.Slice(x * 4, 4), a0, a1, a2, in cfg);
             }
         }
@@ -483,6 +743,7 @@ internal static class ClearTypeTextBlender
         in BlendRect rect,
         in BlendConfig cfg)
     {
+        byte[] lut = cfg.EffectiveLut;
         for (int y = 0; y < rect.Height; y++)
         {
             ReadOnlySpan<uint> maskRow = MemoryMarshal.Cast<byte, uint>(maskBytes.Slice(y * maskStride, rect.Width * 4));
@@ -495,36 +756,47 @@ internal static class ClearTypeTextBlender
                     continue;
                 }
 
-                int a0 = (cfg.Lut[(int)(cfg.IsBgra ? (mPx & 0xFFu) : ((mPx >> 16) & 0xFFu)) ^ cfg.InvertMask] * cfg.FgA + 127) / 255;
-                int a1 = (cfg.Lut[(int)((mPx >> 8) & 0xFFu) ^ cfg.InvertMask] * cfg.FgA + 127) / 255;
-                int a2 = (cfg.Lut[(int)(cfg.IsBgra ? ((mPx >> 16) & 0xFFu) : (mPx & 0xFFu)) ^ cfg.InvertMask] * cfg.FgA + 127) / 255;
+                int a0 = Div255(lut[(int)(cfg.IsBgra ? (mPx & 0xFFu) : ((mPx >> 16) & 0xFFu))] * cfg.FgA + 127);
+                int a1 = Div255(lut[(int)((mPx >> 8) & 0xFFu)] * cfg.FgA + 127);
+                int a2 = Div255(lut[(int)(cfg.IsBgra ? ((mPx >> 16) & 0xFFu) : (mPx & 0xFFu))] * cfg.FgA + 127);
                 BlendPixel(dstRow.Slice(x * 4, 4), a0, a1, a2, in cfg);
             }
         }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int Div255(int v) => (v + 1 + (v >> 8)) >> 8;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint BlendPixelU32(uint dPx, int a0, int a1, int a2, int fgC0, int fgC1, int fgC2)
+    {
+        int d0 = (int)(dPx & 0xFFu);
+        int d1 = (int)((dPx >> 8) & 0xFFu);
+        int d2 = (int)((dPx >> 16) & 0xFFu);
+        uint out0 = (uint)Div255(fgC0 * a0 + d0 * (255 - a0) + 127);
+        uint out1 = (uint)Div255(fgC1 * a1 + d1 * (255 - a1) + 127);
+        uint out2 = (uint)Div255(fgC2 * a2 + d2 * (255 - a2) + 127);
+        if (dPx >= 0xFF000000u)
+        {
+            return 0xFF000000u | out0 | (out1 << 8) | (out2 << 16);
+        }
+
+        int d3 = (int)(dPx >> 24);
+        int aMax = Math.Max(a0, Math.Max(a1, a2));
+        uint out3 = (uint)(d3 + Div255(aMax * (255 - d3) + 127));
+        return (out3 << 24) | out0 | (out1 << 8) | (out2 << 16);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void BlendPixel(Span<byte> dp, int a0, int a1, int a2, in BlendConfig cfg)
     {
-        if (dp[3] == 255)
-        {
-            int d0 = dp[0];
-            int d1 = dp[1];
-            int d2 = dp[2];
-            int t0 = a0 * (cfg.FgC0 - d0);
-            int t1 = a1 * (cfg.FgC1 - d1);
-            int t2 = a2 * (cfg.FgC2 - d2);
-            dp[0] = (byte)(d0 + ((t0 + (t0 >= 0 ? 127 : -127)) / 255));
-            dp[1] = (byte)(d1 + ((t1 + (t1 >= 0 ? 127 : -127)) / 255));
-            dp[2] = (byte)(d2 + ((t2 + (t2 >= 0 ? 127 : -127)) / 255));
-        }
-        else
+        dp[0] = (byte)Div255((cfg.FgC0 * a0) + dp[0] * (255 - a0) + 127);
+        dp[1] = (byte)Div255((cfg.FgC1 * a1) + dp[1] * (255 - a1) + 127);
+        dp[2] = (byte)Div255((cfg.FgC2 * a2) + dp[2] * (255 - a2) + 127);
+        if (dp[3] != 255)
         {
             int aMax = Math.Max(a0, Math.Max(a1, a2));
-            dp[0] = (byte)(((cfg.FgC0 * a0) + dp[0] * (255 - a0) + 127) / 255);
-            dp[1] = (byte)(((cfg.FgC1 * a1) + dp[1] * (255 - a1) + 127) / 255);
-            dp[2] = (byte)(((cfg.FgC2 * a2) + dp[2] * (255 - a2) + 127) / 255);
-            dp[3] = (byte)(dp[3] + ((aMax * (255 - dp[3]) + 127) / 255));
+            dp[3] = (byte)(dp[3] + Div255(aMax * (255 - dp[3]) + 127));
         }
     }
 
@@ -532,20 +804,21 @@ internal static class ClearTypeTextBlender
     private static Span<byte> GetMutableSpan(ReadOnlySpan<byte> span)
         => MemoryMarshal.CreateSpan(ref MemoryMarshal.GetReference(span), span.Length);
 
-    private static bool EnsureScratch(int neededWidth, int neededHeight, out SKBitmap bitmap, out SKSurface surface)
+    private static bool EnsureScratch(int neededWidth, int neededHeight, out SKBitmap bitmap, out SKSurface surface, out int rowBytes)
     {
         if (t_scratchBitmap is not null
             && t_scratchSurface is not null
-            && t_scratchBitmap.Width >= neededWidth
-            && t_scratchBitmap.Height >= neededHeight)
+            && t_scratchWidth >= neededWidth
+            && t_scratchHeight >= neededHeight)
         {
             bitmap = t_scratchBitmap;
             surface = t_scratchSurface;
+            rowBytes = t_scratchRowBytes;
             return true;
         }
 
-        int prevW = t_scratchBitmap?.Width ?? DefaultScratchWidth;
-        int prevH = t_scratchBitmap?.Height ?? DefaultScratchHeight;
+        int prevW = t_scratchBitmap is not null ? t_scratchWidth : DefaultScratchWidth;
+        int prevH = t_scratchBitmap is not null ? t_scratchHeight : DefaultScratchHeight;
         t_scratchSurface?.Dispose();
         t_scratchSurface = null;
         t_scratchBitmap?.Dispose();
@@ -555,20 +828,26 @@ internal static class ClearTypeTextBlender
         int allocH = Math.Min(MaxScratchHeight, Math.Max(prevH, neededHeight));
         var info = new SKImageInfo(allocW, allocH, SKColorType.Bgra8888, SKAlphaType.Premul);
         var bmp = new SKBitmap(info);
+        int stride = bmp.RowBytes;
         var props = new SKSurfaceProperties(SKPixelGeometry.RgbHorizontal);
-        var surf = SKSurface.Create(info, bmp.GetPixels(), bmp.RowBytes, props);
+        var surf = SKSurface.Create(info, bmp.GetPixels(), stride, props);
         if (surf is null)
         {
             bmp.Dispose();
             bitmap = null!;
             surface = null!;
+            rowBytes = 0;
             return false;
         }
 
         t_scratchBitmap = bmp;
         t_scratchSurface = surf;
+        t_scratchWidth = allocW;
+        t_scratchHeight = allocH;
+        t_scratchRowBytes = stride;
         bitmap = bmp;
         surface = surf;
+        rowBytes = stride;
         return true;
     }
 }

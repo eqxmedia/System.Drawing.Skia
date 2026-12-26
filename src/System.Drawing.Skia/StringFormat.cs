@@ -21,12 +21,15 @@ public sealed class StringFormat : MarshalByRefObject, ICloneable, IDisposable
     /// <summary>Initializes a new <see cref="StringFormat"/> object.</summary>
     public StringFormat()
     {
+        // No unmanaged state: the finalizer exists only for System.Drawing.Common binary compatibility.
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>Initializes a new <see cref="StringFormat"/> object with the specified <see cref="StringFormatFlags"/> enumeration.</summary>
     public StringFormat(StringFormatFlags options)
     {
         FormatFlags = options;
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>Initializes a new <see cref="StringFormat"/> object with the specified <see cref="StringFormatFlags"/> enumeration and language.</summary>
@@ -34,6 +37,7 @@ public sealed class StringFormat : MarshalByRefObject, ICloneable, IDisposable
     {
         FormatFlags = options;
         DigitSubstitutionLanguage = language;
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>Initializes a new <see cref="StringFormat"/> object from the specified existing <see cref="StringFormat"/>.</summary>
@@ -57,6 +61,8 @@ public sealed class StringFormat : MarshalByRefObject, ICloneable, IDisposable
         {
             _tabStops = (float[])format._tabStops.Clone();
         }
+
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>Gets or sets horizontal alignment of the string.</summary>
