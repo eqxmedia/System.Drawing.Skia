@@ -210,9 +210,6 @@ public sealed class FontFamily : MarshalByRefObject, IDisposable
     public override string ToString()
         => $"[FontFamily: Name={Name}]";
 
-    /// <summary>Allows an object to try to free resources and perform other cleanup operations before it is reclaimed by garbage collection.</summary>
-    ~FontFamily() => Dispose();
-
     /// <summary>
     /// Releases all resources used by this <see cref="FontFamily"/>.
     /// </summary>

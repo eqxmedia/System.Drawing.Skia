@@ -11,6 +11,12 @@ internal sealed class GraphicsPaintCache : IDisposable
     private SKBlendMode _reusableFillBlendMode;
     private bool _reusableFillGamma;
 
+    private SKPaint? _reusableShaderFillPaint;
+    private SKShader? _reusableShader;
+    private bool _reusableShaderAntialias;
+    private SKBlendMode _reusableShaderBlendMode;
+    private bool _reusableShaderGamma;
+
     private SKPaint? _reusableStrokePaint;
     private SKColor _reusableStrokeColor;
     private float _reusableStrokeWidth;
@@ -40,6 +46,12 @@ internal sealed class GraphicsPaintCache : IDisposable
         {
             ownsPaint = false;
             return AcquireReusableSolidFillPaint(solidBrush.Color.ToSKColor(), isAntialias, blendMode, gammaBlender);
+        }
+
+        if (brush.TryGetCachedShader(compensateHalfPixel, out SKShader? cachedShader) && cachedShader is not null)
+        {
+            ownsPaint = false;
+            return AcquireReusableShaderFillPaint(cachedShader, isAntialias, blendMode, gammaBlender);
         }
 
         ownsPaint = true;
@@ -109,6 +121,50 @@ internal sealed class GraphicsPaintCache : IDisposable
             ApplyReusableCompositing(paint, blendMode, gammaBlender);
             _reusableFillGamma = useGamma;
             _reusableFillBlendMode = blendMode;
+        }
+
+        return paint;
+    }
+
+    private SKPaint AcquireReusableShaderFillPaint(SKShader shader, bool isAntialias, SKBlendMode blendMode, SKBlender? gammaBlender)
+    {
+        bool useGamma = gammaBlender is not null;
+        SKPaint? paint = _reusableShaderFillPaint;
+        if (paint is null)
+        {
+            paint = new SKPaint
+            {
+                Style = SKPaintStyle.Fill,
+                Shader = shader,
+                IsAntialias = isAntialias,
+            };
+            ApplyReusableCompositing(paint, blendMode, gammaBlender);
+
+            _reusableShaderFillPaint = paint;
+            _reusableShader = shader;
+            _reusableShaderAntialias = isAntialias;
+            _reusableShaderBlendMode = blendMode;
+            _reusableShaderGamma = useGamma;
+            return paint;
+        }
+
+        if (!ReferenceEquals(_reusableShader, shader))
+        {
+            paint.Shader = shader;
+            _reusableShader = shader;
+        }
+
+        if (_reusableShaderAntialias != isAntialias)
+        {
+            paint.IsAntialias = isAntialias;
+            _reusableShaderAntialias = isAntialias;
+        }
+
+        if (_reusableShaderGamma != useGamma || _reusableShaderBlendMode != blendMode)
+        {
+            ApplyReusableCompositing(paint, blendMode, gammaBlender);
+            _reusableShaderGamma = useGamma;
+            _reusableShaderBlendMode = blendMode;
         }
 
         return paint;
@@ -280,6 +336,9 @@ internal sealed class GraphicsPaintCache : IDisposable
     {
         _reusableFillPaint?.Dispose();
         _reusableFillPaint = null;
+        _reusableShaderFillPaint?.Dispose();
+        _reusableShaderFillPaint = null;
+        _reusableShader = null;
         _reusableStrokePaint?.Dispose();
         _reusableStrokePaint = null;
         _reusableStrokePathEffect = null;

@@ -18,7 +18,7 @@ Create a small class library project with `<AssemblyName>System.Drawing.Common</
     <Version>10.0.0</Version>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="EQXMedia.System.Drawing.Skia" Version="1.1.0.1" />
+    <PackageReference Include="EQXMedia.System.Drawing.Skia" Version="1.1.1" />
   </ItemGroup>
 </Project>
 ```
@@ -42,7 +42,7 @@ Reference the facade project directly from your application and suppress the tra
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="EQXMedia.System.Drawing.Skia" Version="1.1.0.1" />
+  <PackageReference Include="EQXMedia.System.Drawing.Skia" Version="1.1.1" />
   <PackageReference Include="ScottPlot" Version="4.1.74" />
 
   <!-- Prevent the transitive System.Drawing.Common.dll from overwriting the facade -->

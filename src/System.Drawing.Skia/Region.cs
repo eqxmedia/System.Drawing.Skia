@@ -17,6 +17,7 @@ public sealed class Region : MarshalByRefObject, IDisposable
     private const int PathRegionDataHeaderMagic = 0x52474E32; // "RGN2"
 
     private SKPath? _path;
+    private SKRect? _knownAxisAlignedRect;
     private bool _isInfinite;
     private bool _disposed;
 
@@ -33,6 +34,7 @@ public sealed class Region : MarshalByRefObject, IDisposable
         if (rect.Width > 0f && rect.Height > 0f)
         {
             _path = CreateRectPath(rect);
+            _knownAxisAlignedRect = new SKRect(rect.Left, rect.Top, rect.Right, rect.Bottom);
         }
     }
 
@@ -199,6 +201,8 @@ public sealed class Region : MarshalByRefObject, IDisposable
 
     internal SKPath? InternalPath => _path;
 
+    internal SKRect? KnownAxisAlignedRect => _knownAxisAlignedRect;
+
     internal static Region FromSKPath(SKPath? path, bool takeOwnership)
     {
         if (path is null || path.IsEmpty)
@@ -225,7 +229,10 @@ public sealed class Region : MarshalByRefObject, IDisposable
         }
 
         SKPath? cloned = _path is not null && !_path.IsEmpty ? new SKPath(_path) : null;
-        return new Region(cloned, isInfinite: false);
+        return new Region(cloned, isInfinite: false)
+        {
+            _knownAxisAlignedRect = _knownAxisAlignedRect,
+        };
     }
 
     public void ReleaseHrgn(IntPtr regionHandle)
@@ -244,6 +251,7 @@ public sealed class Region : MarshalByRefObject, IDisposable
         ThrowIfDisposed();
         _path?.Dispose();
         _path = null;
+        _knownAxisAlignedRect = null;
         _isInfinite = true;
     }
 
@@ -252,6 +260,7 @@ public sealed class Region : MarshalByRefObject, IDisposable
         ThrowIfDisposed();
         _path?.Dispose();
         _path = null;
+        _knownAxisAlignedRect = null;
         _isInfinite = false;
     }
 
@@ -406,6 +415,7 @@ public sealed class Region : MarshalByRefObject, IDisposable
             }
 
             using SKPath inf = CreateMaterializedInfinitePath();
+            _knownAxisAlignedRect = null;
             ApplyBinaryOp(inf, SKPathOp.Xor);
             return;
         }
@@ -508,6 +518,7 @@ public sealed class Region : MarshalByRefObject, IDisposable
             }
 
             using SKPath inf = CreateMaterializedInfinitePath();
+            _knownAxisAlignedRect = null;
             ApplyBinaryOp(inf, SKPathOp.ReverseDifference);
             return;
         }
@@ -518,9 +529,13 @@ public sealed class Region : MarshalByRefObject, IDisposable
     public void Translate(float dx, float dy)
     {
         ThrowIfDisposed();
-        if (!_isInfinite && _path is not null && (dx != 0f || dy != 0f))
+        if (!_isInfinite && _path is not null && (dx != 0f && dx is not float.NaN || dy != 0f && dy is not float.NaN))
         {
             _path.Offset(dx, dy);
+            if (_knownAxisAlignedRect is { } r)
+            {
+                _knownAxisAlignedRect = new SKRect(r.Left + dx, r.Top + dy, r.Right + dx, r.Bottom + dy);
+            }
         }
     }
 
@@ -535,6 +550,7 @@ public sealed class Region : MarshalByRefObject, IDisposable
             return;
         }
 
+        _knownAxisAlignedRect = null;
         _path!.Transform(matrix.ToSKMatrix());
     }
 
@@ -885,8 +901,6 @@ public sealed class Region : MarshalByRefObject, IDisposable
         GC.SuppressFinalize(this);
     }
 
-    ~Region() => Dispose();
-
     internal static bool TryExtractAxisAlignedRect(SKPath path, out SKRect rect)
     {
         rect = default;
@@ -1036,6 +1050,7 @@ public sealed class Region : MarshalByRefObject, IDisposable
 
     private void IntersectWithFinitePath(SKPath other)
     {
+        _knownAxisAlignedRect = null;
         if (_isInfinite)
         {
             _isInfinite = false;
@@ -1053,6 +1068,7 @@ public sealed class Region : MarshalByRefObject, IDisposable
 
     private void UnionWithFinitePath(SKPath other)
     {
+        _knownAxisAlignedRect = null;
         if (_path is null || _path.IsEmpty)
         {
             _path?.Dispose();
@@ -1065,6 +1081,7 @@ public sealed class Region : MarshalByRefObject, IDisposable
 
     private void XorWithFinitePath(SKPath other)
     {
+        _knownAxisAlignedRect = null;
         if (_isInfinite)
         {
             _path = CreateMaterializedInfinitePath();
@@ -1082,6 +1099,7 @@ public sealed class Region : MarshalByRefObject, IDisposable
 
     private void ExcludeFinitePath(SKPath other)
     {
+        _knownAxisAlignedRect = null;
         if (_isInfinite)
         {
             _path = CreateMaterializedInfinitePath();
@@ -1097,6 +1115,7 @@ public sealed class Region : MarshalByRefObject, IDisposable
 
     private void ComplementWithFinitePath(SKPath other)
     {
+        _knownAxisAlignedRect = null;
         if (_path is null || _path.IsEmpty)
         {
             _path?.Dispose();

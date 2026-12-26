@@ -39,9 +39,26 @@ public sealed class HatchBrush : Brush
 
     internal override bool HasTranslucentColors => ForegroundColor.A < 255 || BackgroundColor.A < 255;
 
+    internal override bool TryGetCachedShader(bool compensateHalfPixel, out SKShader? shader)
+    {
+        shader = GetOrCreateShader(compensateHalfPixel);
+        return true;
+    }
+
     internal override SKPaint CreateSKPaint() => CreateSKPaint(compensateHalfPixel: false);
 
     internal SKPaint CreateSKPaint(bool compensateHalfPixel)
+    {
+        SKShader shader = GetOrCreateShader(compensateHalfPixel);
+        return new SKPaint
+        {
+            Shader = shader,
+            Style = SKPaintStyle.Fill,
+            IsAntialias = false,
+        };
+    }
+
+    private SKShader GetOrCreateShader(bool compensateHalfPixel)
     {
         if (_cachedShader is null)
         {
@@ -49,18 +66,12 @@ public sealed class HatchBrush : Brush
             _cachedShader = SKShader.CreateBitmap(tile, SKShaderTileMode.Repeat, SKShaderTileMode.Repeat);
         }
 
-        SKShader shader = _cachedShader;
         if (compensateHalfPixel)
         {
-            shader = _cachedOffsetShader ??= _cachedShader.WithLocalMatrix(SKMatrix.CreateTranslation(-0.5f, -0.5f));
+            return _cachedOffsetShader ??= _cachedShader.WithLocalMatrix(SKMatrix.CreateTranslation(-0.5f, -0.5f));
         }
 
-        return new SKPaint
-        {
-            Shader = shader,
-            Style = SKPaintStyle.Fill,
-            IsAntialias = false,
-        };
+        return _cachedShader;
     }
 
     /// <inheritdoc/>

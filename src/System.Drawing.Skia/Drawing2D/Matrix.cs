@@ -331,9 +331,6 @@ public sealed class Matrix : MarshalByRefObject, IDisposable
         GC.SuppressFinalize(this);
     }
 
-    /// <summary>Allows an object to try to free resources before it is reclaimed by garbage collection.</summary>
-    ~Matrix() => _disposed = true;
-
     private void ApplyTransform(Matrix3x2 transform, MatrixOrder order)
     {
         _matrix = order == MatrixOrder.Append

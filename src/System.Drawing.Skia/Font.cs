@@ -696,8 +696,8 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
 
         float effectiveDpi = isDefaultDpi ? SkiaExtensions.DefaultDpi : dpi;
         float pixelSize = SkiaExtensions.ToPixels(Size, Unit, effectiveDpi);
-        bool syntheticBold = Bold && !_typeface.IsBold;
-        bool syntheticItalic = Italic && !_typeface.IsItalic;
+        bool syntheticBold = Bold && !TypefaceStyleCache.IsBold(_typeface);
+        bool syntheticItalic = Italic && !TypefaceStyleCache.IsItalic(_typeface);
         entry = SkiaFontCache.GetOrCreate(_typeface, pixelSize, syntheticBold, syntheticItalic);
         if (isDefaultDpi)
         {
@@ -714,11 +714,11 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
 
     private SKFont ApplySyntheticStyle(SKFont font, SKTypeface typeface)
     {
-        if (Bold && !typeface.IsBold)
+        if (Bold && !TypefaceStyleCache.IsBold(typeface))
         {
             font.Embolden = true;
         }
-        if (Italic && !typeface.IsItalic)
+        if (Italic && !TypefaceStyleCache.IsItalic(typeface))
         {
             font.SkewX = SyntheticItalicSkewX;
         }
@@ -838,9 +838,6 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
         ObjectDisposedException.ThrowIf(_disposed, this);
         return GdiHandleInterop.CreateHfont(this);
     }
-
-    /// <summary>Allows an object to try to free resources and perform other cleanup operations before it is reclaimed by garbage collection.</summary>
-    ~Font() => Dispose();
 
     /// <summary>Releases all resources used by this <see cref="Font"/>.</summary>
     public void Dispose()

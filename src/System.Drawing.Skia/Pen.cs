@@ -188,22 +188,27 @@ public sealed class Pen : MarshalByRefObject, ICloneable, IDisposable
 
     internal SKPaint CreateSKPaint(bool isAntialias, float deviceScale = 1f)
     {
-        var paint = new SKPaint
-        {
-            Color = Color.ToSKColor(),
-            StrokeWidth = ComputeEffectiveStrokeWidth(isAntialias, deviceScale),
-            Style = SKPaintStyle.Stroke,
-            IsAntialias = isAntialias,
-            StrokeCap = MapLineCap(StartCap, EndCap),
-            StrokeJoin = MapLineJoin(LineJoin),
-            StrokeMiter = MiterLimit,
-        };
-
+        SKPaint paint;
         if (Brush is not null and not SolidBrush)
         {
+            // Clone copies the brush shader natively. Reading SKPaint.Shader would allocate a managed
+            // wrapper on every call that can only be reclaimed by the finalizer.
             using SKPaint brushPaint = Brush.CreateSKPaint();
-            paint.Shader = brushPaint.Shader;
+            paint = brushPaint.Clone();
+            paint.ColorFilter = null;
         }
+        else
+        {
+            paint = new SKPaint();
+        }
+
+        paint.Color = Color.ToSKColor();
+        paint.StrokeWidth = ComputeEffectiveStrokeWidth(isAntialias, deviceScale);
+        paint.Style = SKPaintStyle.Stroke;
+        paint.IsAntialias = isAntialias;
+        paint.StrokeCap = MapLineCap(StartCap, EndCap);
+        paint.StrokeJoin = MapLineJoin(LineJoin);
+        paint.StrokeMiter = MiterLimit;
 
         SKPathEffect? pathEffect = GetOrCreateDashPathEffect();
         if (pathEffect is not null)
@@ -309,9 +314,6 @@ public sealed class Pen : MarshalByRefObject, ICloneable, IDisposable
         _transform = null;
         GC.SuppressFinalize(this);
     }
-
-    /// <summary>Allows an object to try to free resources before it is reclaimed by garbage collection.</summary>
-    ~Pen() => Dispose();
 
     private float ComputeEffectiveStrokeWidth(bool isAntialias, float deviceScale)
     {

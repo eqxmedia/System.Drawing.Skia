@@ -121,6 +121,9 @@ internal static class TextLayoutEngine
         public int[] SourceStarts { get; }
         public int[] SourceEnds { get; }
         public bool HasRemappedSources { get; }
+
+        public int GetSourceEnd(int index)
+            => SourceEnds.Length > 0 ? SourceEnds[index] : index + 1;
     }
 
     private readonly struct Paragraph
@@ -142,7 +145,8 @@ internal static class TextLayoutEngine
         Font font,
         SizeF layoutArea,
         StringFormat? format,
-        float dpiY = SkiaExtensions.DefaultDpi)
+        float dpiY = SkiaExtensions.DefaultDpi,
+        string? originalString = null)
     {
         LayoutOptions opts = CreateLayoutOptions(font, format, dpiY);
         float primaryArea = opts.IsVertical ? layoutArea.Height : layoutArea.Width;
@@ -173,7 +177,7 @@ internal static class TextLayoutEngine
             ? MathF.Max(0f, primaryArea - 2f * opts.HorizontalInset)
             : float.PositiveInfinity;
 
-        PreprocessedText prep = PreprocessText(text, in opts);
+        PreprocessedText prep = PreprocessText(text, in opts, originalString);
         List<Paragraph> paragraphs = SplitParagraphs(prep, text.Length);
         int maxLines = ComputeMaxLines(hasSecondaryBound, secondaryArea, opts.LineHeight, opts.LineLimit);
 
@@ -475,18 +479,16 @@ internal static class TextLayoutEngine
 
     private readonly struct DrawTarget
     {
-        public DrawTarget(SKCanvas canvas, SKSurface? surface, SKPaint paint, int textContrast)
+        public readonly SKCanvas Canvas;
+        public readonly SKPaint Paint;
+        public readonly TextDrawFastContext FastContext;
+
+        public DrawTarget(SKCanvas canvas, SKPaint paint, in TextDrawFastContext fastContext)
         {
             Canvas = canvas;
-            Surface = surface;
             Paint = paint;
-            TextContrast = textContrast;
+            FastContext = fastContext;
         }
-
-        public SKCanvas Canvas { get; }
-        public SKSurface? Surface { get; }
-        public SKPaint Paint { get; }
-        public int TextContrast { get; }
     }
 
     private readonly struct GridFitSpec
@@ -520,6 +522,7 @@ internal static class TextLayoutEngine
         public SKFontMetrics Metrics { get; init; }
         public Font Font { get; init; }
         public bool UseGridFit { get; init; }
+        public bool CacheableRenderFont { get; init; }
         public MeasureOptions Measure { get; init; }
         public bool ForceLinearAdvances { get; init; }
     }
@@ -531,6 +534,7 @@ internal static class TextLayoutEngine
         public SKFont GdiMetricsFont { get; init; }
         public SKFont LinearMetricsFont { get; init; }
         public SKFontMetrics Metrics { get; init; }
+        public SKFontEdging TargetEdging { get; init; }
         public bool UseGridFit { get; init; }
         public GridFitAdvanceMode AdvanceMode { get; init; }
         public float IdealWidthFactor { get; init; }
@@ -586,27 +590,32 @@ internal static class TextLayoutEngine
         SKPaint paint,
         RectangleF layoutRectangle,
         StringFormat? format,
-        TextRenderingHint textRenderingHint = TextRenderingHint.SystemDefault,
-        float dpiY = SkiaExtensions.DefaultDpi,
-        SKSurface? surface = null,
-        int textContrast = 4)
+        in TextDrawFastContext fastContext = default)
     {
         if (text.IsEmpty)
         {
             return;
         }
 
+        float dpiY = fastContext.DpiY > 0f ? fastContext.DpiY : SkiaExtensions.DefaultDpi;
         SKMatrix canvasMatrix = canvas.TotalMatrix;
         bool isRotatedOrSheared = MathF.Abs(canvasMatrix.SkewX) >= 1e-6f || MathF.Abs(canvasMatrix.SkewY) >= 1e-6f;
         bool isTypographic = format?.IsGenericTypographic ?? false;
-        RenderFontState fonts = ResolveDrawFontState(font, textRenderingHint, dpiY, isRotatedOrSheared, isTypographic);
-        var target = new DrawTarget(canvas, surface, paint, textContrast);
+        RenderFontState fonts = ResolveDrawFontState(font, fastContext.TextRenderingHint, dpiY, isRotatedOrSheared, isTypographic);
+        TextDrawFastContext resolvedFastCtx = fastContext with
+        {
+            HasCanvasMatrix = true,
+            CanvasMatrix = canvasMatrix,
+            HasResolvedEdging = true,
+            ResolvedEdging = fonts.TargetEdging,
+        };
 
         if (CanUseFastDrawPath(text, layoutRectangle, format))
         {
+            var fastTarget = new DrawTarget(canvas, paint, in resolvedFastCtx);
             try
             {
-                DrawFastUnboundedLine(in target, in fonts, text, font, layoutRectangle, format);
+                DrawFastUnboundedLine(in fastTarget, in fonts, text, font, layoutRectangle, format);
                 return;
             }
             finally
@@ -615,7 +624,7 @@ internal static class TextLayoutEngine
             }
         }
 
-        LayoutResult layout = Layout(text, font, layoutRectangle.Size, format, dpiY);
+        LayoutResult layout = Layout(text, font, layoutRectangle.Size, format, dpiY, fastContext.OriginalString);
         if (layout.Lines.Count == 0)
         {
             fonts.Restore();
@@ -629,7 +638,13 @@ internal static class TextLayoutEngine
         {
             canvas.Save();
             canvas.ClipRect(ComputeClipRect(in layout, layoutRectangle));
+            if (resolvedFastCtx.IsKnownUnclipped)
+            {
+                resolvedFastCtx = resolvedFastCtx with { IsKnownUnclipped = false };
+            }
         }
+
+        var target = new DrawTarget(canvas, paint, in resolvedFastCtx);
 
         bool useFastVdmxBaseline = fonts.UseGridFit && !layout.UsedFullTextLayout && !layout.IsVertical;
         var settings = new DrawLayoutSettings
@@ -778,7 +793,7 @@ internal static class TextLayoutEngine
         SKFontMetrics metrics = font.GetSKFontMetrics(dpiY);
         float pixelSize = exactSkFont.Size;
         float ascent = -metrics.Ascent;
-        bool isFixedPitch = skFont.Typeface?.IsFixedPitch ?? false;
+        bool isFixedPitch = TypefaceStyleCache.IsFixedPitch(skFont.Typeface);
         GridFitAdvanceMode advanceMode = ResolveGridFitAdvanceMode(useGridFit, isClearTypeHint, isFixedPitch, font.Bold, pixelSize, skFont.Size);
         float drawWidthFactor = ResolveDrawWidthFactor(useGridFit, isGridFitHint, isTypographic, advanceMode, pixelSize, skFont.Size, isMeasureRanges: false);
         float fastBaselineOffset = useGridFit && pixelSize > 0f
@@ -792,6 +807,7 @@ internal static class TextLayoutEngine
             GdiMetricsFont = gdiMetricsFont,
             LinearMetricsFont = linearMetricsFont,
             Metrics = metrics,
+            TargetEdging = targetEdging,
             UseGridFit = useGridFit,
             AdvanceMode = advanceMode,
             IdealWidthFactor = isTypographic ? 1f : GenericDefaultWidthFactor,
@@ -896,7 +912,9 @@ internal static class TextLayoutEngine
             ? MathF.Round(layoutRectangle.Top + fonts.FastBaselineOffset)
             : layoutRectangle.Top + fonts.FastBaselineOffset;
         bool fastGridFit = fonts.UseGridFit && IsSimpleLatinSpan(text);
-        string fastStr = text.ToString();
+        string fastStr = target.FastContext.OriginalString is { } orig && orig.Length == text.Length
+            ? orig
+            : text.ToString();
         var fastLine = new LayoutLine
         {
             Text = fastStr,
@@ -911,6 +929,7 @@ internal static class TextLayoutEngine
             Metrics = fonts.Metrics,
             Font = font,
             UseGridFit = fastGridFit,
+            CacheableRenderFont = !fonts.RestoreSkFontProps,
             Measure = new MeasureOptions(measureTrailingSpaces: false, allowFallback, new TabSpec(0f, null)),
             ForceLinearAdvances = false,
         };
@@ -1007,6 +1026,7 @@ internal static class TextLayoutEngine
             Metrics = fonts.Metrics,
             Font = settings.Font,
             UseGridFit = gridFitLine,
+            CacheableRenderFont = !fonts.RestoreSkFontProps,
             Measure = settings.Measure,
             ForceLinearAdvances = false,
         };
@@ -1099,14 +1119,21 @@ internal static class TextLayoutEngine
                 ? colX + layout.LineHeight - fonts.Ascent
                 : colX + fonts.Metrics.Descent + layout.VerticalPad;
             SKFont vertDrawFont = gridFitVert ? fonts.SkFont : fonts.LinearMetricsFont;
+            TextDrawFastContext vertFastCtx = target.FastContext with
+            {
+                HasCanvasMatrix = false,
+                HasResolvedEdging = false,
+            };
+            var vertTarget = new DrawTarget(target.Canvas, target.Paint, in vertFastCtx);
             var lineCtx = new LineDrawContext
             {
-                Target = target,
+                Target = vertTarget,
                 GridFit = new GridFitSpec(fonts.GdiMetricsFont, fonts.LinearMetricsFont, GridFitAdvanceMode.PureGdi, 1f, fonts.PixelSize),
                 SkFont = vertDrawFont,
                 Metrics = fonts.Metrics,
                 Font = settings.Font,
                 UseGridFit = false,
+                CacheableRenderFont = false,
                 Measure = settings.Measure,
                 ForceLinearAdvances = gridFitVert,
             };
@@ -2157,17 +2184,35 @@ internal static class TextLayoutEngine
         return ctx.SkFont.MeasureText(line.Text);
     }
 
-    private static void DrawBlobWithClearTypeFallback(in DrawTarget target, SKTextBlob? blob, SKFont skFont)
+    private static void DrawBlobWithClearTypeFallback(
+        in DrawTarget target,
+        SKTextBlob? blob,
+        SKPoint origin,
+        SKRect? precomputedBounds,
+        SKFont skFont)
     {
-        if (blob is not null && !ClearTypeTextBlender.TryDrawBlob(target.Canvas, target.Surface, blob, skFont, target.Paint, target.TextContrast))
+        if (blob is not null && !ClearTypeTextBlender.TryDrawBlob(
+                target.Canvas,
+                blob,
+                origin,
+                precomputedBounds,
+                skFont,
+                target.Paint,
+                in target.FastContext))
         {
-            target.Canvas.DrawText(blob, 0f, 0f, target.Paint);
+            target.Canvas.DrawText(blob, origin.X, origin.Y, target.Paint);
         }
     }
 
     private static void DrawTextWithClearTypeFallback(in DrawTarget target, string text, SKPoint origin, SKFont skFont)
     {
-        if (!ClearTypeTextBlender.TryDrawText(target.Canvas, target.Surface, text, origin, skFont, target.Paint, target.TextContrast))
+        if (!ClearTypeTextBlender.TryDrawText(
+                target.Canvas,
+                text,
+                origin,
+                skFont,
+                target.Paint,
+                in target.FastContext))
         {
             target.Canvas.DrawText(text, origin.X, origin.Y, SKTextAlign.Left, skFont, target.Paint);
         }
@@ -2176,6 +2221,25 @@ internal static class TextLayoutEngine
     private static float DrawGridFitLine(in LineDrawContext ctx, LayoutLine line, float x, float baselineY, ref float[]? glyphXs)
     {
         float snappedX = MathF.Floor(x + 0.5f);
+        var origin = new SKPoint(snappedX, baselineY);
+        bool canCacheBlob = ctx.CacheableRenderFont
+            && line.HotkeyFlags is null
+            && SkiaTextBlobCache.CanCache(line.Text);
+        SkiaTextBlobCache.BlobKey blobKey = default;
+        if (canCacheBlob)
+        {
+            blobKey = SkiaTextBlobCache.CreateKey(
+                line.Text,
+                (int)ctx.GridFit.AdvanceMode,
+                ctx.GridFit.DrawWidthFactor,
+                ctx.GridFit.ExactPixelSize);
+            if (SkiaTextBlobCache.TryGet(ctx.SkFont, blobKey, out SkiaTextBlobCache.Entry? cached) && cached is not null)
+            {
+                DrawBlobWithClearTypeFallback(ctx.Target, cached.Blob, origin, cached.Bounds, ctx.SkFont);
+                return cached.RenderedWidth;
+            }
+        }
+
         SKTextBlobBuilder builder = t_blobBuilder ??= new SKTextBlobBuilder();
         if (line.HotkeyFlags is null
             && line.Text.Length <= 128
@@ -2185,19 +2249,63 @@ internal static class TextLayoutEngine
             int len = line.Text.Length;
             Span<ushort> glyphs = stackalloc ushort[len];
             Span<float> xs = stackalloc float[len];
-            float renderedWidth = ComputeAsciiHybridPositions(asciiCache, line.Text.AsSpan(), snappedX, ctx.GridFit, glyphs, xs) - snappedX;
-            builder.AddHorizontalRun(glyphs, ctx.SkFont, xs, baselineY);
-            using SKTextBlob? blob = builder.Build();
-            DrawBlobWithClearTypeFallback(ctx.Target, blob, ctx.SkFont);
-            return renderedWidth;
+            float renderedWidth = ComputeAsciiHybridPositions(asciiCache, line.Text.AsSpan(), 0f, ctx.GridFit, glyphs, xs);
+            builder.AddHorizontalRun(glyphs, ctx.SkFont, xs, 0f);
+            return DrawAndMaybeCacheGridFitBlob(in ctx, builder.Build(), origin, renderedWidth, canCacheBlob, blobKey);
         }
 
         ushort[] allGlyphs = ctx.SkFont.GetGlyphs(line.Text);
+        if (canCacheBlob)
+        {
+            float[] relXs = ComputeHybridGlyphPositions(ctx.GridFit, line.Text, allGlyphs, 0f);
+            builder.AddHorizontalRun(allGlyphs, ctx.SkFont, relXs.AsSpan(0, allGlyphs.Length), 0f);
+            float relWidth = relXs[allGlyphs.Length] - relXs[0];
+            return DrawAndMaybeCacheGridFitBlob(in ctx, builder.Build(), origin, relWidth, canCacheBlob: true, blobKey);
+        }
+
         glyphXs = ComputeHybridGlyphPositions(ctx.GridFit, line.Text, allGlyphs, snappedX);
         builder.AddHorizontalRun(allGlyphs, ctx.SkFont, glyphXs.AsSpan(0, allGlyphs.Length), baselineY);
         using SKTextBlob? builtBlob = builder.Build();
-        DrawBlobWithClearTypeFallback(ctx.Target, builtBlob, ctx.SkFont);
+        DrawBlobWithClearTypeFallback(ctx.Target, builtBlob, SKPoint.Empty, precomputedBounds: null, ctx.SkFont);
         return glyphXs[allGlyphs.Length] - glyphXs[0];
+    }
+
+    private static float DrawAndMaybeCacheGridFitBlob(
+        in LineDrawContext ctx,
+        SKTextBlob? builtBlob,
+        SKPoint origin,
+        float renderedWidth,
+        bool canCacheBlob,
+        SkiaTextBlobCache.BlobKey blobKey)
+    {
+        if (!canCacheBlob)
+        {
+            using (builtBlob)
+            {
+                DrawBlobWithClearTypeFallback(ctx.Target, builtBlob, origin, precomputedBounds: null, ctx.SkFont);
+            }
+
+            return renderedWidth;
+        }
+
+        SkiaTextBlobCache.Entry entry = SkiaTextBlobCache.StoreOrWrap(
+            ctx.SkFont,
+            blobKey,
+            builtBlob,
+            renderedWidth,
+            out bool cachedInTable);
+        try
+        {
+            DrawBlobWithClearTypeFallback(ctx.Target, entry.Blob, origin, entry.Bounds, ctx.SkFont);
+            return entry.RenderedWidth;
+        }
+        finally
+        {
+            if (!cachedInTable)
+            {
+                entry.Blob?.Dispose();
+            }
+        }
     }
 
     private static float DrawLinearAdvancesLine(in LineDrawContext ctx, string text, float x, float baselineY, out float[] glyphXs)
@@ -2216,7 +2324,7 @@ internal static class TextLayoutEngine
         SKTextBlobBuilder builder = t_blobBuilder ??= new SKTextBlobBuilder();
         builder.AddHorizontalRun(glyphs, ctx.SkFont, glyphXs.AsSpan(0, glyphs.Length), baselineY);
         using SKTextBlob? blob = builder.Build();
-        DrawBlobWithClearTypeFallback(ctx.Target, blob, ctx.SkFont);
+        DrawBlobWithClearTypeFallback(ctx.Target, blob, SKPoint.Empty, precomputedBounds: null, ctx.SkFont);
         return cx - x;
     }
 
@@ -2452,7 +2560,7 @@ internal static class TextLayoutEngine
             float endX = ComputeAsciiHybridPositions(asciiCache, seg.AsSpan(), snappedX, in segGridFit, glyphs, xs);
             builder.AddHorizontalRun(glyphs, ctx.SkFont, xs, origin.Y);
             using SKTextBlob? blob = builder.Build();
-            DrawBlobWithClearTypeFallback(ctx.Target, blob, ctx.SkFont);
+            DrawBlobWithClearTypeFallback(ctx.Target, blob, SKPoint.Empty, precomputedBounds: null, ctx.SkFont);
             return endX - snappedX;
         }
 
@@ -2460,7 +2568,7 @@ internal static class TextLayoutEngine
         float[] allXs = ComputeHybridGlyphPositions(in segGridFit, seg, allGlyphs, snappedX);
         builder.AddHorizontalRun(allGlyphs, ctx.SkFont, allXs.AsSpan(0, allGlyphs.Length), origin.Y);
         using SKTextBlob? builtBlob = builder.Build();
-        DrawBlobWithClearTypeFallback(ctx.Target, builtBlob, ctx.SkFont);
+        DrawBlobWithClearTypeFallback(ctx.Target, builtBlob, SKPoint.Empty, precomputedBounds: null, ctx.SkFont);
         return allXs[allGlyphs.Length] - allXs[0];
     }
 
@@ -3187,7 +3295,7 @@ internal static class TextLayoutEngine
         public bool Remapped;
     }
 
-    private static PreprocessedText PreprocessText(ReadOnlySpan<char> text, in LayoutOptions opts)
+    private static PreprocessedText PreprocessText(ReadOnlySpan<char> text, in LayoutOptions opts, string? originalString = null)
     {
         int len = text.Length;
         char digitZero = TextPreprocessHelper.ResolveDigitZero(opts.DigitLanguage, opts.DigitMethod);
@@ -3196,7 +3304,7 @@ internal static class TextLayoutEngine
 
         if (opts.HotkeyPrefix == HotkeyPrefix.None && !needsDigits && !hasFormatCtrl)
         {
-            return CreateIdentityPreprocessedText(text);
+            return CreateIdentityPreprocessedText(text, originalString);
         }
 
         var state = new PreprocessState
@@ -3247,18 +3355,12 @@ internal static class TextLayoutEngine
         return new PreprocessedText(new string(state.Chars, 0, outLen), trimmedFlags, trimmedStarts, trimmedEnds, state.Remapped);
     }
 
-    private static PreprocessedText CreateIdentityPreprocessedText(ReadOnlySpan<char> text)
+    private static PreprocessedText CreateIdentityPreprocessedText(ReadOnlySpan<char> text, string? originalString)
     {
-        int len = text.Length;
-        var starts = new int[len];
-        var ends = new int[len];
-        for (int i = 0; i < len; i++)
-        {
-            starts[i] = i;
-            ends[i] = i + 1;
-        }
-
-        return new PreprocessedText(text.ToString(), null, starts, ends, hasRemappedSources: false);
+        string str = originalString is not null && originalString.Length == text.Length
+            ? originalString
+            : text.ToString();
+        return new PreprocessedText(str, null, [], [], hasRemappedSources: false);
     }
 
     private static void AppendPreprocessedChar(ref PreprocessState state, char ch, int srcStart, int srcEnd)
@@ -3353,7 +3455,7 @@ internal static class TextLayoutEngine
             if (c is '\r' or '\n')
             {
                 int breakEnd = (c == '\r' && i + 1 < len && s[i + 1] == '\n') ? i + 1 : i;
-                int srcEnd = prep.SourceEnds[breakEnd];
+                int srcEnd = prep.GetSourceEnd(breakEnd);
                 result.Add(new Paragraph(start, i - start, srcEnd));
                 start = breakEnd + 1;
                 i = start;
@@ -3406,9 +3508,9 @@ internal static class TextLayoutEngine
     private static void AddEmptyParagraphLine(PreprocessedText prep, Paragraph para, List<LayoutLine> output)
     {
         int srcStart = para.SourceEndIncludingBreak;
-        if (para.Start < prep.SourceEnds.Length)
+        if (para.Start < prep.Text.Length)
         {
-            srcStart = para.Start > 0 ? prep.SourceEnds[para.Start - 1] : 0;
+            srcStart = para.Start > 0 ? prep.GetSourceEnd(para.Start - 1) : 0;
         }
 
         output.Add(new LayoutLine
@@ -3426,7 +3528,7 @@ internal static class TextLayoutEngine
         in WrapContext ctx,
         List<LayoutLine> output)
     {
-        int paraSrcStart = para.Start > 0 ? prep.SourceEnds[para.Start - 1] : 0;
+        int paraSrcStart = para.Start > 0 ? prep.GetSourceEnd(para.Start - 1) : 0;
         string lineText = prep.Text.Substring(para.Start, para.Length);
         bool[]? lineFlags = SliceFlags(prep.HotkeyFlags, para.Start, para.Length);
         float drawW = MeasureLineWidth(ctx.SkFont, lineText, lineFlags, ctx.Measure);
@@ -3474,7 +3576,7 @@ internal static class TextLayoutEngine
             bool isLastAllowedLine = output.Count == ctx.MaxLines - 1;
             int remLen = paraEnd - pos;
             ReadOnlySpan<char> remSpan = s.AsSpan(pos, remLen);
-            int lineSrcStart = pos > 0 ? prep.SourceEnds[pos - 1] : 0;
+            int lineSrcStart = pos > 0 ? prep.GetSourceEnd(pos - 1) : 0;
 
             float remDrawW = MeasureSpanWidth(ctx.SkFont, remSpan, prep.HotkeyFlags, pos, ctx.Measure);
             if (remDrawW <= maxRawWidth)
@@ -3497,7 +3599,7 @@ internal static class TextLayoutEngine
             string textSlice = s.Substring(pos, breakLen);
             bool[]? flagsSlice = SliceFlags(prep.HotkeyFlags, pos, breakLen);
             float drawW = MeasureLineWidth(ctx.SkFont, textSlice, flagsSlice, ctx.Measure);
-            int srcEnd = nextPos >= paraEnd ? para.SourceEndIncludingBreak : prep.SourceEnds[nextPos - 1];
+            int srcEnd = nextPos >= paraEnd ? para.SourceEndIncludingBreak : prep.GetSourceEnd(nextPos - 1);
             var wrappedSlice = new WrappedSlice
             {
                 Pos = pos,

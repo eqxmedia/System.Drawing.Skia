@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.ComponentModel;
 using System.Drawing.Imaging;
 using System.Drawing.Internals;
+using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
 using SkiaSharp;
 
@@ -24,6 +25,7 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
     public delegate bool GetThumbnailImageAbort();
 
     private SKImage? _cachedImage;
+    private bool _cachedImageIsOpaque;
     private Dictionary<int, PropertyItem>? _propertyItems;
     private SKBitmap[]? _frames;
     private int[]? _frameDurationsMs;
@@ -126,7 +128,7 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
             {
                 clonedFrames[i] = i == _activeFrameIndex && target.NativeBitmap is not null
                     ? target.NativeBitmap
-                    : _frames[i].Copy();
+                    : SkiaBitmapCopy.Copy(_frames[i]);
             }
 
             target._frames = clonedFrames;
@@ -149,6 +151,8 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
         }
     }
 
+    internal bool IsCachedImageOpaque => _cachedImageIsOpaque;
+
     internal SKImage? GetCachedSKImage()
     {
         if (_cachedImage is not null)
@@ -159,6 +163,7 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
         if (NativeBitmap is { } bmp)
         {
             _cachedImage = SKImage.FromBitmap(bmp);
+            _cachedImageIsOpaque = ComputeBitmapIsOpaque(bmp);
         }
 
         return _cachedImage;
@@ -168,6 +173,33 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
     {
         _cachedImage?.Dispose();
         _cachedImage = null;
+        _cachedImageIsOpaque = false;
+    }
+
+    private static bool ComputeBitmapIsOpaque(SKBitmap bmp)
+    {
+        if (bmp.AlphaType == SKAlphaType.Opaque)
+        {
+            return true;
+        }
+
+        if (!BitConverter.IsLittleEndian
+            || bmp.ColorType is not (SKColorType.Bgra8888 or SKColorType.Rgba8888)
+            || bmp.RowBytes != bmp.Width * 4)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<uint> pixels = MemoryMarshal.Cast<byte, uint>(bmp.GetPixelSpan());
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            if (pixels[i] < 0xFF000000u)
+            {
+                return false;
+            }
+        }
+
+        return pixels.Length > 0;
     }
 
     internal float DpiXValue { get; set; }

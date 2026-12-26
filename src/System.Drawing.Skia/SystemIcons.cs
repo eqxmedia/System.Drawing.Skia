@@ -1,3 +1,4 @@
+using System.Drawing.Internals;
 using SkiaSharp;
 
 namespace System.Drawing;
@@ -185,7 +186,7 @@ public static class SystemIcons
                 break;
         }
 
-        return new Icon(bmp.Copy());
+        return new Icon(SkiaBitmapCopy.Copy(bmp));
     }
 
     private readonly record struct GlossyCirclePalette(SKColor TopColor, SKColor BottomColor, SKColor RimColor);

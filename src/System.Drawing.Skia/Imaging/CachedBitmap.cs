@@ -42,7 +42,4 @@ public sealed class CachedBitmap : IDisposable
 
         GC.SuppressFinalize(this);
     }
-
-    /// <summary>Allows an object to try to free resources before it is reclaimed by garbage collection.</summary>
-    ~CachedBitmap() => Dispose();
 }

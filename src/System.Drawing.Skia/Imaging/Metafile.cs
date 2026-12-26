@@ -537,7 +537,7 @@ public sealed class Metafile : Image, ISerializable
     public override object Clone()
     {
         FlushRecordingIfNeeded();
-        return new Metafile(_header, NativeBitmap?.Copy(), _records);
+        return new Metafile(_header, (NativeBitmap is { } nativeBitmap ? SkiaBitmapCopy.Copy(nativeBitmap) : null), _records);
     }
 
     /// <inheritdoc/>
