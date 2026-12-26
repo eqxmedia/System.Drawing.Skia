@@ -839,9 +839,6 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
         return GdiHandleInterop.CreateHfont(this);
     }
 
-    /// <summary>Allows an object to try to free resources and perform other cleanup operations before it is reclaimed by garbage collection.</summary>
-    ~Font() => Dispose();
-
     /// <summary>Releases all resources used by this <see cref="Font"/>.</summary>
     public void Dispose()
     {

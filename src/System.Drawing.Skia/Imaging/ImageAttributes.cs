@@ -33,12 +33,11 @@ public sealed class ImageAttributes : ICloneable, IDisposable
     /// <summary>Initializes a new instance of the <see cref="ImageAttributes"/> class.</summary>
     public ImageAttributes()
     {
-        GC.SuppressFinalize(this);
     }
 
     private static float[] BuildByteToUnitFloatTable()
     {
-        var table = new float[256];
+        float[] table = new float[256];
         for (int i = 0; i < 256; i++)
         {
             table[i] = i / 255f;
@@ -368,11 +367,6 @@ public sealed class ImageAttributes : ICloneable, IDisposable
 
         _cachedBitmapFilter = CreateSKColorFilter(ColorAdjustType.Bitmap);
         _hasCachedBitmapFilter = true;
-        if (_cachedBitmapFilter is not null)
-        {
-            GC.ReRegisterForFinalize(this);
-        }
-
         return _cachedBitmapFilter;
     }
 
@@ -1013,13 +1007,6 @@ public sealed class ImageAttributes : ICloneable, IDisposable
         _disposed = true;
         InvalidateCachedFilter();
         GC.SuppressFinalize(this);
-    }
-
-    /// <summary>Allows an object to try to free resources before it is reclaimed by garbage collection.</summary>
-    ~ImageAttributes()
-    {
-        _disposed = true;
-        InvalidateCachedFilter();
     }
 
     private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);

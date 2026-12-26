@@ -28,7 +28,6 @@ public sealed class GraphicsPath : MarshalByRefObject, ICloneable, IDisposable
     public GraphicsPath(FillMode fillMode)
     {
         FillMode = fillMode;
-        GC.SuppressFinalize(this);
     }
 
     /// <summary>Initializes a new instance of the <see cref="GraphicsPath"/> class with the specified points and types.</summary>
@@ -43,14 +42,12 @@ public sealed class GraphicsPath : MarshalByRefObject, ICloneable, IDisposable
         ArgumentNullException.ThrowIfNull(pts);
         ArgumentNullException.ThrowIfNull(types);
         InitializeFrom(pts.AsSpan(), types.AsSpan(), fillMode);
-        GC.SuppressFinalize(this);
     }
 
     /// <summary>Initializes a new instance of the <see cref="GraphicsPath"/> class with the specified points, types, and fill mode.</summary>
     public GraphicsPath(ReadOnlySpan<PointF> pts, ReadOnlySpan<byte> types, FillMode fillMode = FillMode.Alternate)
     {
         InitializeFrom(pts, types, fillMode);
-        GC.SuppressFinalize(this);
     }
 
     /// <summary>Initializes a new instance of the <see cref="GraphicsPath"/> class with the specified points and types.</summary>
@@ -65,14 +62,12 @@ public sealed class GraphicsPath : MarshalByRefObject, ICloneable, IDisposable
         ArgumentNullException.ThrowIfNull(pts);
         ArgumentNullException.ThrowIfNull(types);
         InitializeFrom(ToPointFArray(pts), types.AsSpan(), fillMode);
-        GC.SuppressFinalize(this);
     }
 
     /// <summary>Initializes a new instance of the <see cref="GraphicsPath"/> class with the specified points, types, and fill mode.</summary>
     public GraphicsPath(ReadOnlySpan<Point> pts, ReadOnlySpan<byte> types, FillMode fillMode = FillMode.Alternate)
     {
         InitializeFrom(ToPointFArray(pts), types, fillMode);
-        GC.SuppressFinalize(this);
     }
 
     /// <summary>Gets or sets a <see cref="Drawing2D.FillMode"/> enumeration that determines how the interiors of shapes in this <see cref="GraphicsPath"/> are filled.</summary>
@@ -1059,9 +1054,6 @@ public sealed class GraphicsPath : MarshalByRefObject, ICloneable, IDisposable
         InvalidateCache();
         GC.SuppressFinalize(this);
     }
-
-    /// <summary>Allows an object to try to free resources before it is reclaimed by garbage collection.</summary>
-    ~GraphicsPath() => _disposed = true;
 
     private void InitializeFrom(ReadOnlySpan<PointF> pts, ReadOnlySpan<byte> types, FillMode fillMode)
     {

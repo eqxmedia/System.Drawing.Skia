@@ -104,9 +104,6 @@ public sealed class BufferedGraphicsContext : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    /// <summary>Allows an object to try to free resources before it is reclaimed by garbage collection.</summary>
-    ~BufferedGraphicsContext() => Dispose();
-
     internal void ReleaseBuffer(Bitmap bitmap, bool isPooled)
     {
         if (!isPooled)

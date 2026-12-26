@@ -21,15 +21,12 @@ public sealed class StringFormat : MarshalByRefObject, ICloneable, IDisposable
     /// <summary>Initializes a new <see cref="StringFormat"/> object.</summary>
     public StringFormat()
     {
-        // No unmanaged state: the finalizer exists only for System.Drawing.Common binary compatibility.
-        GC.SuppressFinalize(this);
     }
 
     /// <summary>Initializes a new <see cref="StringFormat"/> object with the specified <see cref="StringFormatFlags"/> enumeration.</summary>
     public StringFormat(StringFormatFlags options)
     {
         FormatFlags = options;
-        GC.SuppressFinalize(this);
     }
 
     /// <summary>Initializes a new <see cref="StringFormat"/> object with the specified <see cref="StringFormatFlags"/> enumeration and language.</summary>
@@ -37,7 +34,6 @@ public sealed class StringFormat : MarshalByRefObject, ICloneable, IDisposable
     {
         FormatFlags = options;
         DigitSubstitutionLanguage = language;
-        GC.SuppressFinalize(this);
     }
 
     /// <summary>Initializes a new <see cref="StringFormat"/> object from the specified existing <see cref="StringFormat"/>.</summary>
@@ -61,8 +57,6 @@ public sealed class StringFormat : MarshalByRefObject, ICloneable, IDisposable
         {
             _tabStops = (float[])format._tabStops.Clone();
         }
-
-        GC.SuppressFinalize(this);
     }
 
     /// <summary>Gets or sets horizontal alignment of the string.</summary>
@@ -185,9 +179,6 @@ public sealed class StringFormat : MarshalByRefObject, ICloneable, IDisposable
 
     /// <inheritdoc/>
     public override string ToString() => $"[StringFormat, FormatFlags={FormatFlags}]";
-
-    /// <summary>Allows an object to try to free resources and perform other cleanup operations before it is reclaimed by garbage collection.</summary>
-    ~StringFormat() => Dispose();
 
     /// <summary>Releases all resources used by this <see cref="StringFormat"/> object.</summary>
     public void Dispose()

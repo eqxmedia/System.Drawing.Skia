@@ -46,45 +46,43 @@ internal static class ClearTypeTextBlender
     private static SKPaint? t_blackMaskPaint;
 #pragma warning restore IDE1006
 
+    private readonly record struct SurfaceTarget(
+        SKBitmap? DstBitmap,
+        SKPixmap? DstPixmap,
+        int Width,
+        int Height,
+        int RowBytes,
+        SKColorType ColorType);
+
     private readonly struct BlendTarget
     {
         public BlendTarget(
-            SKBitmap? dstBitmap,
-            SKPixmap? dstPixmap,
-            int dstWidth,
-            int dstHeight,
-            int dstRowBytes,
-            SKColorType dstColorType,
+            SurfaceTarget surface,
             SKColor foreground,
             bool isDarkForeground,
             bool isPureTranslate,
             SKMatrix matrix)
         {
-            DstBitmap = dstBitmap;
-            DstPixmap = dstPixmap;
-            DstWidth = dstWidth;
-            DstHeight = dstHeight;
-            DstRowBytes = dstRowBytes;
-            DstColorType = dstColorType;
+            Surface = surface;
             Foreground = foreground;
             IsDarkForeground = isDarkForeground;
             IsPureTranslate = isPureTranslate;
             Matrix = matrix;
         }
 
-        public SKBitmap? DstBitmap { get; }
-        public SKPixmap? DstPixmap { get; }
-        public int DstWidth { get; }
-        public int DstHeight { get; }
-        public int DstRowBytes { get; }
-        public SKColorType DstColorType { get; }
+        public SurfaceTarget Surface { get; }
+        public SKPixmap? DstPixmap => Surface.DstPixmap;
+        public int DstWidth => Surface.Width;
+        public int DstHeight => Surface.Height;
+        public int DstRowBytes => Surface.RowBytes;
+        public SKColorType DstColorType => Surface.ColorType;
         public SKColor Foreground { get; }
         public bool IsDarkForeground { get; }
         public bool IsPureTranslate { get; }
         public SKMatrix Matrix { get; }
 
         public ReadOnlySpan<byte> GetDestinationPixelSpan()
-            => DstBitmap is not null ? DstBitmap.GetPixelSpan() : DstPixmap!.GetPixelSpan();
+            => Surface.DstBitmap is not null ? Surface.DstBitmap.GetPixelSpan() : Surface.DstPixmap!.GetPixelSpan();
     }
 
     private readonly struct MaskRenderSource
@@ -143,7 +141,7 @@ internal static class ClearTypeTextBlender
 
     private static byte[][] BuildLightGammaLuts()
     {
-        var luts = new byte[13][];
+        byte[][] luts = new byte[13][];
         for (int contrast = 0; contrast <= 12; contrast++)
         {
             float gamma = Math.Clamp(2.2f - contrast * 0.1f, 1.0f, 2.4f);
@@ -155,12 +153,12 @@ internal static class ClearTypeTextBlender
 
     private static byte[][] BuildInvertedDarkGammaLuts()
     {
-        var luts = new byte[13][];
+        byte[][] luts = new byte[13][];
         for (int contrast = 0; contrast <= 12; contrast++)
         {
             float gamma = Math.Clamp(1.0f - contrast * 0.05f, 0.5f, 1.0f);
             byte[] forward = BuildGammaLut(gamma);
-            var inverted = new byte[256];
+            byte[] inverted = new byte[256];
             for (int i = 0; i < 256; i++)
             {
                 inverted[i] = forward[i ^ 255];
@@ -174,7 +172,7 @@ internal static class ClearTypeTextBlender
 
     private static byte[] BuildGammaLut(float gamma)
     {
-        var lut = new byte[256];
+        byte[] lut = new byte[256];
         lut[0] = 0;
         lut[255] = 255;
         for (int i = 1; i < 255; i++)
@@ -315,8 +313,7 @@ internal static class ClearTypeTextBlender
         target = default;
         isGrayscale = false;
 
-        SKSurface? surface = fastCtx.Surface;
-        if (surface is null)
+        if (fastCtx.Surface is not { } surface)
         {
             return false;
         }
@@ -328,24 +325,7 @@ internal static class ClearTypeTextBlender
         }
 
         isGrayscale = edging == SKFontEdging.Antialias;
-
-        SKColor fg;
-        if (fastCtx.IsKnownSolidSrcOver)
-        {
-            fg = fastCtx.KnownSolidColor;
-        }
-        else
-        {
-            if ((!fastCtx.PaintHasNoEffects && HasPaintEffects(paint, fastCtx.EffectWrappersAreUnshared))
-                || paint.BlendMode != SKBlendMode.SrcOver)
-            {
-                return false;
-            }
-
-            fg = paint.Color;
-        }
-
-        if (fg.Alpha == 0)
+        if (!TryResolveForegroundColor(paint, in fastCtx, out SKColor fg))
         {
             return false;
         }
@@ -356,27 +336,47 @@ internal static class ClearTypeTextBlender
         }
 
         SKMatrix m = fastCtx.HasCanvasMatrix ? fastCtx.CanvasMatrix : canvas.TotalMatrix;
-        if (!IsSupportedMatrix(m, out bool isPureTranslate))
+        if (!IsSupportedMatrix(m, out bool isPureTranslate)
+            || !TryResolveSurfaceTarget(surface, in fastCtx, out SurfaceTarget surfaceTarget))
         {
             return false;
         }
 
         float luma = (0.299f * fg.Red + 0.587f * fg.Green + 0.114f * fg.Blue) / 255f;
-        bool isDarkFg = luma < 0.30f;
+        target = new BlendTarget(surfaceTarget, fg, isDarkForeground: luma < 0.30f, isPureTranslate, m);
+        return true;
+    }
 
+    private static bool TryResolveForegroundColor(SKPaint paint, in TextDrawFastContext fastCtx, out SKColor fg)
+    {
+        if (fastCtx.IsKnownSolidSrcOver)
+        {
+            fg = fastCtx.KnownSolidColor;
+            return fg.Alpha != 0;
+        }
+
+        if ((!fastCtx.PaintHasNoEffects && HasPaintEffects(paint, fastCtx.EffectWrappersAreUnshared))
+            || paint.BlendMode != SKBlendMode.SrcOver)
+        {
+            fg = default;
+            return false;
+        }
+
+        fg = paint.Color;
+        return fg.Alpha != 0;
+    }
+
+    private static bool TryResolveSurfaceTarget(SKSurface surface, in TextDrawFastContext fastCtx, out SurfaceTarget surfaceTarget)
+    {
         if (fastCtx.HasTargetBitmapInfo && fastCtx.TargetBitmap is not null)
         {
-            target = new BlendTarget(
+            surfaceTarget = new SurfaceTarget(
                 fastCtx.TargetBitmap,
-                dstPixmap: null,
+                DstPixmap: null,
                 fastCtx.TargetWidth,
                 fastCtx.TargetHeight,
                 fastCtx.TargetRowBytes,
-                fastCtx.TargetColorType,
-                fg,
-                isDarkFg,
-                isPureTranslate,
-                m);
+                fastCtx.TargetColorType);
             return true;
         }
 
@@ -386,20 +386,17 @@ internal static class ClearTypeTextBlender
             if (bmpColorType is not (SKColorType.Bgra8888 or SKColorType.Rgba8888)
                 || targetBitmap.GetPixels() == IntPtr.Zero)
             {
+                surfaceTarget = default;
                 return false;
             }
 
-            target = new BlendTarget(
+            surfaceTarget = new SurfaceTarget(
                 targetBitmap,
-                dstPixmap: null,
+                DstPixmap: null,
                 targetBitmap.Width,
                 targetBitmap.Height,
                 targetBitmap.RowBytes,
-                bmpColorType,
-                fg,
-                isDarkFg,
-                isPureTranslate,
-                m);
+                bmpColorType);
             return true;
         }
 
@@ -409,20 +406,17 @@ internal static class ClearTypeTextBlender
             || pix.ColorType is not (SKColorType.Bgra8888 or SKColorType.Rgba8888))
         {
             pix?.Dispose();
+            surfaceTarget = default;
             return false;
         }
 
-        target = new BlendTarget(
-            dstBitmap: null,
+        surfaceTarget = new SurfaceTarget(
+            DstBitmap: null,
             pix,
             pix.Width,
             pix.Height,
             pix.RowBytes,
-            pix.ColorType,
-            fg,
-            isDarkFg,
-            isPureTranslate,
-            m);
+            pix.ColorType);
         return true;
     }
 
@@ -631,46 +625,46 @@ internal static class ClearTypeTextBlender
         in BlendRect rect,
         in BlendConfig cfg)
     {
-        byte[] lut = cfg.EffectiveLut;
-        uint skipRgb = cfg.SkipRgb;
-        int fgC0 = cfg.FgC0;
-        int fgC1 = cfg.FgC1;
-        int fgC2 = cfg.FgC2;
-
-        if (BitConverter.IsLittleEndian)
-        {
-            for (int y = 0; y < rect.Height; y++)
-            {
-                ReadOnlySpan<uint> maskRow = MemoryMarshal.Cast<byte, uint>(maskBytes.Slice(y * maskStride, rect.Width * 4));
-                Span<uint> dstRow = MemoryMarshal.Cast<byte, uint>(dstBytes.Slice((rect.Y0 + y) * dstStride + rect.X0 * 4, rect.Width * 4));
-                for (int x = 0; x < maskRow.Length; x++)
-                {
-                    uint mPx = maskRow[x];
-                    if ((mPx & 0x00FFFFFFu) == skipRgb)
-                    {
-                        continue;
-                    }
-
-                    int a = lut[(int)((mPx >> 8) & 0xFFu)];
-                    dstRow[x] = BlendPixelU32(dstRow[x], a, a, a, fgC0, fgC1, fgC2);
-                }
-            }
-
-            return;
-        }
-
+        int rowBytes = rect.Width * 4;
         for (int y = 0; y < rect.Height; y++)
         {
-            ReadOnlySpan<uint> maskRow = MemoryMarshal.Cast<byte, uint>(maskBytes.Slice(y * maskStride, rect.Width * 4));
-            Span<byte> dstRow = dstBytes.Slice((rect.Y0 + y) * dstStride + rect.X0 * 4, rect.Width * 4);
-            for (int x = 0; x < rect.Width; x++)
+            ReadOnlySpan<uint> maskRow = MemoryMarshal.Cast<byte, uint>(maskBytes.Slice(y * maskStride, rowBytes));
+            Span<byte> dstRow = dstBytes.Slice((rect.Y0 + y) * dstStride + rect.X0 * 4, rowBytes);
+            if (BitConverter.IsLittleEndian)
             {
-                uint mPx = maskRow[x];
-                if ((mPx & 0x00FFFFFFu) == skipRgb)
-                {
-                    continue;
-                }
+                BlendGrayscaleRowU32(maskRow, MemoryMarshal.Cast<byte, uint>(dstRow), in cfg);
+            }
+            else
+            {
+                BlendGrayscaleRowBytes(maskRow, dstRow, in cfg);
+            }
+        }
+    }
 
+    private static void BlendGrayscaleRowU32(ReadOnlySpan<uint> maskRow, Span<uint> dstRow, in BlendConfig cfg)
+    {
+        byte[] lut = cfg.EffectiveLut;
+        uint skipRgb = cfg.SkipRgb;
+        for (int x = 0; x < maskRow.Length; x++)
+        {
+            uint mPx = maskRow[x];
+            if ((mPx & 0x00FFFFFFu) != skipRgb)
+            {
+                int a = lut[(int)((mPx >> 8) & 0xFFu)];
+                dstRow[x] = BlendPixelU32(dstRow[x], a, a, a, cfg.FgC0, cfg.FgC1, cfg.FgC2);
+            }
+        }
+    }
+
+    private static void BlendGrayscaleRowBytes(ReadOnlySpan<uint> maskRow, Span<byte> dstRow, in BlendConfig cfg)
+    {
+        byte[] lut = cfg.EffectiveLut;
+        uint skipRgb = cfg.SkipRgb;
+        for (int x = 0; x < maskRow.Length; x++)
+        {
+            uint mPx = maskRow[x];
+            if ((mPx & 0x00FFFFFFu) != skipRgb)
+            {
                 int a = lut[(int)((mPx >> 8) & 0xFFu)];
                 BlendPixel(dstRow.Slice(x * 4, 4), a, a, a, in cfg);
             }
@@ -685,51 +679,54 @@ internal static class ClearTypeTextBlender
         in BlendRect rect,
         in BlendConfig cfg)
     {
-        byte[] lut = cfg.EffectiveLut;
-        uint skipRgb = cfg.SkipRgb;
-        int fgC0 = cfg.FgC0;
-        int fgC1 = cfg.FgC1;
-        int fgC2 = cfg.FgC2;
-
-        if (BitConverter.IsLittleEndian && cfg.IsBgra)
-        {
-            for (int y = 0; y < rect.Height; y++)
-            {
-                ReadOnlySpan<uint> maskRow = MemoryMarshal.Cast<byte, uint>(maskBytes.Slice(y * maskStride, rect.Width * 4));
-                Span<uint> dstRow = MemoryMarshal.Cast<byte, uint>(dstBytes.Slice((rect.Y0 + y) * dstStride + rect.X0 * 4, rect.Width * 4));
-                for (int x = 0; x < maskRow.Length; x++)
-                {
-                    uint mPx = maskRow[x];
-                    if ((mPx & 0x00FFFFFFu) == skipRgb)
-                    {
-                        continue;
-                    }
-
-                    int a0 = lut[(int)(mPx & 0xFFu)];
-                    int a1 = lut[(int)((mPx >> 8) & 0xFFu)];
-                    int a2 = lut[(int)((mPx >> 16) & 0xFFu)];
-                    dstRow[x] = BlendPixelU32(dstRow[x], a0, a1, a2, fgC0, fgC1, fgC2);
-                }
-            }
-
-            return;
-        }
-
+        int rowBytes = rect.Width * 4;
+        bool useFastU32 = BitConverter.IsLittleEndian && cfg.IsBgra;
         for (int y = 0; y < rect.Height; y++)
         {
-            ReadOnlySpan<uint> maskRow = MemoryMarshal.Cast<byte, uint>(maskBytes.Slice(y * maskStride, rect.Width * 4));
-            Span<byte> dstRow = dstBytes.Slice((rect.Y0 + y) * dstStride + rect.X0 * 4, rect.Width * 4);
-            for (int x = 0; x < rect.Width; x++)
+            ReadOnlySpan<uint> maskRow = MemoryMarshal.Cast<byte, uint>(maskBytes.Slice(y * maskStride, rowBytes));
+            Span<byte> dstRow = dstBytes.Slice((rect.Y0 + y) * dstStride + rect.X0 * 4, rowBytes);
+            if (useFastU32)
             {
-                uint mPx = maskRow[x];
-                if ((mPx & 0x00FFFFFFu) == skipRgb)
-                {
-                    continue;
-                }
+                BlendSubpixelBgraRowU32(maskRow, MemoryMarshal.Cast<byte, uint>(dstRow), in cfg);
+            }
+            else
+            {
+                BlendSubpixelRowBytes(maskRow, dstRow, in cfg);
+            }
+        }
+    }
 
-                int a0 = lut[(int)(cfg.IsBgra ? (mPx & 0xFFu) : ((mPx >> 16) & 0xFFu))];
+    private static void BlendSubpixelBgraRowU32(ReadOnlySpan<uint> maskRow, Span<uint> dstRow, in BlendConfig cfg)
+    {
+        byte[] lut = cfg.EffectiveLut;
+        uint skipRgb = cfg.SkipRgb;
+        for (int x = 0; x < maskRow.Length; x++)
+        {
+            uint mPx = maskRow[x];
+            if ((mPx & 0x00FFFFFFu) != skipRgb)
+            {
+                int a0 = lut[(int)(mPx & 0xFFu)];
                 int a1 = lut[(int)((mPx >> 8) & 0xFFu)];
-                int a2 = lut[(int)(cfg.IsBgra ? ((mPx >> 16) & 0xFFu) : (mPx & 0xFFu))];
+                int a2 = lut[(int)((mPx >> 16) & 0xFFu)];
+                dstRow[x] = BlendPixelU32(dstRow[x], a0, a1, a2, cfg.FgC0, cfg.FgC1, cfg.FgC2);
+            }
+        }
+    }
+
+    private static void BlendSubpixelRowBytes(ReadOnlySpan<uint> maskRow, Span<byte> dstRow, in BlendConfig cfg)
+    {
+        byte[] lut = cfg.EffectiveLut;
+        uint skipRgb = cfg.SkipRgb;
+        int c0Shift = cfg.IsBgra ? 0 : 16;
+        int c2Shift = cfg.IsBgra ? 16 : 0;
+        for (int x = 0; x < maskRow.Length; x++)
+        {
+            uint mPx = maskRow[x];
+            if ((mPx & 0x00FFFFFFu) != skipRgb)
+            {
+                int a0 = lut[(int)((mPx >> c0Shift) & 0xFFu)];
+                int a1 = lut[(int)((mPx >> 8) & 0xFFu)];
+                int a2 = lut[(int)((mPx >> c2Shift) & 0xFFu)];
                 BlendPixel(dstRow.Slice(x * 4, 4), a0, a1, a2, in cfg);
             }
         }

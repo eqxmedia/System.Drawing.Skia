@@ -27,8 +27,6 @@ public sealed class GraphicsPathIterator : MarshalByRefObject, IDisposable
             _points = path.PathPoints;
             _types = path.PathTypes;
         }
-
-        GC.SuppressFinalize(this);
     }
 
     /// <summary>Gets the number of points in the path.</summary>
@@ -241,9 +239,6 @@ public sealed class GraphicsPathIterator : MarshalByRefObject, IDisposable
         _disposed = true;
         GC.SuppressFinalize(this);
     }
-
-    /// <summary>Allows an object to try to free resources before it is reclaimed by garbage collection.</summary>
-    ~GraphicsPathIterator() => _disposed = true;
 
     private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
 }

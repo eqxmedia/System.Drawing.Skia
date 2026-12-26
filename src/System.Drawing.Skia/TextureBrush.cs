@@ -134,13 +134,13 @@ public sealed class TextureBrush : Brush
                 using var subset = new SKBitmap();
                 if (bmp.ExtractSubset(subset, cropRect))
                 {
-                    using SKShader subsetShader = SKShader.CreateBitmap(subset, tileX, tileY, shaderMatrix);
+                    using var subsetShader = SKShader.CreateBitmap(subset, tileX, tileY, shaderMatrix);
                     paint.Shader = subsetShader;
                 }
             }
             else
             {
-                using SKShader bitmapShader = SKShader.CreateBitmap(bmp, tileX, tileY, shaderMatrix);
+                using var bitmapShader = SKShader.CreateBitmap(bmp, tileX, tileY, shaderMatrix);
                 paint.Shader = bitmapShader;
             }
         }

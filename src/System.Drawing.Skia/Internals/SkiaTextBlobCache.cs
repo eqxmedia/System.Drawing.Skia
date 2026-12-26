@@ -16,7 +16,7 @@ internal static class SkiaTextBlobCache
     private const int MaxCachedStringLength = 96;
     private const int MaxBlobsPerFont = 384;
 
-    private static readonly ConditionalWeakTable<SKFont, ConcurrentDictionary<BlobKey, Entry>> s_cache = new();
+    private static readonly ConditionalWeakTable<SKFont, ConcurrentDictionary<BlobKey, Entry>> s_cache = [];
 
     internal readonly record struct BlobKey(string Text, int AdvanceMode, int QuantizedWidthFactor, int QuantizedTolerance);
 

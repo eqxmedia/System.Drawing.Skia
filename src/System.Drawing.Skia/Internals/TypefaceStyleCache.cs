@@ -14,7 +14,7 @@ internal static class TypefaceStyleCache
     private const byte ItalicFlag = 2;
     private const byte FixedPitchFlag = 4;
 
-    private static readonly ConditionalWeakTable<SKTypeface, StrongBox<byte>> s_flags = new();
+    private static readonly ConditionalWeakTable<SKTypeface, StrongBox<byte>> s_flags = [];
 
     public static bool IsBold(SKTypeface typeface) => (GetFlags(typeface) & BoldFlag) != 0;
 

@@ -8,18 +8,14 @@ namespace System.Drawing.Drawing2D;
 /// </summary>
 public sealed class PathGradientBrush : Brush
 {
+    private readonly GradientBrushState _state = new(WrapMode.Clamp);
     private readonly RectangleF _bounds;
     private readonly PointF[] _boundaryPoints;
     private readonly bool _isSingleEllipse;
     private Color _centerColor;
     private PointF _centerPoint;
     private PointF _focusScales;
-    private WrapMode _wrapMode;
     private Color[] _surroundColors = [Color.White];
-    private Blend? _blend;
-    private ColorBlend? _interpolationColors;
-    private Matrix _transform = new();
-    private SKShader? _cachedShader;
 
     /// <summary>Initializes a new instance of the <see cref="PathGradientBrush"/> class with the specified points.</summary>
     public PathGradientBrush(PointF[] points)
@@ -52,7 +48,6 @@ public sealed class PathGradientBrush : Brush
         CenterPoint = ComputeCentroid(_boundaryPoints);
         CenterColor = Color.Black;
         WrapMode = wrapMode;
-        GC.SuppressFinalize(this);
     }
 
     /// <summary>Initializes a new instance of the <see cref="PathGradientBrush"/> class with the specified points.</summary>
@@ -92,7 +87,6 @@ public sealed class PathGradientBrush : Brush
         CenterPoint = ComputeCentroid(ptsF);
         CenterColor = Color.Black;
         WrapMode = wrapMode;
-        GC.SuppressFinalize(this);
     }
 
     /// <summary>Initializes a new instance of the <see cref="PathGradientBrush"/> class with the specified path.</summary>
@@ -120,7 +114,6 @@ public sealed class PathGradientBrush : Brush
 
         CenterColor = Color.Black;
         WrapMode = WrapMode.Clamp;
-        GC.SuppressFinalize(this);
     }
 
     private PathGradientBrush(RectangleF bounds, PointF[] boundaryPoints, bool isSingleEllipse)
@@ -128,7 +121,6 @@ public sealed class PathGradientBrush : Brush
         _bounds = bounds;
         _boundaryPoints = boundaryPoints;
         _isSingleEllipse = isSingleEllipse;
-        GC.SuppressFinalize(this);
     }
 
     /// <summary>Gets or sets the color at the center of the path gradient.</summary>
@@ -140,7 +132,7 @@ public sealed class PathGradientBrush : Brush
             if (_centerColor != value)
             {
                 _centerColor = value;
-                InvalidateShader();
+                _state.InvalidateShader();
             }
         }
     }
@@ -153,7 +145,7 @@ public sealed class PathGradientBrush : Brush
         {
             ArgumentNullException.ThrowIfNull(value);
             _surroundColors = (Color[])value.Clone();
-            InvalidateShader();
+            _state.InvalidateShader();
         }
     }
 
@@ -166,7 +158,7 @@ public sealed class PathGradientBrush : Brush
             if (_centerPoint != value)
             {
                 _centerPoint = value;
-                InvalidateShader();
+                _state.InvalidateShader();
             }
         }
     }
@@ -177,40 +169,8 @@ public sealed class PathGradientBrush : Brush
     /// <summary>Gets or sets a <see cref="Drawing2D.Blend"/> that specifies positions and factors that define a custom falloff for the gradient.</summary>
     public Blend Blend
     {
-        get => _blend ?? new Blend(1);
-        set
-        {
-            ArgumentNullException.ThrowIfNull(value);
-            _blend = value;
-            _interpolationColors = null;
-            InvalidateShader();
-        }
-    }
-
-    /// <summary>Gets or sets a <see cref="ColorBlend"/> that defines a multicolor linear gradient.</summary>
-    public ColorBlend InterpolationColors
-    {
-        get => _interpolationColors ?? new ColorBlend(1);
-        set
-        {
-            ArgumentNullException.ThrowIfNull(value);
-            _interpolationColors = value;
-            _blend = null;
-            InvalidateShader();
-        }
-    }
-
-    /// <summary>Gets or sets a copy of the <see cref="Matrix"/> that defines a local geometric transform for this <see cref="PathGradientBrush"/>.</summary>
-    public Matrix Transform
-    {
-        get => _transform.Clone();
-        set
-        {
-            ArgumentNullException.ThrowIfNull(value);
-            _transform.Dispose();
-            _transform = value.Clone();
-            InvalidateShader();
-        }
+        get => _state.Blend;
+        set => _state.Blend = value;
     }
 
     /// <summary>Gets or sets the focus point for the gradient falloff.</summary>
@@ -222,125 +182,78 @@ public sealed class PathGradientBrush : Brush
             if (_focusScales != value)
             {
                 _focusScales = value;
-                InvalidateShader();
+                _state.InvalidateShader();
             }
         }
+    }
+
+    /// <summary>Gets or sets a <see cref="ColorBlend"/> that defines a multicolor linear gradient.</summary>
+    public ColorBlend InterpolationColors
+    {
+        get => _state.InterpolationColors;
+        set => _state.InterpolationColors = value;
     }
 
     /// <summary>Gets or sets a <see cref="Drawing2D.WrapMode"/> that indicates the wrap mode for this <see cref="PathGradientBrush"/>.</summary>
     public WrapMode WrapMode
     {
-        get => _wrapMode;
-        set
-        {
-            if (_wrapMode != value)
-            {
-                _wrapMode = value;
-                InvalidateShader();
-            }
-        }
+        get => _state.WrapMode;
+        set => _state.WrapMode = value;
     }
 
-    /// <summary>Creates a gradient falloff based on a bell-shaped curve.</summary>
-    public void SetSigmaBellShape(float focus) => SetSigmaBellShape(focus, 1f);
-
-    /// <summary>Creates a gradient falloff based on a bell-shaped curve.</summary>
-    public void SetSigmaBellShape(float focus, float scale)
+    /// <summary>Gets or sets a copy of the <see cref="Matrix"/> that defines a local geometric transform for this <see cref="PathGradientBrush"/>.</summary>
+    public Matrix Transform
     {
-        _blend = GradientShaderHelper.CreateSigmaBellBlend(focus, scale);
-        _interpolationColors = null;
-        InvalidateShader();
-    }
-
-    /// <summary>Creates a gradient with a center color and a linear falloff to each surrounding color.</summary>
-    public void SetBlendTriangularShape(float focus) => SetBlendTriangularShape(focus, 1f);
-
-    /// <summary>Creates a gradient with a center color and a linear falloff to each surrounding color.</summary>
-    public void SetBlendTriangularShape(float focus, float scale)
-    {
-        _blend = GradientShaderHelper.CreateTriangularBlend(focus, scale);
-        _interpolationColors = null;
-        InvalidateShader();
-    }
-
-    /// <summary>Resets the <see cref="Transform"/> property to identity.</summary>
-    public void ResetTransform()
-    {
-        _transform.Reset();
-        InvalidateShader();
-    }
-
-    /// <summary>Updates the brush's transformation matrix with the product of brush's transformation matrix multiplied by another matrix.</summary>
-    public void MultiplyTransform(Matrix matrix)
-    {
-        _transform.Multiply(matrix);
-        InvalidateShader();
-    }
-
-    /// <summary>Updates the brush's transformation matrix with the product of the brush's transformation matrix multiplied by another matrix.</summary>
-    public void MultiplyTransform(Matrix matrix, MatrixOrder order)
-    {
-        _transform.Multiply(matrix, order);
-        InvalidateShader();
-    }
-
-    /// <summary>Applies the specified translation to the local geometric transform.</summary>
-    public void TranslateTransform(float dx, float dy)
-    {
-        _transform.Translate(dx, dy);
-        InvalidateShader();
-    }
-
-    /// <summary>Applies the specified translation to the local geometric transform in the specified order.</summary>
-    public void TranslateTransform(float dx, float dy, MatrixOrder order)
-    {
-        _transform.Translate(dx, dy, order);
-        InvalidateShader();
-    }
-
-    /// <summary>Scales the local geometric transform by the specified amounts.</summary>
-    public void ScaleTransform(float sx, float sy)
-    {
-        _transform.Scale(sx, sy);
-        InvalidateShader();
-    }
-
-    /// <summary>Scales the local geometric transform by the specified amounts in the specified order.</summary>
-    public void ScaleTransform(float sx, float sy, MatrixOrder order)
-    {
-        _transform.Scale(sx, sy, order);
-        InvalidateShader();
+        get => _state.Transform;
+        set => _state.Transform = value;
     }
 
     /// <summary>Rotates the local geometric transform by the specified amount.</summary>
-    public void RotateTransform(float angle)
-    {
-        _transform.Rotate(angle);
-        InvalidateShader();
-    }
+    public void RotateTransform(float angle) => _state.RotateTransform(angle);
 
     /// <summary>Rotates the local geometric transform by the specified amount in the specified order.</summary>
-    public void RotateTransform(float angle, MatrixOrder order)
-    {
-        _transform.Rotate(angle, order);
-        InvalidateShader();
-    }
+    public void RotateTransform(float angle, MatrixOrder order) => _state.RotateTransform(angle, order);
+
+    /// <summary>Scales the local geometric transform by the specified amounts.</summary>
+    public void ScaleTransform(float sx, float sy) => _state.ScaleTransform(sx, sy);
+
+    /// <summary>Scales the local geometric transform by the specified amounts in the specified order.</summary>
+    public void ScaleTransform(float sx, float sy, MatrixOrder order) => _state.ScaleTransform(sx, sy, order);
+
+    /// <summary>Applies the specified translation to the local geometric transform.</summary>
+    public void TranslateTransform(float dx, float dy) => _state.TranslateTransform(dx, dy);
+
+    /// <summary>Applies the specified translation to the local geometric transform in the specified order.</summary>
+    public void TranslateTransform(float dx, float dy, MatrixOrder order) => _state.TranslateTransform(dx, dy, order);
+
+    /// <summary>Updates the brush's transformation matrix with the product of brush's transformation matrix multiplied by another matrix.</summary>
+    public void MultiplyTransform(Matrix matrix) => _state.MultiplyTransform(matrix);
+
+    /// <summary>Updates the brush's transformation matrix with the product of the brush's transformation matrix multiplied by another matrix.</summary>
+    public void MultiplyTransform(Matrix matrix, MatrixOrder order) => _state.MultiplyTransform(matrix, order);
+
+    /// <summary>Resets the <see cref="Transform"/> property to identity.</summary>
+    public void ResetTransform() => _state.ResetTransform();
+
+    /// <summary>Creates a gradient with a center color and a linear falloff to each surrounding color.</summary>
+    public void SetBlendTriangularShape(float focus) => _state.SetBlendTriangularShape(focus, 1f);
+
+    /// <summary>Creates a gradient with a center color and a linear falloff to each surrounding color.</summary>
+    public void SetBlendTriangularShape(float focus, float scale) => _state.SetBlendTriangularShape(focus, scale);
+
+    /// <summary>Creates a gradient falloff based on a bell-shaped curve.</summary>
+    public void SetSigmaBellShape(float focus) => _state.SetSigmaBellShape(focus, 1f);
+
+    /// <summary>Creates a gradient falloff based on a bell-shaped curve.</summary>
+    public void SetSigmaBellShape(float focus, float scale) => _state.SetSigmaBellShape(focus, scale);
 
     internal override bool HasTranslucentColors
     {
         get
         {
-            if (_interpolationColors is { Colors: { Length: >= 2 } colors })
+            if (_state.TryGetInterpolationTranslucency(out bool translucent))
             {
-                for (int i = 0; i < colors.Length; i++)
-                {
-                    if (colors[i].A < 255)
-                    {
-                        return true;
-                    }
-                }
-
-                return false;
+                return translucent;
             }
 
             if (CenterColor.A < 255)
@@ -369,27 +282,8 @@ public sealed class PathGradientBrush : Brush
             SurroundColors = _surroundColors,
             CenterPoint = CenterPoint,
             FocusScales = FocusScales,
-            WrapMode = WrapMode,
-            Transform = _transform,
         };
-        if (_blend is not null)
-        {
-            clone._blend = new Blend(_blend.Factors.Length)
-            {
-                Factors = (float[])_blend.Factors.Clone(),
-                Positions = (float[])_blend.Positions.Clone(),
-            };
-        }
-
-        if (_interpolationColors is not null)
-        {
-            clone._interpolationColors = new ColorBlend(_interpolationColors.Colors.Length)
-            {
-                Colors = (Color[])_interpolationColors.Colors.Clone(),
-                Positions = (float[])_interpolationColors.Positions.Clone(),
-            };
-        }
-
+        _state.CopyTo(clone._state);
         return clone;
     }
 
@@ -399,33 +293,26 @@ public sealed class PathGradientBrush : Brush
         return true;
     }
 
-    internal override SKPaint CreateSKPaint()
-    {
-        return new SKPaint
-        {
-            Shader = GetOrCreateShader(),
-            Style = SKPaintStyle.Fill,
-            IsAntialias = true,
-        };
-    }
+    internal override SKPaint CreateSKPaint() => GradientBrushState.CreateFillPaint(GetOrCreateShader());
 
     private SKShader GetOrCreateShader()
     {
-        if (_cachedShader is not null)
+        if (_state.CachedShader is { } existing)
         {
-            return _cachedShader;
+            return existing;
         }
 
         var style = new GradientShaderHelper.PathGradientStyle(
             _centerColor,
-            _blend,
-            _interpolationColors,
-            _wrapMode,
-            _transform.ToSKMatrix());
+            _state.RawBlend,
+            _state.RawInterpolationColors,
+            _state.WrapMode,
+            _state.RawTransform.ToSKMatrix());
 
+        SKShader created;
         if (_isSingleEllipse && TryGetUniformSurroundColor(out Color surroundColor) && MathF.Abs(_focusScales.X - _focusScales.Y) < 0.001f)
         {
-            _cachedShader = GradientShaderHelper.CreateEllipticalPathGradientShader(
+            created = GradientShaderHelper.CreateEllipticalPathGradientShader(
                 _bounds,
                 _centerPoint,
                 surroundColor,
@@ -435,7 +322,7 @@ public sealed class PathGradientBrush : Brush
         else
         {
             PointF[] boundary = _boundaryPoints.Length > 0 ? _boundaryPoints : BuildEllipseBoundary(_bounds);
-            _cachedShader = GradientShaderHelper.CreatePathGradientShader(
+            created = GradientShaderHelper.CreatePathGradientShader(
                 boundary,
                 _bounds,
                 _centerPoint,
@@ -444,26 +331,13 @@ public sealed class PathGradientBrush : Brush
                 style);
         }
 
-        if (_cachedShader is not null)
-        {
-            GC.ReRegisterForFinalize(this);
-        }
-
-        return _cachedShader!;
-    }
-
-    private void InvalidateShader()
-    {
-        if (_cachedShader is not null)
-        {
-            _cachedShader.Dispose();
-            _cachedShader = null;
-        }
+        _state.CachedShader = created;
+        return created;
     }
 
     private bool TryGetUniformSurroundColor(out Color surroundColor)
     {
-        if (_interpolationColors is { Colors.Length: >= 2 } || _surroundColors.Length == 0)
+        if (_state.RawInterpolationColors is { Colors.Length: >= 2 } || _surroundColors.Length == 0)
         {
             surroundColor = Color.Transparent;
             return true;
@@ -598,10 +472,9 @@ public sealed class PathGradientBrush : Brush
     /// <inheritdoc/>
     protected override void Dispose(bool disposing)
     {
-        InvalidateShader();
         if (disposing)
         {
-            _transform.Dispose();
+            _state.Dispose();
         }
 
         base.Dispose(disposing);

@@ -626,24 +626,17 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
                 return false;
             }
 
-            SKRect intersected = SKRect.Intersect(curRect, devRect);
-            EnsureStackClipsDetached();
-            if (intersected.Width <= 0f || intersected.Height <= 0f)
-            {
-                SetOwnClipEmpty();
-                _knownOwnDeviceClipRect = null;
-            }
-            else
-            {
-                _ownDeviceClipPath.Reset();
-                _ownDeviceClipPath.AddRect(intersected);
-                _knownOwnDeviceClipRect = intersected;
-            }
-
-            SyncCanvasClipAndMatrix(totalMatrix);
+            var intersected = SKRect.Intersect(curRect, devRect);
+            AssignOwnDeviceRectClip(intersected, totalMatrix);
             return true;
         }
 
+        AssignOwnDeviceRectClip(devRect, totalMatrix);
+        return true;
+    }
+
+    private void AssignOwnDeviceRectClip(SKRect devRect, SKMatrix totalMatrix)
+    {
         EnsureStackClipsDetached();
         if (devRect.Width <= 0f || devRect.Height <= 0f)
         {
@@ -666,7 +659,6 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
 
         SyncCanvasClipAndMatrix(totalMatrix);
-        return true;
     }
 
     /// <summary>Resets the clip region of this <see cref="Graphics"/> to an infinite region.</summary>
@@ -1185,7 +1177,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     {
         ExitHalfPixelShift();
         int id = ++_nextStateId;
-        (_stateStack ??= new List<SavedGraphicsFrame>(4)).Add(new SavedGraphicsFrame
+        (_stateStack ??= []).Add(new SavedGraphicsFrame
         {
             StateId = id,
             IsContainer = isContainer,
@@ -1541,17 +1533,16 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         SKBitmap sourceBmp = preFilteredBmp ?? bmp;
         bool useCachedImage = preFilteredBmp is null;
         bool isTiled = CanUseTiledWrap(imageAttr, srcRect, dstRect);
-        bool cachedSourceOpaque = useCachedImage && image.GetCachedSKImage() is not null && image.IsCachedImageOpaque;
-        bool filterPreservesOpaque = imageAttr is null || !imageAttr.CanReduceAlpha();
-        bool tiledEdgesOpaque = !isTiled || (EnsureMatrixIsPureTranslation() && IsIntegerAlignedRect(dstRect));
-        bool isGuaranteedOpaque = tiledEdgesOpaque
-            && (sourceBmp.AlphaType == SKAlphaType.Opaque
-                || (preFilterTexels && preFilteredAllOpaque && colorFilter is null)
-                || (cachedSourceOpaque && filterPreservesOpaque));
+        bool isGuaranteedOpaque = IsBlitGuaranteedOpaque(
+            image,
+            sourceBmp,
+            imageAttr,
+            dstRect,
+            isTiled,
+            useCachedImage,
+            preFilteredAllOpaque);
         bool isSourceCopy = CompositingMode == CompositingMode.SourceCopy;
-        SKBlender? gammaBlender = !isSourceCopy && !isGuaranteedOpaque && (imageAttr is not null || sourceBmp.AlphaType != SKAlphaType.Opaque) && IsGammaCompositingEnabled()
-            ? GammaCompositingHelper.SrcOverBlender
-            : null;
+        SKBlender? gammaBlender = ResolveBlitGammaBlender(isSourceCopy, isGuaranteedOpaque, imageAttr, sourceBmp);
         var options = new ImageBlitOptions
         {
             SrcRect = srcRect,
@@ -1569,6 +1560,41 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         }
 
         DrawStandardImage(image, sourceBmp, useCachedImage, in options);
+    }
+
+    private bool IsBlitGuaranteedOpaque(
+        Image image,
+        SKBitmap sourceBmp,
+        ImageAttributes? imageAttr,
+        SKRect dstRect,
+        bool isTiled,
+        bool useCachedImage,
+        bool preFilteredAllOpaque)
+    {
+        if (isTiled && (!EnsureMatrixIsPureTranslation() || !IsIntegerAlignedRect(dstRect)))
+        {
+            return false;
+        }
+
+        if (sourceBmp.AlphaType == SKAlphaType.Opaque || preFilteredAllOpaque)
+        {
+            return true;
+        }
+
+        bool cachedSourceOpaque = useCachedImage && image.GetCachedSKImage() is not null && image.IsCachedImageOpaque;
+        return cachedSourceOpaque && (imageAttr is null || !imageAttr.CanReduceAlpha());
+    }
+
+    private SKBlender? ResolveBlitGammaBlender(bool isSourceCopy, bool isGuaranteedOpaque, ImageAttributes? imageAttr, SKBitmap sourceBmp)
+    {
+        if (isSourceCopy || isGuaranteedOpaque || !IsGammaCompositingEnabled())
+        {
+            return null;
+        }
+
+        return imageAttr is not null || sourceBmp.AlphaType != SKAlphaType.Opaque
+            ? GammaCompositingHelper.SrcOverBlender
+            : null;
     }
 
     private bool EnsureMatrixIsPureTranslation()

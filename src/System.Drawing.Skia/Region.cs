@@ -901,8 +901,6 @@ public sealed class Region : MarshalByRefObject, IDisposable
         GC.SuppressFinalize(this);
     }
 
-    ~Region() => Dispose();
-
     internal static bool TryExtractAxisAlignedRect(SKPath path, out SKRect rect)
     {
         rect = default;

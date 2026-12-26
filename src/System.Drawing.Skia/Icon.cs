@@ -180,9 +180,6 @@ public sealed class Icon : MarshalByRefObject, ICloneable, IDisposable, ISeriali
         data.SaveTo(outputStream);
     }
 
-    /// <summary>Allows an object to try to free resources and perform other cleanup operations before it is reclaimed by garbage collection.</summary>
-    ~Icon() => Dispose();
-
     /// <summary>Converts this <see cref="Icon"/> to a GDI+ <see cref="Bitmap"/>.</summary>
     public Bitmap ToBitmap() => new(SkiaBitmapCopy.Copy(_bitmap));
 

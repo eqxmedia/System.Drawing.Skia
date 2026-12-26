@@ -40,7 +40,6 @@ public sealed class Pen : MarshalByRefObject, ICloneable, IDisposable
     {
         Color = color;
         Width = width;
-        GC.SuppressFinalize(this);
     }
 
     /// <summary>Initializes a new instance of the <see cref="Pen"/> class with the specified <see cref="Brush"/>.</summary>
@@ -56,7 +55,6 @@ public sealed class Pen : MarshalByRefObject, ICloneable, IDisposable
         Brush = brush;
         Color = brush is SolidBrush sb ? sb.Color : Color.Black;
         Width = width;
-        GC.SuppressFinalize(this);
     }
 
     /// <summary>Gets or sets the color of this <see cref="Pen"/>.</summary>
@@ -262,11 +260,6 @@ public sealed class Pen : MarshalByRefObject, ICloneable, IDisposable
             }
 
             _cachedPathEffect = SKPathEffect.CreateDash(scaled, DashOffset * scale);
-            if (_cachedPathEffect is not null)
-            {
-                GC.ReRegisterForFinalize(this);
-            }
-
             _cachedDashStyle = dashStyle;
             _cachedDashWidth = scale;
             _cachedDashOffset = DashOffset;
@@ -321,9 +314,6 @@ public sealed class Pen : MarshalByRefObject, ICloneable, IDisposable
         _transform = null;
         GC.SuppressFinalize(this);
     }
-
-    /// <summary>Allows an object to try to free resources before it is reclaimed by garbage collection.</summary>
-    ~Pen() => Dispose();
 
     private float ComputeEffectiveStrokeWidth(bool isAntialias, float deviceScale)
     {

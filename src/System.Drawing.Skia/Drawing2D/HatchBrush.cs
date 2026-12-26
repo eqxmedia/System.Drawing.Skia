@@ -23,7 +23,6 @@ public sealed class HatchBrush : Brush
         HatchStyle = hatchstyle;
         ForegroundColor = foreColor;
         BackgroundColor = backColor;
-        GC.SuppressFinalize(this);
     }
 
     /// <summary>Gets the hatch style of this <see cref="HatchBrush"/> object.</summary>
@@ -40,13 +39,13 @@ public sealed class HatchBrush : Brush
 
     internal override bool HasTranslucentColors => ForegroundColor.A < 255 || BackgroundColor.A < 255;
 
-    internal override SKPaint CreateSKPaint() => CreateSKPaint(compensateHalfPixel: false);
-
     internal override bool TryGetCachedShader(bool compensateHalfPixel, out SKShader? shader)
     {
         shader = GetOrCreateShader(compensateHalfPixel);
         return true;
     }
+
+    internal override SKPaint CreateSKPaint() => CreateSKPaint(compensateHalfPixel: false);
 
     internal SKPaint CreateSKPaint(bool compensateHalfPixel)
     {
@@ -65,7 +64,6 @@ public sealed class HatchBrush : Brush
         {
             using SKBitmap tile = HatchPatternFactory.CreateTile(HatchStyle, ForegroundColor, BackgroundColor);
             _cachedShader = SKShader.CreateBitmap(tile, SKShaderTileMode.Repeat, SKShaderTileMode.Repeat);
-            GC.ReRegisterForFinalize(this);
         }
 
         if (compensateHalfPixel)
@@ -79,10 +77,14 @@ public sealed class HatchBrush : Brush
     /// <inheritdoc/>
     protected override void Dispose(bool disposing)
     {
-        _cachedOffsetShader?.Dispose();
-        _cachedOffsetShader = null;
-        _cachedShader?.Dispose();
-        _cachedShader = null;
+        if (disposing)
+        {
+            _cachedOffsetShader?.Dispose();
+            _cachedOffsetShader = null;
+            _cachedShader?.Dispose();
+            _cachedShader = null;
+        }
+
         base.Dispose(disposing);
     }
 }
