@@ -53,7 +53,7 @@ internal static class GdiHandleInterop
 #endif
 
         nint handle = AllocateSyntheticHandle();
-        s_managedBitmaps[handle] = composited.Copy();
+        s_managedBitmaps[handle] = SkiaBitmapCopy.Copy(composited);
         return handle;
     }
 
@@ -66,7 +66,7 @@ internal static class GdiHandleInterop
 
         if (s_managedBitmaps.TryGetValue(hbitmap, out SKBitmap? managed))
         {
-            return new Bitmap(managed.Copy());
+            return new Bitmap(SkiaBitmapCopy.Copy(managed));
         }
 
 #if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)
@@ -91,7 +91,7 @@ internal static class GdiHandleInterop
 #endif
 
         nint handle = AllocateSyntheticHandle();
-        s_managedIcons[handle] = source.Copy();
+        s_managedIcons[handle] = SkiaBitmapCopy.Copy(source);
         return handle;
     }
 
@@ -104,7 +104,7 @@ internal static class GdiHandleInterop
 
         if (s_managedIcons.TryGetValue(hicon, out SKBitmap? managed))
         {
-            return new Bitmap(managed.Copy());
+            return new Bitmap(SkiaBitmapCopy.Copy(managed));
         }
 
 #if WINDOWS || (!BROWSER && !ANDROID && !IOS && !MACCATALYST && !TVOS && !MACOS)

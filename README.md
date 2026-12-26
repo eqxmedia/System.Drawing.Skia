@@ -1,8 +1,8 @@
 # System.Drawing.Skia
 
-![System.Drawing.Skia Hero Banner (rendered 100% by System.Drawing.Skia)](https://raw.githubusercontent.com/eqxmedia/System.Drawing.Skia/v1.1.0.1/docs/images/readme-banner.png)
+![System.Drawing.Skia Hero Banner (rendered 100% by System.Drawing.Skia)](https://raw.githubusercontent.com/eqxmedia/System.Drawing.Skia/v1.1.1/docs/images/readme-banner.png)
 
-[![.NET (master)](https://github.com/eqxmedia/System.Drawing.Skia/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/eqxmedia/System.Drawing.Skia/actions/workflows/ci.yml?query=branch%3Amaster) [![.NET (dev)](https://github.com/eqxmedia/System.Drawing.Skia/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/eqxmedia/System.Drawing.Skia/actions/workflows/ci.yml?query=branch%3Adev) [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=eqxmedianl_System.Drawing.Skia&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=eqxmedianl_System.Drawing.Skia) [![NuGet Version](https://img.shields.io/nuget/v/EQXMedia.System.Drawing.Skia.svg)](https://www.nuget.org/packages/EQXMedia.System.Drawing.Skia/) [![NuGet Downloads](https://img.shields.io/nuget/dt/EQXMedia.System.Drawing.Skia.svg)](https://www.nuget.org/packages/EQXMedia.System.Drawing.Skia/) [![License](https://img.shields.io/github/license/eqxmedia/System.Drawing.Skia.svg)](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.0.1/LICENSE)
+[![.NET (master)](https://github.com/eqxmedia/System.Drawing.Skia/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/eqxmedia/System.Drawing.Skia/actions/workflows/ci.yml?query=branch%3Amaster) [![.NET (dev)](https://github.com/eqxmedia/System.Drawing.Skia/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/eqxmedia/System.Drawing.Skia/actions/workflows/ci.yml?query=branch%3Adev) [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=eqxmedianl_System.Drawing.Skia&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=eqxmedianl_System.Drawing.Skia) [![NuGet Version](https://img.shields.io/nuget/v/EQXMedia.System.Drawing.Skia.svg)](https://www.nuget.org/packages/EQXMedia.System.Drawing.Skia/) [![NuGet Downloads](https://img.shields.io/nuget/dt/EQXMedia.System.Drawing.Skia.svg)](https://www.nuget.org/packages/EQXMedia.System.Drawing.Skia/) [![License](https://img.shields.io/github/license/eqxmedia/System.Drawing.Skia.svg)](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.1/LICENSE)
 
 **Keep your `System.Drawing` code. Ship it everywhere .NET runs. Run faster than Windows GDI+.**
 
@@ -84,18 +84,18 @@ bitmap.Save("banner.png", ImageFormat.Png);
 
 When an application depends on a precompiled NuGet package built against `System.Drawing` or `System.Drawing.Common` (including Windows-only WinForms packages), .NET's `AssemblyLoadContext` requires any resolved assembly to share the `System.Drawing.Common` simple name.
 
-Pairing a lightweight type-forwarding `System.Drawing.Common.dll` facade with build-time replacement or a scoped `AssemblyLoadContext` redirects those binaries straight to `System.Drawing.Skia` with no recompilation. See the [Third-Party Library Redirection Guide](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.0.1/docs/third-party-redirection.md) for `.csproj` snippets, C# code, and trade-offs.
+Pairing a lightweight type-forwarding `System.Drawing.Common.dll` facade with build-time replacement or a scoped `AssemblyLoadContext` redirects those binaries straight to `System.Drawing.Skia` with no recompilation. See the [Third-Party Library Redirection Guide](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.1/docs/third-party-redirection.md) for `.csproj` snippets, C# code, and trade-offs.
 
 ### Verified Unmodified Packages (GDI+ vs. `System.Drawing.Skia`)
 
-Full working WinForms and Avalonia samples plus 19 side-by-side visual cards are documented in [`docs/samples.md`](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.0.1/docs/samples.md):
+Full working WinForms and Avalonia samples plus 19 side-by-side visual cards are documented in [`docs/samples.md`](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.1/docs/samples.md):
 
 | Precompiled NuGet Package | Sample | Scenes | Avg. Parity (±12) | Match Level | Speed vs. Windows GDI+ |
 | --- | --- | ---: | ---: | --- | --- |
-| **`ScottPlot 4.1.74`** | [`ScottPlotRedirectSample`](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.0.1/docs/samples.md#4-scottplotredirectsample) | 8 charts | **97.08%** *(peak 98.77%)* | Near-Identical / Excellent | **Up to 2.38x faster** |
-| **`Svg.NET 3.4.8`** | [`SvgRedirectSample`](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.0.1/docs/samples.md#5-svgredirectsample) | 4 vector scenes | **97.58%** *(peak 98.17%)* | Near-Identical / Excellent | **1.02x - 2.61x faster** |
-| **`HtmlRenderer.WinForms 1.6.1`** | [`HtmlRendererRedirectSample`](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.0.1/docs/samples.md#6-htmlrendererredirectsample) | 3 HTML+CSS docs | **92.05%** *(peak 93.14%)* | High Parity | **~1.0x native throughput** |
-| **`QRCoder 1.10.0`** | [`QrCoderRedirectSample`](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.0.1/docs/samples.md#7-qrcoderredirectsample) | 4 QR styles | **98.12%** *(peak 100.00%)* | Bit-Exact / Near-Identical | **1.50x - 4.87x faster** |
+| **`ScottPlot 4.1.74`** | [`ScottPlotRedirectSample`](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.1/docs/samples.md#4-scottplotredirectsample) | 8 charts | **97.08%** *(peak 98.77%)* | Near-Identical / Excellent | **Up to 2.38x faster** |
+| **`Svg.NET 3.4.8`** | [`SvgRedirectSample`](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.1/docs/samples.md#5-svgredirectsample) | 4 vector scenes | **97.58%** *(peak 98.17%)* | Near-Identical / Excellent | **1.02x - 2.61x faster** |
+| **`HtmlRenderer.WinForms 1.6.1`** | [`HtmlRendererRedirectSample`](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.1/docs/samples.md#6-htmlrendererredirectsample) | 3 HTML+CSS docs | **92.05%** *(peak 93.14%)* | High Parity | **~1.0x native throughput** |
+| **`QRCoder 1.10.0`** | [`QrCoderRedirectSample`](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.1/docs/samples.md#7-qrcoderredirectsample) | 4 QR styles | **98.12%** *(peak 100.00%)* | Bit-Exact / Near-Identical | **1.50x - 4.87x faster** |
 
 ---
 
@@ -105,11 +105,11 @@ Full working WinForms and Avalonia samples plus 19 side-by-side visual cards are
 
 | Area | Namespace | Capabilities |
 | --- | --- | --- |
-| **Core Drawing & Images** | `System.Drawing` | `Graphics` (including [Screen Capture](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.0.1/docs/screen-capture.md) and [GDI Handle Interop](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.0.1/docs/gdi-handle-interop.md)), `Bitmap`, `Image`, `Icon`, `Pen`, `Brushes`, `Color`, `Region`, `Font`, `FontFamily`, `StringFormat`, `SystemColors`, `SystemFonts`, `SystemIcons`, `BufferedGraphics` |
+| **Core Drawing & Images** | `System.Drawing` | `Graphics` (including [Screen Capture](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.1/docs/screen-capture.md) and [GDI Handle Interop](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.1/docs/gdi-handle-interop.md)), `Bitmap`, `Image`, `Icon`, `Pen`, `Brushes`, `Color`, `Region`, `Font`, `FontFamily`, `StringFormat`, `SystemColors`, `SystemFonts`, `SystemIcons`, `BufferedGraphics` |
 | **2D Vector Graphics** | `System.Drawing.Drawing2D` | `GraphicsPath`, `Matrix`, `LinearGradientBrush`, `PathGradientBrush`, `HatchBrush`, `TextureBrush`, custom dash caps, line joins, cardinal splines, Bézier curves, path warping & flattening |
 | **Typography & Layout** | `System.Drawing.Text` | `PrivateFontCollection`, `InstalledFontCollection`, all `TextRenderingHint` modes, word wrapping, alignment, ellipsis trimming, tab stops, hotkey prefixes, character range measurement, BiDi RTL, and vertical text |
 | **Imaging & Formats** | `System.Drawing.Imaging` | PNG, JPEG, BMP, multi-frame animated GIF & WebP, multi-page TIFF (`SaveAdd`), EMF & WMF `Metafile` recording/playback, ICO, `ImageAnimator`, full `ImageAttributes` pipeline, and `LockBits` |
-| **Printing & Previews** | `System.Drawing.Printing` | `PrintDocument`, `PageSettings`, `PrinterSettings` (`InstalledPrinters`, `DEVMODE`/`DEVNAMES`), `StandardPrintController` ([WinSpool, CUPS, PrintManager, AirPrint, Browser & Vector PDF](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.0.1/docs/printing.md)), and `PreviewPrintController` |
+| **Printing & Previews** | `System.Drawing.Printing` | `PrintDocument`, `PageSettings`, `PrinterSettings` (`InstalledPrinters`, `DEVMODE`/`DEVNAMES`), `StandardPrintController` ([WinSpool, CUPS, PrintManager, AirPrint, Browser & Vector PDF](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.1/docs/printing.md)), and `PreviewPrintController` |
 
 ### Supported Targets
 
@@ -119,17 +119,17 @@ Full working WinForms and Avalonia samples plus 19 side-by-side visual cards are
 
 ### Documentation
 
-- [Migration Guide (`System.Drawing.Common` & `libgdiplus`)](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.0.1/docs/migration-guide.md): Step-by-step migration playbook, slim Docker/Alpine Dockerfiles, container fonts, and rollout checklist
-- [Samples & Visual Parity Showcase](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.0.1/docs/samples.md): 7 sample apps and 52 side-by-side GDI+ vs. Skia comparisons
-- [Third-Party Library Redirection Guide](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.0.1/docs/third-party-redirection.md): Facade setup, build-time replacement, and `AssemblyLoadContext` examples
-- [Avalonia UI & SkiaSharp Interop Guide](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.0.1/docs/avalonia-and-skiasharp-interop.md): Zero-copy 60 FPS `ISkiaSharpApiLeaseFeature` + `ToGraphics()` and hybrid SkiaSharp recipes
-- [Advanced Imaging, Effects & Metafiles Guide](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.0.1/docs/imaging-and-metafiles.md): Multi-page TIFF (`SaveAdd`), animated GIF, `ImageAttributes`, `Imaging.Effects`, and EMF/WMF `Metafile`
-- [Performance, NativeAOT & Trimming Guide](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.0.1/docs/performance-and-aot.md): NativeAOT publishing, throughput tuning, and the 52-view CI parity & speed gate
-- [Browser & WebAssembly Development Guide](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.0.1/docs/browser-webassembly.md): Blazor WebAssembly & Avalonia Browser setup, font loading, CSP-safe printing, canvas/screen capture, and WASM best practices
-- [Cross-Platform & TFM Support Guide](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.0.1/docs/platform-support.md): TFM matrix, OS particularities, workloads, and source builds
-- [Cross-Platform Printing & Print Preview Guide](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.0.1/docs/printing.md): Native OS spoolers, AirPrint, Browser printing, and vector PDF export
-- [Cross-Platform Screen Capture Guide](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.0.1/docs/screen-capture.md): `Graphics.CopyFromScreen` across Windows, X11/XCB, Wayland, macOS, Android, iOS, and Browser
-- [Cross-Platform GDI Handle Interop Guide](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.0.1/docs/gdi-handle-interop.md): `HBITMAP`, `HICON`, `HFONT`, `HDC`, `HWND`, and `HPALETTE`
+- [Migration Guide (`System.Drawing.Common` & `libgdiplus`)](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.1/docs/migration-guide.md): Step-by-step migration playbook, slim Docker/Alpine Dockerfiles, container fonts, and rollout checklist
+- [Samples & Visual Parity Showcase](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.1/docs/samples.md): 7 sample apps and 52 side-by-side GDI+ vs. Skia comparisons
+- [Third-Party Library Redirection Guide](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.1/docs/third-party-redirection.md): Facade setup, build-time replacement, and `AssemblyLoadContext` examples
+- [Avalonia UI & SkiaSharp Interop Guide](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.1/docs/avalonia-and-skiasharp-interop.md): Zero-copy 60 FPS `ISkiaSharpApiLeaseFeature` + `ToGraphics()` and hybrid SkiaSharp recipes
+- [Advanced Imaging, Effects & Metafiles Guide](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.1/docs/imaging-and-metafiles.md): Multi-page TIFF (`SaveAdd`), animated GIF, `ImageAttributes`, `Imaging.Effects`, and EMF/WMF `Metafile`
+- [Performance, NativeAOT & Trimming Guide](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.1/docs/performance-and-aot.md): NativeAOT publishing, throughput tuning, and the 52-view CI parity & speed gate
+- [Browser & WebAssembly Development Guide](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.1/docs/browser-webassembly.md): Blazor WebAssembly & Avalonia Browser setup, font loading, CSP-safe printing, canvas/screen capture, and WASM best practices
+- [Cross-Platform & TFM Support Guide](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.1/docs/platform-support.md): TFM matrix, OS particularities, workloads, and source builds
+- [Cross-Platform Printing & Print Preview Guide](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.1/docs/printing.md): Native OS spoolers, AirPrint, Browser printing, and vector PDF export
+- [Cross-Platform Screen Capture Guide](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.1/docs/screen-capture.md): `Graphics.CopyFromScreen` across Windows, X11/XCB, Wayland, macOS, Android, iOS, and Browser
+- [Cross-Platform GDI Handle Interop Guide](https://github.com/eqxmedia/System.Drawing.Skia/blob/v1.1.1/docs/gdi-handle-interop.md): `HBITMAP`, `HICON`, `HFONT`, `HDC`, `HWND`, and `HPALETTE`
 
 ---
 

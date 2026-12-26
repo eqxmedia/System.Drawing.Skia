@@ -176,6 +176,62 @@ public sealed class ClearTypeTextBlenderTests
         Assert.False(result);
     }
 
+    [Fact]
+    public void TryDrawBlobAndText_WithFastContextAndTargetBitmap_BlendsPixelsAtOriginOffset()
+    {
+        var info = new SKImageInfo(240, 64, SKColorType.Bgra8888, SKAlphaType.Premul);
+        using var bitmap = new SKBitmap(info);
+        using var surface = SKSurface.Create(info, bitmap.GetPixels(), bitmap.RowBytes, new SKSurfaceProperties(SKPixelGeometry.RgbHorizontal))!;
+        surface.Canvas.Clear(SKColors.White);
+
+        using var font = new SKFont(SKTypeface.Default, 18f) { Edging = SKFontEdging.SubpixelAntialias };
+        using var paint = new SKPaint { Color = new SKColor(20, 30, 40, 255) };
+        using SKTextBlob blob = SKTextBlob.Create(SampleText, font)!;
+
+        var fastCtx = new TextDrawFastContext
+        {
+            Surface = surface,
+            TargetBitmap = bitmap,
+            HasTargetBitmapInfo = true,
+            TargetWidth = bitmap.Width,
+            TargetHeight = bitmap.Height,
+            TargetRowBytes = bitmap.RowBytes,
+            TargetColorType = bitmap.ColorType,
+            IsKnownUnclipped = true,
+            IsKnownSolidSrcOver = true,
+            KnownSolidColor = paint.Color,
+            PaintHasNoEffects = true,
+            TextContrast = 4,
+            HasCanvasMatrix = true,
+            CanvasMatrix = surface.Canvas.TotalMatrix,
+            HasResolvedEdging = true,
+            ResolvedEdging = SKFontEdging.SubpixelAntialias,
+        };
+
+        bool drewBlob = ClearTypeTextBlender.TryDrawBlob(
+            surface.Canvas,
+            blob,
+            new SKPoint(12f, 36f),
+            blob.Bounds,
+            font,
+            paint,
+            in fastCtx);
+        Assert.True(drewBlob);
+        Assert.True(CountDifferingPixels(surface, SKColors.White) > 0);
+
+        surface.Canvas.Clear(SKColors.White);
+        TextDrawFastContext fallbackBmpCtx = fastCtx with { HasTargetBitmapInfo = false };
+        bool drewText = ClearTypeTextBlender.TryDrawText(
+            surface.Canvas,
+            SampleText,
+            new SKPoint(12f, 36f),
+            font,
+            paint,
+            in fallbackBmpCtx);
+        Assert.True(drewText);
+        Assert.True(CountDifferingPixels(surface, SKColors.White) > 0);
+    }
+
     private static int CountDifferingPixels(SKSurface surface, SKColor baseline)
     {
         using SKPixmap pix = surface.PeekPixels();

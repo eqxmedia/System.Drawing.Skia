@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Drawing.Internals;
 using System.Runtime.Serialization;
 using SkiaSharp;
 
@@ -47,7 +48,7 @@ public sealed class Icon : MarshalByRefObject, ICloneable, IDisposable, ISeriali
     public Icon(Icon original, int width, int height)
     {
         ArgumentNullException.ThrowIfNull(original);
-        _bitmap = ResizeIfRequested(original._bitmap.Copy(), width, height);
+        _bitmap = ResizeIfRequested(SkiaBitmapCopy.Copy(original._bitmap), width, height);
     }
 
     /// <summary>Initializes a new instance of the <see cref="Icon"/> class from a resource in the specified assembly.</summary>
@@ -117,7 +118,7 @@ public sealed class Icon : MarshalByRefObject, ICloneable, IDisposable, ISeriali
     public int Width => _bitmap.Width;
 
     /// <summary>Clones the <see cref="Icon"/>, creating a duplicate image.</summary>
-    public object Clone() => new Icon(_bitmap.Copy());
+    public object Clone() => new Icon(SkiaBitmapCopy.Copy(_bitmap));
 
     /// <summary>Releases all resources used by this <see cref="Icon"/>.</summary>
     public void Dispose()
@@ -179,11 +180,8 @@ public sealed class Icon : MarshalByRefObject, ICloneable, IDisposable, ISeriali
         data.SaveTo(outputStream);
     }
 
-    /// <summary>Allows an object to try to free resources and perform other cleanup operations before it is reclaimed by garbage collection.</summary>
-    ~Icon() => Dispose();
-
     /// <summary>Converts this <see cref="Icon"/> to a GDI+ <see cref="Bitmap"/>.</summary>
-    public Bitmap ToBitmap() => new(_bitmap.Copy());
+    public Bitmap ToBitmap() => new(SkiaBitmapCopy.Copy(_bitmap));
 
     /// <summary>Gets a human-readable string that describes the <see cref="Icon"/>.</summary>
     public override string ToString() => "(Icon)";

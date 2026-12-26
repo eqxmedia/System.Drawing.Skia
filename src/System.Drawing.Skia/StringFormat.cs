@@ -180,9 +180,6 @@ public sealed class StringFormat : MarshalByRefObject, ICloneable, IDisposable
     /// <inheritdoc/>
     public override string ToString() => $"[StringFormat, FormatFlags={FormatFlags}]";
 
-    /// <summary>Allows an object to try to free resources and perform other cleanup operations before it is reclaimed by garbage collection.</summary>
-    ~StringFormat() => Dispose();
-
     /// <summary>Releases all resources used by this <see cref="StringFormat"/> object.</summary>
     public void Dispose()
     {

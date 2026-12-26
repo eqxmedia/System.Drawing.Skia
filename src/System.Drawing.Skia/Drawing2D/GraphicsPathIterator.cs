@@ -240,8 +240,5 @@ public sealed class GraphicsPathIterator : MarshalByRefObject, IDisposable
         GC.SuppressFinalize(this);
     }
 
-    /// <summary>Allows an object to try to free resources before it is reclaimed by garbage collection.</summary>
-    ~GraphicsPathIterator() => _disposed = true;
-
     private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
 }

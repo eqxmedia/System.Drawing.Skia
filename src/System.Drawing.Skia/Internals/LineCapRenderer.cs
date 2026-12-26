@@ -100,14 +100,17 @@ internal static class LineCapRenderer
             return;
         }
 
-        using var fillPaint = new SKPaint
-        {
-            Color = strokePaint.Color,
-            Shader = strokePaint.Shader,
-            Style = SKPaintStyle.Fill,
-            IsAntialias = strokePaint.IsAntialias,
-            BlendMode = strokePaint.BlendMode,
-        };
+        // Clone copies the stroke shader natively instead of reading SKPaint.Shader (which allocates a
+        // finalizer-only wrapper); then reset everything the original fill paint did not inherit.
+        SKBlendMode blendMode = strokePaint.BlendMode;
+        using SKPaint fillPaint = strokePaint.Clone();
+        fillPaint.Style = SKPaintStyle.Fill;
+        fillPaint.PathEffect = null;
+        fillPaint.ColorFilter = null;
+        fillPaint.ImageFilter = null;
+        fillPaint.MaskFilter = null;
+        fillPaint.Blender = null;
+        fillPaint.BlendMode = blendMode;
 
         DrawSingleCap(canvas, fillPaint, start, halfW);
         DrawSingleCap(canvas, fillPaint, end, halfW);

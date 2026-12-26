@@ -128,6 +128,24 @@ public sealed class GraphicsPath : MarshalByRefObject, ICloneable, IDisposable
         }
     }
 
+    internal ReadOnlySpan<PointF> PointsSpan
+    {
+        get
+        {
+            ThrowIfDisposed();
+            return CollectionsMarshal.AsSpan(_points);
+        }
+    }
+
+    internal ReadOnlySpan<byte> TypesSpan
+    {
+        get
+        {
+            ThrowIfDisposed();
+            return CollectionsMarshal.AsSpan(_types);
+        }
+    }
+
     /// <summary>Creates an exact copy of this path.</summary>
     public object Clone()
     {
@@ -1036,9 +1054,6 @@ public sealed class GraphicsPath : MarshalByRefObject, ICloneable, IDisposable
         InvalidateCache();
         GC.SuppressFinalize(this);
     }
-
-    /// <summary>Allows an object to try to free resources before it is reclaimed by garbage collection.</summary>
-    ~GraphicsPath() => _disposed = true;
 
     private void InitializeFrom(ReadOnlySpan<PointF> pts, ReadOnlySpan<byte> types, FillMode fillMode)
     {

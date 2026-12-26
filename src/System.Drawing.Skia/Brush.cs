@@ -14,6 +14,12 @@ public abstract class Brush : MarshalByRefObject, ICloneable, IDisposable
 
     internal abstract SKPaint CreateSKPaint();
 
+    internal virtual bool TryGetCachedShader(bool compensateHalfPixel, out SKShader? shader)
+    {
+        shader = null;
+        return false;
+    }
+
     internal virtual bool HasTranslucentColors => true;
 
     /// <summary>Allows an object to try to free resources and perform other cleanup operations before it is reclaimed by garbage collection.</summary>

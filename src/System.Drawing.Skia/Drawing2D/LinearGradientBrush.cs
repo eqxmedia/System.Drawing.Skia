@@ -10,14 +10,12 @@ public sealed class LinearGradientBrush : Brush
 {
     private const float DegreesToRadians = MathF.PI / 180f;
 
+    private readonly GradientBrushState _state = new(WrapMode.Tile);
     private PointF _startPoint;
     private PointF _endPoint;
     private Color _color1;
     private Color _color2;
     private RectangleF _rectangle;
-    private Blend? _blend;
-    private ColorBlend? _interpolationColors;
-    private Matrix _transform = new();
 
     /// <summary>Initializes a new instance of the <see cref="LinearGradientBrush"/> class with the specified points and colors.</summary>
     public LinearGradientBrush(PointF point1, PointF point2, Color color1, Color color2)
@@ -95,6 +93,7 @@ public sealed class LinearGradientBrush : Brush
 
             _color1 = value[0];
             _color2 = value[1];
+            _state.InvalidateShader();
         }
     }
 
@@ -107,109 +106,74 @@ public sealed class LinearGradientBrush : Brush
     /// <summary>Gets or sets a <see cref="Drawing2D.Blend"/> that specifies positions and factors that define a custom falloff for the gradient.</summary>
     public Blend Blend
     {
-        get => _blend ?? new Blend(1);
-        set
-        {
-            ArgumentNullException.ThrowIfNull(value);
-            _blend = value;
-            _interpolationColors = null;
-        }
+        get => _state.Blend;
+        set => _state.Blend = value;
     }
 
     /// <summary>Gets or sets a <see cref="ColorBlend"/> that defines a multicolor linear gradient.</summary>
     public ColorBlend InterpolationColors
     {
-        get => _interpolationColors ?? new ColorBlend(1);
-        set
-        {
-            ArgumentNullException.ThrowIfNull(value);
-            _interpolationColors = value;
-            _blend = null;
-        }
+        get => _state.InterpolationColors;
+        set => _state.InterpolationColors = value;
     }
 
     /// <summary>Gets or sets a <see cref="Drawing2D.WrapMode"/> enumeration that indicates the wrap mode for this <see cref="LinearGradientBrush"/>.</summary>
-    public WrapMode WrapMode { get; set; } = WrapMode.Tile;
+    public WrapMode WrapMode
+    {
+        get => _state.WrapMode;
+        set => _state.WrapMode = value;
+    }
 
     /// <summary>Gets or sets a copy of the <see cref="Matrix"/> that defines a local geometric transform for this <see cref="LinearGradientBrush"/>.</summary>
     public Matrix Transform
     {
-        get => _transform.Clone();
-        set
-        {
-            ArgumentNullException.ThrowIfNull(value);
-            _transform.Dispose();
-            _transform = value.Clone();
-        }
+        get => _state.Transform;
+        set => _state.Transform = value;
     }
 
     /// <summary>Creates a gradient falloff based on a bell-shaped curve.</summary>
-    public void SetSigmaBellShape(float focus) => SetSigmaBellShape(focus, 1f);
+    public void SetSigmaBellShape(float focus) => _state.SetSigmaBellShape(focus, 1f);
 
     /// <summary>Creates a gradient falloff based on a bell-shaped curve.</summary>
-    public void SetSigmaBellShape(float focus, float scale)
-    {
-        _blend = GradientShaderHelper.CreateSigmaBellBlend(focus, scale);
-        _interpolationColors = null;
-    }
+    public void SetSigmaBellShape(float focus, float scale) => _state.SetSigmaBellShape(focus, scale);
 
     /// <summary>Creates a linear gradient with a center color and a linear falloff to a single color on both ends.</summary>
-    public void SetBlendTriangularShape(float focus) => SetBlendTriangularShape(focus, 1f);
+    public void SetBlendTriangularShape(float focus) => _state.SetBlendTriangularShape(focus, 1f);
 
     /// <summary>Creates a linear gradient with a center color and a linear falloff to a single color on both ends.</summary>
-    public void SetBlendTriangularShape(float focus, float scale)
-    {
-        _blend = GradientShaderHelper.CreateTriangularBlend(focus, scale);
-        _interpolationColors = null;
-    }
+    public void SetBlendTriangularShape(float focus, float scale) => _state.SetBlendTriangularShape(focus, scale);
 
     /// <summary>Resets the <see cref="Transform"/> property to identity.</summary>
-    public void ResetTransform() => _transform.Reset();
+    public void ResetTransform() => _state.ResetTransform();
 
     /// <summary>Multiplies the <see cref="Matrix"/> that represents the local geometric transform of this <see cref="LinearGradientBrush"/> by the specified <see cref="Matrix"/> by prepending the specified <see cref="Matrix"/>.</summary>
-    public void MultiplyTransform(Matrix matrix) => _transform.Multiply(matrix);
+    public void MultiplyTransform(Matrix matrix) => _state.MultiplyTransform(matrix);
 
     /// <summary>Multiplies the <see cref="Matrix"/> that represents the local geometric transform of this <see cref="LinearGradientBrush"/> by the specified <see cref="Matrix"/> in the specified order.</summary>
-    public void MultiplyTransform(Matrix matrix, MatrixOrder order) => _transform.Multiply(matrix, order);
+    public void MultiplyTransform(Matrix matrix, MatrixOrder order) => _state.MultiplyTransform(matrix, order);
 
     /// <summary>Translates the local geometric transform by the specified dimensions.</summary>
-    public void TranslateTransform(float dx, float dy) => _transform.Translate(dx, dy);
+    public void TranslateTransform(float dx, float dy) => _state.TranslateTransform(dx, dy);
 
     /// <summary>Translates the local geometric transform by the specified dimensions in the specified order.</summary>
-    public void TranslateTransform(float dx, float dy, MatrixOrder order) => _transform.Translate(dx, dy, order);
+    public void TranslateTransform(float dx, float dy, MatrixOrder order) => _state.TranslateTransform(dx, dy, order);
 
     /// <summary>Scales the local geometric transform by the specified amounts.</summary>
-    public void ScaleTransform(float sx, float sy) => _transform.Scale(sx, sy);
+    public void ScaleTransform(float sx, float sy) => _state.ScaleTransform(sx, sy);
 
     /// <summary>Scales the local geometric transform by the specified amounts in the specified order.</summary>
-    public void ScaleTransform(float sx, float sy, MatrixOrder order) => _transform.Scale(sx, sy, order);
+    public void ScaleTransform(float sx, float sy, MatrixOrder order) => _state.ScaleTransform(sx, sy, order);
 
     /// <summary>Rotates the local geometric transform by the specified amount.</summary>
-    public void RotateTransform(float angle) => _transform.Rotate(angle);
+    public void RotateTransform(float angle) => _state.RotateTransform(angle);
 
     /// <summary>Rotates the local geometric transform by the specified amount in the specified order.</summary>
-    public void RotateTransform(float angle, MatrixOrder order) => _transform.Rotate(angle, order);
+    public void RotateTransform(float angle, MatrixOrder order) => _state.RotateTransform(angle, order);
 
     internal override bool HasTranslucentColors
-    {
-        get
-        {
-            if (_interpolationColors is { Colors: { Length: >= 2 } colors })
-            {
-                for (int i = 0; i < colors.Length; i++)
-                {
-                    if (colors[i].A < 255)
-                    {
-                        return true;
-                    }
-                }
-
-                return false;
-            }
-
-            return _color1.A < 255 || _color2.A < 255;
-        }
-    }
+        => _state.TryGetInterpolationTranslucency(out bool translucent)
+            ? translucent
+            : _color1.A < 255 || _color2.A < 255;
 
     /// <inheritdoc/>
     public override object Clone()
@@ -218,48 +182,42 @@ public sealed class LinearGradientBrush : Brush
         {
             _rectangle = _rectangle,
             GammaCorrection = GammaCorrection,
-            WrapMode = WrapMode,
-            Transform = _transform,
         };
-        if (_blend is not null)
-        {
-            clone._blend = new Blend(_blend.Factors.Length)
-            {
-                Factors = (float[])_blend.Factors.Clone(),
-                Positions = (float[])_blend.Positions.Clone(),
-            };
-        }
-
-        if (_interpolationColors is not null)
-        {
-            clone._interpolationColors = new ColorBlend(_interpolationColors.Colors.Length)
-            {
-                Colors = (Color[])_interpolationColors.Colors.Clone(),
-                Positions = (float[])_interpolationColors.Positions.Clone(),
-            };
-        }
-
+        _state.CopyTo(clone._state);
         return clone;
     }
 
-    internal override SKPaint CreateSKPaint()
+    internal override bool TryGetCachedShader(bool compensateHalfPixel, out SKShader? shader)
     {
-        (SKColor[]? colors, float[]? positions) = GradientShaderHelper.BuildStops(_color1, _color2, _blend, _interpolationColors);
-        var tileMode = GradientShaderHelper.ToSKShaderTileMode(WrapMode);
-        var localMatrix = _transform.ToSKMatrix();
-        var shader = SKShader.CreateLinearGradient(
+        shader = GetOrCreateShader();
+        return true;
+    }
+
+    internal override SKPaint CreateSKPaint() => GradientBrushState.CreateFillPaint(GetOrCreateShader());
+
+    private SKShader GetOrCreateShader()
+    {
+        if (_state.CachedShader is { } existing)
+        {
+            return existing;
+        }
+
+        (SKColor[]? colors, float[]? positions) = GradientShaderHelper.BuildStops(
+            _color1,
+            _color2,
+            _state.RawBlend,
+            _state.RawInterpolationColors);
+        var tileMode = GradientShaderHelper.ToSKShaderTileMode(_state.WrapMode);
+        var localMatrix = _state.RawTransform.ToSKMatrix();
+        var created = SKShader.CreateLinearGradient(
             _startPoint.ToSKPoint(),
             _endPoint.ToSKPoint(),
             colors,
             positions,
             tileMode,
             localMatrix);
-        return new SKPaint
-        {
-            Shader = shader,
-            Style = SKPaintStyle.Fill,
-            IsAntialias = true,
-        };
+        _state.CachedShader = created;
+        return created;
     }
 
     /// <inheritdoc/>
@@ -267,7 +225,7 @@ public sealed class LinearGradientBrush : Brush
     {
         if (disposing)
         {
-            _transform.Dispose();
+            _state.Dispose();
         }
 
         base.Dispose(disposing);

@@ -1,5 +1,7 @@
 using System.Drawing.Drawing2D;
 using System.Drawing.Internals;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using SkiaSharp;
 
 namespace System.Drawing.Imaging;
@@ -9,6 +11,8 @@ namespace System.Drawing.Imaging;
 /// </summary>
 public sealed class ImageAttributes : ICloneable, IDisposable
 {
+    private static readonly float[] s_byteToUnitFloat = BuildByteToUnitFloatTable();
+
     private readonly Dictionary<ColorAdjustType, ColorMatrix> _colorMatrices = [];
     private readonly Dictionary<ColorAdjustType, ColorMatrix> _grayMatrices = [];
     private readonly Dictionary<ColorAdjustType, ColorMatrixFlag> _colorMatrixFlags = [];
@@ -22,11 +26,24 @@ public sealed class ImageAttributes : ICloneable, IDisposable
     private WrapMode _wrapMode = WrapMode.Clamp;
     private Color _wrapColor = Color.Black;
     private bool _wrapClamp;
+    private SKColorFilter? _cachedBitmapFilter;
+    private bool _hasCachedBitmapFilter;
     private bool _disposed;
 
     /// <summary>Initializes a new instance of the <see cref="ImageAttributes"/> class.</summary>
     public ImageAttributes()
     {
+    }
+
+    private static float[] BuildByteToUnitFloatTable()
+    {
+        float[] table = new float[256];
+        for (int i = 0; i < 256; i++)
+        {
+            table[i] = i / 255f;
+        }
+
+        return table;
     }
 
     /// <summary>Creates an exact copy of this <see cref="ImageAttributes"/> object.</summary>
@@ -105,6 +122,7 @@ public sealed class ImageAttributes : ICloneable, IDisposable
         _colorMatrices[type] = newColorMatrix.CloneInternal();
         _colorMatrixFlags[type] = mode;
         _grayMatrices.Remove(type);
+        InvalidateCachedFilter();
     }
 
     public void ClearColorMatrix() => ClearColorMatrix(ColorAdjustType.Default);
@@ -115,6 +133,7 @@ public sealed class ImageAttributes : ICloneable, IDisposable
         _colorMatrices.Remove(type);
         _grayMatrices.Remove(type);
         _colorMatrixFlags.Remove(type);
+        InvalidateCachedFilter();
     }
 
     public void SetColorMatrices(ColorMatrix newColorMatrix, ColorMatrix? grayMatrix)
@@ -137,6 +156,8 @@ public sealed class ImageAttributes : ICloneable, IDisposable
         {
             _grayMatrices.Remove(type);
         }
+
+        InvalidateCachedFilter();
     }
 
     public void SetThreshold(float threshold) => SetThreshold(threshold, ColorAdjustType.Default);
@@ -145,6 +166,7 @@ public sealed class ImageAttributes : ICloneable, IDisposable
     {
         ThrowIfDisposed();
         _thresholds[type] = threshold;
+        InvalidateCachedFilter();
     }
 
     public void ClearThreshold() => ClearThreshold(ColorAdjustType.Default);
@@ -153,6 +175,7 @@ public sealed class ImageAttributes : ICloneable, IDisposable
     {
         ThrowIfDisposed();
         _thresholds.Remove(type);
+        InvalidateCachedFilter();
     }
 
     public void SetGamma(float gamma) => SetGamma(gamma, ColorAdjustType.Default);
@@ -162,6 +185,7 @@ public sealed class ImageAttributes : ICloneable, IDisposable
         ThrowIfDisposed();
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(gamma);
         _gammas[type] = gamma;
+        InvalidateCachedFilter();
     }
 
     public void ClearGamma() => ClearGamma(ColorAdjustType.Default);
@@ -170,6 +194,7 @@ public sealed class ImageAttributes : ICloneable, IDisposable
     {
         ThrowIfDisposed();
         _gammas.Remove(type);
+        InvalidateCachedFilter();
     }
 
     public void SetNoOp() => SetNoOp(ColorAdjustType.Default);
@@ -178,6 +203,7 @@ public sealed class ImageAttributes : ICloneable, IDisposable
     {
         ThrowIfDisposed();
         _noOps.Add(type);
+        InvalidateCachedFilter();
     }
 
     public void ClearNoOp() => ClearNoOp(ColorAdjustType.Default);
@@ -186,6 +212,7 @@ public sealed class ImageAttributes : ICloneable, IDisposable
     {
         ThrowIfDisposed();
         _noOps.Remove(type);
+        InvalidateCachedFilter();
     }
 
     public void SetColorKey(Color colorLow, Color colorHigh) => SetColorKey(colorLow, colorHigh, ColorAdjustType.Default);
@@ -194,6 +221,7 @@ public sealed class ImageAttributes : ICloneable, IDisposable
     {
         ThrowIfDisposed();
         _colorKeys[type] = (colorLow, colorHigh);
+        InvalidateCachedFilter();
     }
 
     public void ClearColorKey() => ClearColorKey(ColorAdjustType.Default);
@@ -202,6 +230,7 @@ public sealed class ImageAttributes : ICloneable, IDisposable
     {
         ThrowIfDisposed();
         _colorKeys.Remove(type);
+        InvalidateCachedFilter();
     }
 
     public void SetOutputChannel(ColorChannelFlag flags) => SetOutputChannel(flags, ColorAdjustType.Default);
@@ -210,6 +239,7 @@ public sealed class ImageAttributes : ICloneable, IDisposable
     {
         ThrowIfDisposed();
         _outputChannels[type] = flags;
+        InvalidateCachedFilter();
     }
 
     public void ClearOutputChannel() => ClearOutputChannel(ColorAdjustType.Default);
@@ -218,6 +248,7 @@ public sealed class ImageAttributes : ICloneable, IDisposable
     {
         ThrowIfDisposed();
         _outputChannels.Remove(type);
+        InvalidateCachedFilter();
     }
 
     public void SetOutputChannelColorProfile(string colorProfileFilename)
@@ -245,6 +276,7 @@ public sealed class ImageAttributes : ICloneable, IDisposable
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(map);
         _remapTables[type] = (ColorMap[])map.Clone();
+        InvalidateCachedFilter();
     }
 
     public void SetRemapTable(ReadOnlySpan<ColorMap> map) => SetRemapTable(ColorAdjustType.Default, map);
@@ -256,6 +288,7 @@ public sealed class ImageAttributes : ICloneable, IDisposable
     {
         ThrowIfDisposed();
         _remapTables[type] = map.ToArray();
+        InvalidateCachedFilter();
     }
 
     public void SetRemapTable(ColorAdjustType type, ReadOnlySpan<(Color OldColor, Color NewColor)> map)
@@ -268,6 +301,7 @@ public sealed class ImageAttributes : ICloneable, IDisposable
         }
 
         _remapTables[type] = table;
+        InvalidateCachedFilter();
     }
 
     public void ClearRemapTable() => ClearRemapTable(ColorAdjustType.Default);
@@ -276,6 +310,7 @@ public sealed class ImageAttributes : ICloneable, IDisposable
     {
         ThrowIfDisposed();
         _remapTables.Remove(type);
+        InvalidateCachedFilter();
     }
 
     public void SetBrushRemapTable(ColorMap[] map) => SetRemapTable(map, ColorAdjustType.Brush);
@@ -320,6 +355,26 @@ public sealed class ImageAttributes : ICloneable, IDisposable
                 }
             }
         }
+    }
+
+    internal SKColorFilter? GetCachedBitmapColorFilter()
+    {
+        ThrowIfDisposed();
+        if (_hasCachedBitmapFilter)
+        {
+            return _cachedBitmapFilter;
+        }
+
+        _cachedBitmapFilter = CreateSKColorFilter(ColorAdjustType.Bitmap);
+        _hasCachedBitmapFilter = true;
+        return _cachedBitmapFilter;
+    }
+
+    private void InvalidateCachedFilter()
+    {
+        _cachedBitmapFilter?.Dispose();
+        _cachedBitmapFilter = null;
+        _hasCachedBitmapFilter = false;
     }
 
     internal SKColorFilter? CreateSKColorFilter(ColorAdjustType type = ColorAdjustType.Bitmap)
@@ -422,9 +477,81 @@ public sealed class ImageAttributes : ICloneable, IDisposable
         return false;
     }
 
+    internal bool CanReduceAlpha(ColorAdjustType type = ColorAdjustType.Bitmap)
+    {
+        if (_noOps.Contains(type) || _noOps.Contains(ColorAdjustType.Default))
+        {
+            return false;
+        }
+
+        if (TryResolve(_colorKeys, type, out _))
+        {
+            return true;
+        }
+
+        if (TryResolve(_remapTables, type, out ColorMap[]? remap) && remap is { Length: > 0 })
+        {
+            for (int i = 0; i < remap.Length; i++)
+            {
+                if (remap[i] is { NewColor.A: < 255 })
+                {
+                    return true;
+                }
+            }
+        }
+
+        if (TryResolve(_colorMatrices, type, out ColorMatrix? cm) && cm is not null)
+        {
+            return cm.Matrix03 != 0f
+                || cm.Matrix13 != 0f
+                || cm.Matrix23 != 0f
+                || cm.Matrix33 < 1f
+                || cm.Matrix43 < 0f;
+        }
+
+        return false;
+    }
+
+    private readonly struct PackedRemapEntry(Color oldColor, Color newColor)
+    {
+        public readonly byte OldA = oldColor.A;
+        public readonly byte OldR = oldColor.R;
+        public readonly byte OldG = oldColor.G;
+        public readonly byte OldB = oldColor.B;
+        public readonly uint OldOpaqueBgra = 0xFF000000u | ((uint)oldColor.R << 16) | ((uint)oldColor.G << 8) | oldColor.B;
+        public readonly byte NewA = newColor.A;
+        public readonly byte NewR = newColor.R;
+        public readonly byte NewG = newColor.G;
+        public readonly byte NewB = newColor.B;
+    }
+
+    private readonly struct FlatColorMatrix(ColorMatrix cm)
+    {
+        public readonly float M00 = cm.Matrix00;
+        public readonly float M01 = cm.Matrix01;
+        public readonly float M02 = cm.Matrix02;
+        public readonly float M03 = cm.Matrix03;
+        public readonly float M10 = cm.Matrix10;
+        public readonly float M11 = cm.Matrix11;
+        public readonly float M12 = cm.Matrix12;
+        public readonly float M13 = cm.Matrix13;
+        public readonly float M20 = cm.Matrix20;
+        public readonly float M21 = cm.Matrix21;
+        public readonly float M22 = cm.Matrix22;
+        public readonly float M23 = cm.Matrix23;
+        public readonly float M30 = cm.Matrix30;
+        public readonly float M31 = cm.Matrix31;
+        public readonly float M32 = cm.Matrix32;
+        public readonly float M33 = cm.Matrix33;
+        public readonly float M40 = cm.Matrix40;
+        public readonly float M41 = cm.Matrix41;
+        public readonly float M42 = cm.Matrix42;
+        public readonly float M43 = cm.Matrix43;
+    }
+
     private readonly struct CpuFilterState
     {
-        public required (Color Old, Color New)[]? RemapEntries { get; init; }
+        public required PackedRemapEntry[]? RemapEntries { get; init; }
         public required bool HasKey { get; init; }
         public required byte LowR { get; init; }
         public required byte HighR { get; init; }
@@ -432,8 +559,10 @@ public sealed class ImageAttributes : ICloneable, IDisposable
         public required byte HighG { get; init; }
         public required byte LowB { get; init; }
         public required byte HighB { get; init; }
-        public required ColorMatrix? MainMatrix { get; init; }
-        public required ColorMatrix? GrayMatrix { get; init; }
+        public required bool HasMainMatrix { get; init; }
+        public required FlatColorMatrix MainMatrix { get; init; }
+        public required bool HasGrayMatrix { get; init; }
+        public required FlatColorMatrix GrayMatrix { get; init; }
         public required ColorMatrixFlag MatrixFlag { get; init; }
         public required bool HasChannel { get; init; }
         public required ColorChannelFlag Channel { get; init; }
@@ -441,25 +570,54 @@ public sealed class ImageAttributes : ICloneable, IDisposable
     }
 
     internal SKBitmap PreFilterBitmapCpu(SKBitmap source, ColorAdjustType type = ColorAdjustType.Bitmap)
+        => PreFilterBitmapCpu(source, out _, type);
+
+    internal SKBitmap PreFilterBitmapCpu(SKBitmap source, out bool allOpaque, ColorAdjustType type = ColorAdjustType.Bitmap)
     {
-        SKBitmap result = CloneAsPremulBgra8888(source);
         CpuFilterState state = BuildCpuFilterState(type);
+        if (BitConverter.IsLittleEndian
+            && source.ColorType == SKColorType.Bgra8888
+            && source.AlphaType == SKAlphaType.Premul
+            && source.RowBytes == source.Width * 4)
+        {
+            SKBitmap fastResult = NativeBitmapBufferPool.CreateBitmap(source.Width, source.Height, zeroInitialize: false);
+            ReadOnlySpan<uint> srcPixels = MemoryMarshal.Cast<byte, uint>(source.GetPixelSpan());
+            Span<uint> dstPixels = MemoryMarshal.Cast<byte, uint>(fastResult.GetPixelSpan());
+            int count = Math.Min(source.Width * source.Height, Math.Min(srcPixels.Length, dstPixels.Length));
+            bool opaque = true;
+            for (int i = 0; i < count; i++)
+            {
+                uint outPx = ProcessCpuPixelU32(srcPixels[i], in state);
+                dstPixels[i] = outPx;
+                opaque &= outPx >= 0xFF000000u;
+            }
+
+            allOpaque = opaque;
+            fastResult.SetImmutable();
+            return fastResult;
+        }
+
+        SKBitmap result = CloneAsPremulBgra8888(source);
         Span<byte> pixelBytes = result.GetPixelSpan();
         int totalBytes = source.Width * source.Height * 4;
         int limit = Math.Min(totalBytes, pixelBytes.Length);
+        bool fallbackOpaque = true;
 
         for (int offset = 0; offset + 3 < limit; offset += 4)
         {
-            ProcessCpuPixel(pixelBytes.Slice(offset, 4), in state);
+            Span<byte> px = pixelBytes.Slice(offset, 4);
+            ProcessCpuPixel(px, in state);
+            fallbackOpaque &= px[3] == 255;
         }
 
+        allOpaque = fallbackOpaque;
         result.SetImmutable();
         return result;
     }
 
     private static SKBitmap CloneAsPremulBgra8888(SKBitmap source)
     {
-        var result = new SKBitmap(source.Width, source.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        SKBitmap result = NativeBitmapBufferPool.CreateBitmap(source.Width, source.Height, zeroInitialize: false);
         if (source.ColorType == SKColorType.Bgra8888 && source.AlphaType == SKAlphaType.Premul)
         {
             source.GetPixelSpan().CopyTo(result.GetPixelSpan());
@@ -499,8 +657,10 @@ public sealed class ImageAttributes : ICloneable, IDisposable
             HighG = hasKey ? Math.Max(keyRange.Low.G, keyRange.High.G) : (byte)0,
             LowB = hasKey ? Math.Min(keyRange.Low.B, keyRange.High.B) : (byte)0,
             HighB = hasKey ? Math.Max(keyRange.Low.B, keyRange.High.B) : (byte)0,
-            MainMatrix = mainCm,
-            GrayMatrix = grayCm,
+            HasMainMatrix = hasMatrix,
+            MainMatrix = hasMatrix ? new FlatColorMatrix(mainCm!) : default,
+            HasGrayMatrix = grayCm is not null,
+            GrayMatrix = grayCm is not null ? new FlatColorMatrix(grayCm) : default,
             MatrixFlag = matrixFlag,
             HasChannel = hasChannel,
             Channel = channel,
@@ -508,19 +668,19 @@ public sealed class ImageAttributes : ICloneable, IDisposable
         };
     }
 
-    private (Color Old, Color New)[]? BuildRemapEntries(ColorAdjustType type)
+    private PackedRemapEntry[]? BuildRemapEntries(ColorAdjustType type)
     {
         if (!TryResolve(_remapTables, type, out ColorMap[]? remap) || remap is not { Length: > 0 })
         {
             return null;
         }
 
-        var entries = new List<(Color Old, Color New)>(remap.Length);
+        var entries = new List<PackedRemapEntry>(remap.Length);
         for (int i = 0; i < remap.Length; i++)
         {
             if (remap[i] is { } entry)
             {
-                entries.Add((entry.OldColor, entry.NewColor));
+                entries.Add(new PackedRemapEntry(entry.OldColor, entry.NewColor));
             }
         }
 
@@ -559,6 +719,61 @@ public sealed class ImageAttributes : ICloneable, IDisposable
         return postLut;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint ProcessCpuPixelU32(uint px, in CpuFilterState state)
+    {
+        byte a = (byte)(px >> 24);
+        if (a == 0)
+        {
+            return 0u;
+        }
+
+        byte b;
+        byte g;
+        byte r;
+        if (a == 255)
+        {
+            b = (byte)px;
+            g = (byte)(px >> 8);
+            r = (byte)(px >> 16);
+        }
+        else
+        {
+            b = (byte)Math.Min(255, (((int)(px & 0xFFu) * 255) + (a >> 1)) / a);
+            g = (byte)Math.Min(255, (((int)((px >> 8) & 0xFFu) * 255) + (a >> 1)) / a);
+            r = (byte)Math.Min(255, (((int)((px >> 16) & 0xFFu) * 255) + (a >> 1)) / a);
+        }
+
+        if (!TryApplyRemap(state.RemapEntries, px, ref r, ref g, ref b, ref a)
+            || IsColorKeyMatch(in state, r, g, b)
+            || !TryApplyColorMatrix(in state, ref r, ref g, ref b, ref a))
+        {
+            return 0u;
+        }
+
+        if (state.HasChannel)
+        {
+            ApplyOutputChannel(state.Channel, ref r, ref g, ref b);
+        }
+
+        if (state.PostLut is { } postLut)
+        {
+            r = postLut[r];
+            g = postLut[g];
+            b = postLut[b];
+        }
+
+        if (a == 255)
+        {
+            return 0xFF000000u | ((uint)r << 16) | ((uint)g << 8) | b;
+        }
+
+        uint pb = (uint)Div255((b * a) + 127);
+        uint pg = (uint)Div255((g * a) + 127);
+        uint pr = (uint)Div255((r * a) + 127);
+        return ((uint)a << 24) | (pr << 16) | (pg << 8) | pb;
+    }
+
     private static void ProcessCpuPixel(Span<byte> pixel, in CpuFilterState state)
     {
         byte a = pixel[3];
@@ -568,8 +783,9 @@ public sealed class ImageAttributes : ICloneable, IDisposable
         }
 
         UnpremultiplyBgra(pixel, a, out byte r, out byte g, out byte b);
+        uint opaqueHint = a == 255 ? (0xFF000000u | ((uint)r << 16) | ((uint)g << 8) | b) : 0u;
 
-        if (!TryApplyRemap(state.RemapEntries, ref r, ref g, ref b, ref a)
+        if (!TryApplyRemap(state.RemapEntries, opaqueHint, ref r, ref g, ref b, ref a)
             || IsColorKeyMatch(in state, r, g, b)
             || !TryApplyColorMatrix(in state, ref r, ref g, ref b, ref a))
         {
@@ -619,30 +835,57 @@ public sealed class ImageAttributes : ICloneable, IDisposable
         }
         else
         {
-            pixel[0] = (byte)(((b * a) + 127) / 255);
-            pixel[1] = (byte)(((g * a) + 127) / 255);
-            pixel[2] = (byte)(((r * a) + 127) / 255);
+            pixel[0] = (byte)Div255((b * a) + 127);
+            pixel[1] = (byte)Div255((g * a) + 127);
+            pixel[2] = (byte)Div255((r * a) + 127);
             pixel[3] = a;
         }
     }
 
-    private static bool TryApplyRemap((Color Old, Color New)[]? entries, ref byte r, ref byte g, ref byte b, ref byte a)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int Div255(int v) => (v + 1 + (v >> 8)) >> 8;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryApplyRemap(
+        PackedRemapEntry[]? entries,
+        uint opaqueBgra,
+        ref byte r,
+        ref byte g,
+        ref byte b,
+        ref byte a)
     {
         if (entries is null)
         {
             return true;
         }
 
+        if (a == 255)
+        {
+            for (int m = 0; m < entries.Length; m++)
+            {
+                ref readonly PackedRemapEntry e = ref entries[m];
+                if (e.OldOpaqueBgra == opaqueBgra && e.OldA == 255)
+                {
+                    a = e.NewA;
+                    r = e.NewR;
+                    g = e.NewG;
+                    b = e.NewB;
+                    break;
+                }
+            }
+
+            return a != 0;
+        }
+
         for (int m = 0; m < entries.Length; m++)
         {
-            Color oc = entries[m].Old;
-            if (a == oc.A && r == oc.R && g == oc.G && b == oc.B)
+            ref readonly PackedRemapEntry e = ref entries[m];
+            if (a == e.OldA && r == e.OldR && g == e.OldG && b == e.OldB)
             {
-                Color nc = entries[m].New;
-                a = nc.A;
-                r = nc.R;
-                g = nc.G;
-                b = nc.B;
+                a = e.NewA;
+                r = e.NewR;
+                g = e.NewG;
+                b = e.NewB;
                 break;
             }
         }
@@ -650,29 +893,40 @@ public sealed class ImageAttributes : ICloneable, IDisposable
         return a != 0;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool IsColorKeyMatch(in CpuFilterState state, byte r, byte g, byte b)
         => state.HasKey
             && r >= state.LowR && r <= state.HighR
             && g >= state.LowG && g <= state.HighG
             && b >= state.LowB && b <= state.HighB;
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryApplyColorMatrix(in CpuFilterState state, ref byte r, ref byte g, ref byte b, ref byte a)
     {
-        if (state.MainMatrix is null)
+        if (!state.HasMainMatrix)
         {
             return true;
         }
 
-        bool isGray = Math.Abs(r - g) <= 1 && Math.Abs(g - b) <= 1;
-        if (isGray && state.MatrixFlag == ColorMatrixFlag.SkipGrays)
+        if (state.MatrixFlag != ColorMatrixFlag.Default)
         {
-            return true;
+            bool isGray = Math.Abs(r - g) <= 1 && Math.Abs(g - b) <= 1;
+            if (isGray)
+            {
+                if (state.MatrixFlag == ColorMatrixFlag.SkipGrays)
+                {
+                    return true;
+                }
+
+                if (state.MatrixFlag == ColorMatrixFlag.AltGrays && state.HasGrayMatrix)
+                {
+                    ApplyColorMatrixPixel(state.GrayMatrix, ref r, ref g, ref b, ref a);
+                    return a != 0;
+                }
+            }
         }
 
-        ColorMatrix activeCm = isGray && state.MatrixFlag == ColorMatrixFlag.AltGrays && state.GrayMatrix is not null
-            ? state.GrayMatrix
-            : state.MainMatrix;
-        ApplyColorMatrixPixel(activeCm, ref r, ref g, ref b, ref a);
+        ApplyColorMatrixPixel(state.MainMatrix, ref r, ref g, ref b, ref a);
         return a != 0;
     }
 
@@ -701,17 +955,19 @@ public sealed class ImageAttributes : ICloneable, IDisposable
         b = plate;
     }
 
-    private static void ApplyColorMatrixPixel(ColorMatrix cm, ref byte r, ref byte g, ref byte b, ref byte a)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void ApplyColorMatrixPixel(in FlatColorMatrix cm, ref byte r, ref byte g, ref byte b, ref byte a)
     {
-        float rf = r / 255f;
-        float gf = g / 255f;
-        float bf = b / 255f;
-        float af = a / 255f;
+        float[] lut = s_byteToUnitFloat;
+        float rf = lut[r];
+        float gf = lut[g];
+        float bf = lut[b];
+        float af = lut[a];
 
-        float nr = (rf * cm.Matrix00) + (gf * cm.Matrix10) + (bf * cm.Matrix20) + (af * cm.Matrix30) + cm.Matrix40;
-        float ng = (rf * cm.Matrix01) + (gf * cm.Matrix11) + (bf * cm.Matrix21) + (af * cm.Matrix31) + cm.Matrix41;
-        float nb = (rf * cm.Matrix02) + (gf * cm.Matrix12) + (bf * cm.Matrix22) + (af * cm.Matrix32) + cm.Matrix42;
-        float na = (rf * cm.Matrix03) + (gf * cm.Matrix13) + (bf * cm.Matrix23) + (af * cm.Matrix33) + cm.Matrix43;
+        float nr = (rf * cm.M00) + (gf * cm.M10) + (bf * cm.M20) + (af * cm.M30) + cm.M40;
+        float ng = (rf * cm.M01) + (gf * cm.M11) + (bf * cm.M21) + (af * cm.M31) + cm.M41;
+        float nb = (rf * cm.M02) + (gf * cm.M12) + (bf * cm.M22) + (af * cm.M32) + cm.M42;
+        float na = (rf * cm.M03) + (gf * cm.M13) + (bf * cm.M23) + (af * cm.M33) + cm.M43;
 
         r = (byte)Math.Clamp((int)MathF.Round(nr * 255f), 0, 255);
         g = (byte)Math.Clamp((int)MathF.Round(ng * 255f), 0, 255);
@@ -749,11 +1005,9 @@ public sealed class ImageAttributes : ICloneable, IDisposable
     public void Dispose()
     {
         _disposed = true;
+        InvalidateCachedFilter();
         GC.SuppressFinalize(this);
     }
-
-    /// <summary>Allows an object to try to free resources before it is reclaimed by garbage collection.</summary>
-    ~ImageAttributes() => _disposed = true;
 
     private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
 }

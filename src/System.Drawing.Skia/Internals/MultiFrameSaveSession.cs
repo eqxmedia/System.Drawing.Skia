@@ -20,7 +20,7 @@ internal sealed class MultiFrameSaveSession : IDisposable
         _compress = compress;
         _dpiX = dpiX;
         _dpiY = dpiY;
-        _pages.Add(firstPage.Copy());
+        _pages.Add(SkiaBitmapCopy.Copy(firstPage));
     }
 
     public void AddPage(SKBitmap page)
@@ -31,7 +31,7 @@ internal sealed class MultiFrameSaveSession : IDisposable
             throw new InvalidOperationException("Cannot add frames after the multi-frame image session has been flushed.");
         }
 
-        _pages.Add(page.Copy());
+        _pages.Add(SkiaBitmapCopy.Copy(page));
     }
 
     public void FlushAndClose()
