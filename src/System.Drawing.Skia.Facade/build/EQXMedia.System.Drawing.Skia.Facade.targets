@@ -1,0 +1,23 @@
+<Project>
+  <!--
+    When EQXMedia.System.Drawing.Skia.Facade is referenced (directly or transitively),
+    ensure its System.Drawing.Common.dll type-forwarding facade replaces any transitive
+    Microsoft System.Drawing.Common NuGet package asset at compile time, runtime, and publish time.
+  -->
+  <Target Name="_SystemDrawingSkiaFacadeConfigureReferences"
+          Condition="'$(SystemDrawingSkiaFacadeEnabled)' != 'false'"
+          BeforeTargets="_HandlePackageFileConflicts;FindReferenceAssembliesForReferences;ResolveReferences;ResolveAssemblyReferences;GenerateBuildDependencyFile">
+    <ItemGroup>
+      <Reference Remove="@(Reference)"
+                 Condition="'%(Reference.NuGetPackageId)' == 'System.Drawing.Common'" />
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)"
+                               Condition="'%(ReferenceCopyLocalPaths.NuGetPackageId)' == 'System.Drawing.Common'" />
+      <RuntimeCopyLocalItems Remove="@(RuntimeCopyLocalItems)"
+                             Condition="'%(RuntimeCopyLocalItems.NuGetPackageId)' == 'System.Drawing.Common'" />
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)"
+                                    Condition="'%(RuntimeTargetsCopyLocalItems.NuGetPackageId)' == 'System.Drawing.Common'" />
+      <ResolvedCompileFileDefinitions Remove="@(ResolvedCompileFileDefinitions)"
+                                      Condition="'%(ResolvedCompileFileDefinitions.NuGetPackageId)' == 'System.Drawing.Common'" />
+    </ItemGroup>
+  </Target>
+</Project>

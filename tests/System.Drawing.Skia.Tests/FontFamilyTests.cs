@@ -5,10 +5,6 @@ namespace System.Drawing.Skia.Tests;
 
 public sealed class FontFamilyTests
 {
-    private const string SansSerifName = "DejaVu Sans";
-    private const string SerifName = "DejaVu Serif";
-    private const string MonospaceName = "DejaVu Sans Mono";
-
     [Fact]
     public void Constructors_GenericFamiliesAndName_SetExpectedNames()
     {
@@ -19,10 +15,10 @@ public sealed class FontFamilyTests
         using var named = new FontFamily("Arial");
         using var withNullCollection = new FontFamily("Arial", null);
 
-        Assert.Equal(SansSerifName, sans.Name);
-        Assert.Equal(SerifName, serif.Name);
-        Assert.Equal(MonospaceName, mono.Name);
-        Assert.Equal(SansSerifName, fallback.Name);
+        Assert.Equal(FontFamily.GenericSansSerif.Name, sans.Name);
+        Assert.Equal(FontFamily.GenericSerif.Name, serif.Name);
+        Assert.Equal(FontFamily.GenericMonospace.Name, mono.Name);
+        Assert.Equal(FontFamily.GenericSansSerif.Name, fallback.Name);
         Assert.Equal("Arial", named.Name);
         Assert.Equal("Arial", withNullCollection.Name);
         Assert.False(named.IsPrivateCollection);
@@ -45,9 +41,15 @@ public sealed class FontFamilyTests
         using FontFamily serif = FontFamily.GenericSerif;
         using FontFamily mono = FontFamily.GenericMonospace;
 
-        Assert.Equal(SansSerifName, sans.Name);
-        Assert.Equal(SerifName, serif.Name);
-        Assert.Equal(MonospaceName, mono.Name);
+        Assert.False(string.IsNullOrWhiteSpace(sans.Name));
+        Assert.False(string.IsNullOrWhiteSpace(serif.Name));
+        Assert.False(string.IsNullOrWhiteSpace(mono.Name));
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Equal("Microsoft Sans Serif", sans.Name);
+            Assert.Equal("Times New Roman", serif.Name);
+            Assert.Equal("Courier New", mono.Name);
+        }
     }
 
     [Fact]

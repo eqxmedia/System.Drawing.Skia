@@ -317,14 +317,28 @@ public sealed class Pen : MarshalByRefObject, ICloneable, IDisposable
 
     private float ComputeEffectiveStrokeWidth(bool isAntialias, float deviceScale)
     {
-        // GDI+ renders pens whose device-space width is <= 1.5px as nominal 1-pixel cosmetic strokes
-        // (and 1-device-pixel Bresenham hairlines when aliased).
-        if (Width <= HairlineStrokeWidth || Width * deviceScale <= NominalCosmeticWidthThreshold)
+        if (!isAntialias)
         {
-            return isAntialias ? DefaultPenWidth : HairlineStrokeWidth;
+            return Width <= HairlineStrokeWidth || Width * deviceScale <= NominalCosmeticWidthThreshold
+                ? HairlineStrokeWidth
+                : Width;
         }
 
-        return Width;
+        if (Width <= HairlineStrokeWidth)
+        {
+            return deviceScale > 1e-4f ? DefaultPenWidth / deviceScale : DefaultPenWidth;
+        }
+
+        float deviceWidth = Width * deviceScale;
+        if (deviceScale > 1.01f)
+        {
+            // Under viewBox/zoom upscaling, clamp only sub-pixel strokes (<= 1 device px)
+            // to 1 device pixel instead of inflating them to 1 world unit (deviceScale px).
+            return deviceWidth <= DefaultPenWidth ? DefaultPenWidth / deviceScale : Width;
+        }
+
+        // At 1:1 or downscaled transforms, GDI+ renders pens with device width <= 1.5px as nominal 1px strokes.
+        return deviceWidth <= NominalCosmeticWidthThreshold ? DefaultPenWidth : Width;
     }
 
     internal bool RequiresExplicitLineCaps

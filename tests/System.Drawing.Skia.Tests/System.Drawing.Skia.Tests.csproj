@@ -20,5 +20,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\System.Drawing.Skia\System.Drawing.Skia.csproj" />
+    <ProjectReference Include="..\..\src\System.Drawing.Skia.Facade\System.Drawing.Skia.Facade.csproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>
+      <SetTargetFramework>TargetFramework=$(TargetFramework)</SetTargetFramework>
+    </ProjectReference>
   </ItemGroup>
 </Project>

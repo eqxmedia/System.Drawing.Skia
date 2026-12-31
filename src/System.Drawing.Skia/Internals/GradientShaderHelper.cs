@@ -195,7 +195,7 @@ internal static class GradientShaderHelper
         return CreateVerticesPictureShader(bounds, ctx.Positions, ctx.Colors, style.WrapMode, style.Transform);
     }
 
-    private readonly record struct PathRingStop(float Radius, float CenterFactor, Color? OverrideColor);
+    private readonly record struct PathRingStop(float Radius, float CenterFactor, Color? OverrideColor, int Order = 0);
 
     private readonly struct PathMeshContext(
         PointF[] boundaryPoints,
@@ -402,10 +402,10 @@ internal static class GradientShaderHelper
             colorBlend.Colors.Length == colorBlend.Positions.Length)
         {
             var list = new List<PathRingStop>(colorBlend.Colors.Length);
-            for (int i = 0; i < colorBlend.Colors.Length; i++)
+            for (int i = colorBlend.Colors.Length - 1, seq = 0; i >= 0; i--, seq++)
             {
                 float r = Math.Clamp(1f - colorBlend.Positions[i], 0f, 1f);
-                list.Add(new PathRingStop(r, 0f, colorBlend.Colors[i]));
+                list.Add(new PathRingStop(r, 0f, colorBlend.Colors[i], seq));
             }
 
             return NormalizeRingStops(list);
@@ -415,22 +415,26 @@ internal static class GradientShaderHelper
             blend.Factors.Length == blend.Positions.Length)
         {
             var list = new List<PathRingStop>(blend.Factors.Length);
-            for (int i = 0; i < blend.Factors.Length; i++)
+            for (int i = blend.Factors.Length - 1, seq = 0; i >= 0; i--, seq++)
             {
                 float r = Math.Clamp(1f - blend.Positions[i], 0f, 1f);
                 float f = Math.Clamp(blend.Factors[i], 0f, 1f);
-                list.Add(new PathRingStop(r, f, null));
+                list.Add(new PathRingStop(r, f, null, seq));
             }
 
             return NormalizeRingStops(list);
         }
 
-        return [new PathRingStop(0f, 1f, null), new PathRingStop(1f, 0f, null)];
+        return [new PathRingStop(0f, 1f, null, 0), new PathRingStop(1f, 0f, null, 1)];
     }
 
     private static PathRingStop[] NormalizeRingStops(List<PathRingStop> list)
     {
-        list.Sort((a, b) => a.Radius.CompareTo(b.Radius));
+        list.Sort(static (a, b) =>
+        {
+            int cmp = a.Radius.CompareTo(b.Radius);
+            return cmp != 0 ? cmp : a.Order.CompareTo(b.Order);
+        });
         if (list[0].Radius > 0f)
         {
             list.Insert(0, list[0] with { Radius = 0f });

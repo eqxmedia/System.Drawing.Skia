@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="src/System.Drawing.Skia/System.Drawing.Skia.csproj" />
+  <Project Path="src/System.Drawing.Skia.Facade/System.Drawing.Skia.Facade.csproj" />
   <Folder Name="/tests/">
     <Project Path="tests/System.Drawing.Skia.Tests/System.Drawing.Skia.Tests.csproj" />
     <Project Path="tests/System.Drawing.Skia.ParityGate/System.Drawing.Skia.ParityGate.csproj" />

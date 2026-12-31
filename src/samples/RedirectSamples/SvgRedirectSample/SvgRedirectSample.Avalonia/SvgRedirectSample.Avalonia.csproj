@@ -30,6 +30,10 @@
     </ProjectReference>
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="svg\**\*.svg" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <Target Name="CopySvgPluginAndFacade" AfterTargets="Build">
     <PropertyGroup>
       <_PluginBuildDir>..\SvgPlugin\bin\$(Configuration)\$(DotNetTargetFramework)\</_PluginBuildDir>

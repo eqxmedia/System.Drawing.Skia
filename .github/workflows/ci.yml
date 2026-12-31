@@ -68,8 +68,10 @@ jobs:
         if: matrix.verify-format == true
         run: dotnet format src/System.Drawing.Skia/System.Drawing.Skia.csproj --verify-no-changes
 
-      - name: Build System.Drawing.Skia
-        run: dotnet build src/System.Drawing.Skia/System.Drawing.Skia.csproj -c Release -p:DotNetTargetFramework=${{ matrix.tfm }} -warnaserror
+      - name: Build System.Drawing.Skia and Facade
+        run: |
+          dotnet build src/System.Drawing.Skia/System.Drawing.Skia.csproj -c Release -p:DotNetTargetFramework=${{ matrix.tfm }} -warnaserror
+          dotnet build src/System.Drawing.Skia.Facade/System.Drawing.Skia.Facade.csproj -c Release -p:DotNetTargetFramework=${{ matrix.tfm }} -warnaserror
 
       - name: Run unit tests
         run: dotnet test tests/System.Drawing.Skia.Tests/System.Drawing.Skia.Tests.csproj -c Release -p:DotNetTargetFramework=${{ matrix.tfm }}

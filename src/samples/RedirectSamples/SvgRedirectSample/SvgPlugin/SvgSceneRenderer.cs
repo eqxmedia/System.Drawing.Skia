@@ -39,9 +39,10 @@ public static class SvgSceneRenderer
         var sw = Stopwatch.StartNew();
         string svgText = sceneIndex == 4 && !string.IsNullOrWhiteSpace(customSvgMarkup)
             ? customSvgMarkup
-            : BuildSceneSvg(sceneIndex, width, height, phase, parameter, seed);
+            : BuildSceneSvg(sceneIndex, phase, parameter, seed);
 
-        SvgDocument document = SvgDocument.FromSvg<SvgDocument>(svgText);
+        var document = SvgDocument.FromSvg<SvgDocument>(svgText);
+        EnsureViewportViewBox(document);
         document.Width = new SvgUnit(SvgUnitType.Pixel, width);
         document.Height = new SvgUnit(SvgUnitType.Pixel, height);
 
@@ -54,9 +55,34 @@ public static class SvgSceneRenderer
         return ms.ToArray();
     }
 
-    public static string GetDefaultCustomSvg() => BuildSceneSvg(0, 800, 500, 0.0, 1.0, 0);
+    public static string GetDefaultCustomSvg() => BuildSceneSvg(0, 0.0, 1.0, 0);
 
-    private static string BuildSceneSvg(int sceneIndex, int width, int height, double phase, double parameter, int seed)
+    private static void EnsureViewportViewBox(SvgDocument document)
+    {
+        if (document.ViewBox.Width > 0f && document.ViewBox.Height > 0f)
+        {
+            return;
+        }
+
+        if (document.Width.Type is not (SvgUnitType.Percentage or SvgUnitType.None)
+            && document.Height.Type is not (SvgUnitType.Percentage or SvgUnitType.None))
+        {
+            SizeF intrinsic = document.GetDimensions();
+            if (intrinsic.Width > 0f && intrinsic.Height > 0f)
+            {
+                document.ViewBox = new SvgViewBox(0f, 0f, intrinsic.Width, intrinsic.Height);
+                return;
+            }
+        }
+
+        RectangleF contentBounds = document.Bounds;
+        if (contentBounds.Width > 0f && contentBounds.Height > 0f)
+        {
+            document.ViewBox = new SvgViewBox(contentBounds.X, contentBounds.Y, contentBounds.Width, contentBounds.Height);
+        }
+    }
+
+    private static string BuildSceneSvg(int sceneIndex, double phase, double parameter, int seed)
     {
         (string primary, string secondary, string accent) = s_palettes[Math.Abs(seed) % s_palettes.Length];
         return sceneIndex switch
