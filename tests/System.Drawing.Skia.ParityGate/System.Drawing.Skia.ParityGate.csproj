@@ -59,6 +59,7 @@
     <PropertyGroup>
       <_ScottPlotDir>..\..\src\samples\RedirectSamples\ScottPlotRedirectSample\ScottPlotChartPlugin\bin\$(Configuration)\$(DotNetTargetFramework)\</_ScottPlotDir>
       <_SvgDir>..\..\src\samples\RedirectSamples\SvgRedirectSample\SvgPlugin\bin\$(Configuration)\$(DotNetTargetFramework)\</_SvgDir>
+      <_SvgCorpusDir>..\..\src\samples\RedirectSamples\SvgRedirectSample\SvgRedirectSample.Avalonia\svg\</_SvgCorpusDir>
       <_HtmlDir>..\..\src\samples\RedirectSamples\HtmlRendererRedirectSample\HtmlRendererPlugin\bin\$(Configuration)\$(DotNetTargetFramework)\</_HtmlDir>
       <_QrDir>..\..\src\samples\RedirectSamples\QrCoderRedirectSample\QrCoderPlugin\bin\$(Configuration)\$(DotNetWindowsTargetFramework)\</_QrDir>
       <_FacadeDll>..\..\src\samples\RedirectSamples\Shared\System.Drawing.Common.Facade\bin\$(Configuration)\$(DotNetTargetFramework)\System.Drawing.Common.dll</_FacadeDll>
@@ -66,11 +67,13 @@
     <ItemGroup>
       <_ScottPlotFiles Include="$(_ScottPlotDir)**\*.*" />
       <_SvgFiles Include="$(_SvgDir)**\*.*" />
+      <_SvgCorpusFiles Include="$(_SvgCorpusDir)*.svg" />
       <_HtmlFiles Include="$(_HtmlDir)**\*.*" />
       <_QrFiles Include="$(_QrDir)**\*.*" />
     </ItemGroup>
     <Copy SourceFiles="@(_ScottPlotFiles)" DestinationFiles="@(_ScottPlotFiles->'$(TargetDir)plugins\ScottPlotChartPlugin\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(_SvgFiles)" DestinationFiles="@(_SvgFiles->'$(TargetDir)plugins\SvgPlugin\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_SvgCorpusFiles)" DestinationFolder="$(TargetDir)plugins\SvgPlugin\svg\" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(_HtmlFiles)" DestinationFiles="@(_HtmlFiles->'$(TargetDir)plugins\HtmlRendererPlugin\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(_QrFiles)" DestinationFiles="@(_QrFiles->'$(TargetDir)plugins\QrCoderPlugin\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
     <Copy SourceFiles="$(_FacadeDll)" DestinationFolder="$(TargetDir)facade\" SkipUnchangedFiles="true" />

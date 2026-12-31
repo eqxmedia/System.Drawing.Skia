@@ -1,4 +1,3 @@
-using System.Drawing;
 using System.Drawing.Drawing2D;
 using SkiaSharp;
 using Xunit;
@@ -294,6 +293,11 @@ public sealed class GraphicsPathTests
         Assert.Equal(0, empty.PointCount);
 
         // Flatten converts Bezier curves to lines.
+        using var bezierBoundsPath = new GraphicsPath();
+        bezierBoundsPath.AddBezier(10f, 120f, 68f, 20f, 128f, 20f, 188f, 120f);
+        Assert.Equal(new RectangleF(10f, 20f, 178f, 100f), bezierBoundsPath.GetBounds());
+        Assert.Equal(new RectangleF(20f, 60f, 356f, 300f), bezierBoundsPath.GetBounds(scale));
+
         using var ellipse = new GraphicsPath();
         ellipse.AddEllipse(0f, 0f, 40f, 40f);
         ellipse.Flatten();

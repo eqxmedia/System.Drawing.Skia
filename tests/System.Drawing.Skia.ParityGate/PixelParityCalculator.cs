@@ -131,7 +131,7 @@ internal static class PixelParityCalculator
         using var skData = SKData.CreateCopy(pngBytes);
         using var codec = SKCodec.Create(skData)
             ?? throw new InvalidOperationException("Failed to decode rendered PNG image.");
-        var info = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Bgra8888, SKAlphaType.Unpremul);
+        var info = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
         var bitmap = new SKBitmap(info);
         SKCodecResult result = codec.GetPixels(info, bitmap.GetPixels());
         if (result != SKCodecResult.Success && result != SKCodecResult.IncompleteInput)

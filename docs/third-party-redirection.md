@@ -2,59 +2,23 @@
 
 When your application depends on a precompiled third-party NuGet package (such as `ScottPlot` 4.x, `Svg.NET`, `TheArtOfDev.HtmlRenderer`, `QRCoder`, or a reporting/PDF library) that was built against `System.Drawing.Common`, .NET's `AssemblyLoadContext` enforces that any resolved assembly must have the **same simple name** (`System.Drawing.Common`) as the requested assembly (returning `System.Drawing.Skia.dll` directly from `AssemblyLoadContext.Load` or `Resolving` throws `InvalidOperationException: Resolved assembly's simple name must be the same as of the requested assembly`).
 
-To satisfy that rule cleanly, pair a lightweight **type-forwarding facade assembly** named `System.Drawing.Common.dll` (which forwards all `System.Drawing.*` types to `System.Drawing.Skia` via `[assembly: TypeForwardedTo(...)]`) with one of the three wiring approaches below.
+To satisfy that rule cleanly, reference the official **`EQXMedia.System.Drawing.Skia.Facade`** NuGet package (which ships a binary-compatible `System.Drawing.Common.dll` forwarding all `System.Drawing.*` types to `System.Drawing.Skia` via `[assembly: TypeForwardedTo(...)]`, plus MSBuild conflict-resolution targets) using one of the three wiring approaches below.
 
 ---
 
-## Prerequisite: The Type-Forwarding Facade (`System.Drawing.Common.dll`)
+## Option 1: Direct Build-Time Replacement via `EQXMedia.System.Drawing.Skia.Facade` (Recommended for Cross-Platform / NativeAOT)
 
-Create a small class library project with `<AssemblyName>System.Drawing.Common</AssemblyName>` referencing `EQXMedia.System.Drawing.Skia` (see the complete working implementation in [`src/samples/RedirectSamples/Shared/System.Drawing.Common.Facade/`](../src/samples/RedirectSamples/Shared/System.Drawing.Common.Facade/)):
-
-```xml
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <AssemblyName>System.Drawing.Common</AssemblyName>
-    <Version>10.0.0</Version>
-  </PropertyGroup>
-  <ItemGroup>
-    <PackageReference Include="EQXMedia.System.Drawing.Skia" Version="1.1.1" />
-  </ItemGroup>
-</Project>
-```
-
-```csharp
-using System.Runtime.CompilerServices;
-
-[assembly: TypeForwardedTo(typeof(global::System.Drawing.Bitmap))]
-[assembly: TypeForwardedTo(typeof(global::System.Drawing.Graphics))]
-[assembly: TypeForwardedTo(typeof(global::System.Drawing.Font))]
-[assembly: TypeForwardedTo(typeof(global::System.Drawing.Pen))]
-[assembly: TypeForwardedTo(typeof(global::System.Drawing.SolidBrush))]
-// Forward any additional System.Drawing.* types used by the third-party library.
-```
-
----
-
-## Option 1: Direct Build-Time Replacement (Recommended for Cross-Platform / NativeAOT)
-
-Reference the facade project directly from your application and suppress the transitive NuGet `System.Drawing.Common` binary with `ExcludeAssets="all"`:
+Add `EQXMedia.System.Drawing.Skia.Facade` to your application or bridge package. Its MSBuild `.props` and `.targets` automatically prefer the facade `System.Drawing.Common.dll` over any transitive Microsoft `System.Drawing.Common` NuGet package asset at compile time, runtime, and publish time:
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="EQXMedia.System.Drawing.Skia" Version="1.1.1" />
+  <PackageReference Include="EQXMedia.System.Drawing.Skia.Facade" Version="1.1.2" />
   <PackageReference Include="ScottPlot" Version="4.1.74" />
-
-  <!-- Prevent the transitive System.Drawing.Common.dll from overwriting the facade -->
-  <PackageReference Include="System.Drawing.Common" Version="9.0.0" ExcludeAssets="all" />
-
-  <!-- Provides System.Drawing.Common.dll forwarding every type to System.Drawing.Skia -->
-  <ProjectReference Include="..\System.Drawing.Common.Facade\System.Drawing.Common.Facade.csproj" />
 </ItemGroup>
 ```
 
-- **Pros:** Zero runtime hooks; works across Linux, macOS, Windows, Android, iOS, and WebAssembly; fully compatible with NativeAOT, trimming, and single-file publishing; no type-identity boundary issues between your app and the third-party library.
-- **Cons:** Replaces `System.Drawing.Common` app-wide (cannot be used directly inside a Windows Forms app where `Microsoft.WindowsDesktop.App` provides its own `System.Drawing.Common.dll` in the shared framework); requires maintaining the facade project.
+- **Pros:** Single NuGet reference with zero boilerplate or duplicate facade projects; zero runtime hooks; works across Linux, FreeBSD, macOS, Windows, Android, iOS, Mac Catalyst, tvOS, and WebAssembly; fully compatible with NativeAOT, trimming, and single-file publishing; no type-identity boundary issues between your app and the third-party library.
+- **Cons:** Replaces `System.Drawing.Common` app-wide (cannot be used directly inside a native Windows `Microsoft.WindowsDesktop.App` WinForms host where Microsoft's `System.Drawing.Common.dll` is loaded from the desktop shared framework; use Option 3 for hybrid native WinForms hosts).
 
 ---
 

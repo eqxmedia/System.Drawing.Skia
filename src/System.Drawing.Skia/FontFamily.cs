@@ -10,9 +10,6 @@ namespace System.Drawing;
 /// </summary>
 public sealed class FontFamily : MarshalByRefObject, IDisposable
 {
-    private const string DefaultSansSerifFamily = "DejaVu Sans";
-    private const string DefaultSerifFamily = "DejaVu Serif";
-    private const string DefaultMonospaceFamily = "DejaVu Sans Mono";
     private static readonly ConcurrentDictionary<(string Name, FontStyle Style), TrueTypeMetricsCache.DesignMetrics> s_designMetricsCache = new();
 
     private readonly PrivateFontCollection? _privateCollection;
@@ -44,10 +41,10 @@ public sealed class FontFamily : MarshalByRefObject, IDisposable
     {
         Name = genericFamily switch
         {
-            GenericFontFamilies.Serif => DefaultSerifFamily,
-            GenericFontFamilies.SansSerif => DefaultSansSerifFamily,
-            GenericFontFamilies.Monospace => DefaultMonospaceFamily,
-            _ => DefaultSansSerifFamily,
+            GenericFontFamilies.Serif => SkiaFontFallbackRegistry.GenericSerifFamilyName,
+            GenericFontFamilies.SansSerif => SkiaFontFallbackRegistry.GenericSansSerifFamilyName,
+            GenericFontFamilies.Monospace => SkiaFontFallbackRegistry.GenericMonospaceFamilyName,
+            _ => SkiaFontFallbackRegistry.GenericSansSerifFamilyName,
         };
     }
 
@@ -59,17 +56,17 @@ public sealed class FontFamily : MarshalByRefObject, IDisposable
     /// <summary>
     /// Gets a generic sans serif <see cref="FontFamily"/> object.
     /// </summary>
-    public static FontFamily GenericSansSerif => new(DefaultSansSerifFamily);
+    public static FontFamily GenericSansSerif => new(SkiaFontFallbackRegistry.GenericSansSerifFamilyName);
 
     /// <summary>
     /// Gets a generic serif <see cref="FontFamily"/> object.
     /// </summary>
-    public static FontFamily GenericSerif => new(DefaultSerifFamily);
+    public static FontFamily GenericSerif => new(SkiaFontFallbackRegistry.GenericSerifFamilyName);
 
     /// <summary>
     /// Gets a generic monospace <see cref="FontFamily"/> object.
     /// </summary>
-    public static FontFamily GenericMonospace => new(DefaultMonospaceFamily);
+    public static FontFamily GenericMonospace => new(SkiaFontFallbackRegistry.GenericMonospaceFamilyName);
 
     /// <summary>
     /// Returns an array that contains all the <see cref="FontFamily"/> objects available for the current graphics context.
@@ -187,7 +184,7 @@ public sealed class FontFamily : MarshalByRefObject, IDisposable
             return privateTf;
         }
 
-        return SkiaFontFallbackRegistry.GetOrCreateTypeface(Name, style, DefaultSansSerifFamily);
+        return SkiaFontFallbackRegistry.GetOrCreateTypeface(Name, style, SkiaFontFallbackRegistry.GenericSansSerifFamilyName);
     }
 
     private static void DisposeIfOwned(SKTypeface? typeface)

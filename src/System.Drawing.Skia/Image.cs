@@ -26,6 +26,8 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
 
     private SKImage? _cachedImage;
     private bool _cachedImageIsOpaque;
+    private bool _hasKnownOpacity;
+    private bool _knownBitmapIsOpaque;
     private Dictionary<int, PropertyItem>? _propertyItems;
     private SKBitmap[]? _frames;
     private int[]? _frameDurationsMs;
@@ -153,6 +155,28 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
 
     internal bool IsCachedImageOpaque => _cachedImageIsOpaque;
 
+    internal bool IsBitmapGuaranteedOpaque()
+    {
+        if (_cachedImage is not null)
+        {
+            return _cachedImageIsOpaque;
+        }
+
+        if (_hasKnownOpacity)
+        {
+            return _knownBitmapIsOpaque;
+        }
+
+        if (NativeBitmap is not { } bmp)
+        {
+            return false;
+        }
+
+        _knownBitmapIsOpaque = ComputeBitmapIsOpaque(bmp);
+        _hasKnownOpacity = true;
+        return _knownBitmapIsOpaque;
+    }
+
     internal SKImage? GetCachedSKImage()
     {
         if (_cachedImage is not null)
@@ -162,8 +186,11 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
 
         if (NativeBitmap is { } bmp)
         {
+            bool opaque = _hasKnownOpacity ? _knownBitmapIsOpaque : ComputeBitmapIsOpaque(bmp);
+            _knownBitmapIsOpaque = opaque;
+            _hasKnownOpacity = true;
             _cachedImage = SKImage.FromBitmap(bmp);
-            _cachedImageIsOpaque = ComputeBitmapIsOpaque(bmp);
+            _cachedImageIsOpaque = opaque;
         }
 
         return _cachedImage;
@@ -174,6 +201,8 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
         _cachedImage?.Dispose();
         _cachedImage = null;
         _cachedImageIsOpaque = false;
+        _hasKnownOpacity = false;
+        _knownBitmapIsOpaque = false;
     }
 
     private static bool ComputeBitmapIsOpaque(SKBitmap bmp)

@@ -1,0 +1,179 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
+  <metadata>
+    <id>EQXMedia.System.Drawing.Skia.Facade</id>
+    <version>1.1.2</version>
+    <title>System.Drawing.Skia.Facade</title>
+    <authors>Jarno Kamminga</authors>
+    <owners>EQX Media B.V.</owners>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <license type="expression">MIT</license>
+    <projectUrl>https://www.eqxmedia.com/</projectUrl>
+    <icon>icon.png</icon>
+    <readme>README.md</readme>
+    <description>Binary-compatible System.Drawing.Common type-forwarding facade package that redirects all precompiled System.Drawing.Common type references directly to EQXMedia.System.Drawing.Skia across Windows, Linux, FreeBSD, macOS, Android, iOS, Mac Catalyst, tvOS, and WebAssembly / Browser with zero GDI+ or libgdiplus dependency.</description>
+    <releaseNotes>Multi-platform System.Drawing.Common type-forwarding facade for .NET 8, .NET 9, .NET 10, and .NET 11 (Windows, Linux, FreeBSD, macOS, Android, iOS, Mac Catalyst, tvOS, and WebAssembly / Browser) forwarding 100% of System.Drawing.Common types to EQXMedia.System.Drawing.Skia with automatic MSBuild conflict resolution.</releaseNotes>
+    <copyright>Copyright © 2026 EQX Media B.V.</copyright>
+    <tags>System.Drawing System.Drawing.Common Facade TypeForwarding GDI GDI+ Graphics Bitmap Image Font Typography Skia SkiaSharp Cross-Platform Linux FreeBSD macOS Windows Android iOS MacCatalyst tvOS WebAssembly WASM Avalonia AOT NativeAOT Trimming</tags>
+    <repository type="git" url="https://github.com/eqxmedia/System.Drawing.Skia.git" />
+
+    <dependencies>
+      <!-- .NET 8.0 -->
+      <group targetFramework="net8.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net8.0-windows7.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net8.0-macos14.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net8.0-android34.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net8.0-ios17.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net8.0-maccatalyst17.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net8.0-tvos17.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net8.0-browser1.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+
+      <!-- .NET 9.0 -->
+      <group targetFramework="net9.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net9.0-windows7.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net9.0-macos14.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net9.0-android34.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net9.0-ios17.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net9.0-maccatalyst17.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net9.0-tvos17.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net9.0-browser1.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+
+      <!-- .NET 10.0 -->
+      <group targetFramework="net10.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net10.0-windows7.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net10.0-macos14.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net10.0-android34.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net10.0-ios17.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net10.0-maccatalyst17.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net10.0-tvos17.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net10.0-browser1.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+
+      <!-- .NET 11.0 -->
+      <group targetFramework="net11.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net11.0-windows7.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net11.0-macos14.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net11.0-android34.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net11.0-ios17.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net11.0-maccatalyst17.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net11.0-tvos17.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net11.0-browser1.0">
+        <dependency id="EQXMedia.System.Drawing.Skia" version="1.1.2" exclude="Build,Analyzers" />
+      </group>
+    </dependencies>
+  </metadata>
+
+  <files>
+    <!-- Embedded package icon, README & license -->
+    <file src="icon.png" target="icon.png" />
+    <file src="README-Facade.md" target="README.md" />
+    <file src="LICENSE" target="LICENSE" />
+
+    <!-- MSBuild direct & transitive conflict-resolution props/targets -->
+    <file src="src\System.Drawing.Skia.Facade\build\EQXMedia.System.Drawing.Skia.Facade.props" target="build\EQXMedia.System.Drawing.Skia.Facade.props" />
+    <file src="src\System.Drawing.Skia.Facade\build\EQXMedia.System.Drawing.Skia.Facade.targets" target="build\EQXMedia.System.Drawing.Skia.Facade.targets" />
+    <file src="src\System.Drawing.Skia.Facade\build\EQXMedia.System.Drawing.Skia.Facade.props" target="buildTransitive\EQXMedia.System.Drawing.Skia.Facade.props" />
+    <file src="src\System.Drawing.Skia.Facade\build\EQXMedia.System.Drawing.Skia.Facade.targets" target="buildTransitive\EQXMedia.System.Drawing.Skia.Facade.targets" />
+
+    <!-- .NET 8.0 -->
+    <file src="bin\Facade\Release\net8.0\System.Drawing.Common.dll" target="lib\net8.0\System.Drawing.Common.dll" />
+    <file src="bin\Facade\Release\net8.0-windows\System.Drawing.Common.dll" target="lib\net8.0-windows7.0\System.Drawing.Common.dll" />
+    <file src="bin\Facade\Release\net8.0-macos\System.Drawing.Common.dll" target="lib\net8.0-macos14.0\System.Drawing.Common.dll" />
+    <file src="bin\Facade\Release\net8.0-android\System.Drawing.Common.dll" target="lib\net8.0-android34.0\System.Drawing.Common.dll" />
+    <file src="bin\Facade\Release\net8.0-ios\System.Drawing.Common.dll" target="lib\net8.0-ios17.0\System.Drawing.Common.dll" />
+    <file src="bin\Facade\Release\net8.0-maccatalyst\System.Drawing.Common.dll" target="lib\net8.0-maccatalyst17.0\System.Drawing.Common.dll" />
+    <file src="bin\Facade\Release\net8.0-tvos\System.Drawing.Common.dll" target="lib\net8.0-tvos17.0\System.Drawing.Common.dll" />
+    <file src="bin\Facade\Release\net8.0-browser\System.Drawing.Common.dll" target="lib\net8.0-browser1.0\System.Drawing.Common.dll" />
+
+    <!-- .NET 9.0 -->
+    <file src="bin\Facade\Release\net9.0\System.Drawing.Common.dll" target="lib\net9.0\System.Drawing.Common.dll" />
+    <file src="bin\Facade\Release\net9.0-windows\System.Drawing.Common.dll" target="lib\net9.0-windows7.0\System.Drawing.Common.dll" />
+    <file src="bin\Facade\Release\net9.0-macos\System.Drawing.Common.dll" target="lib\net9.0-macos14.0\System.Drawing.Common.dll" />
+    <file src="bin\Facade\Release\net9.0-android\System.Drawing.Common.dll" target="lib\net9.0-android34.0\System.Drawing.Common.dll" />
+    <file src="bin\Facade\Release\net9.0-ios\System.Drawing.Common.dll" target="lib\net9.0-ios17.0\System.Drawing.Common.dll" />
+    <file src="bin\Facade\Release\net9.0-maccatalyst\System.Drawing.Common.dll" target="lib\net9.0-maccatalyst17.0\System.Drawing.Common.dll" />
+    <file src="bin\Facade\Release\net9.0-tvos\System.Drawing.Common.dll" target="lib\net9.0-tvos17.0\System.Drawing.Common.dll" />
+    <file src="bin\Facade\Release\net9.0-browser\System.Drawing.Common.dll" target="lib\net9.0-browser1.0\System.Drawing.Common.dll" />
+
+    <!-- .NET 10.0 -->
+    <file src="bin\Facade\Release\net10.0\System.Drawing.Common.dll" target="lib\net10.0\System.Drawing.Common.dll" />
+    <file src="bin\Facade\Release\net10.0-windows\System.Drawing.Common.dll" target="lib\net10.0-windows7.0\System.Drawing.Common.dll" />
+    <file src="bin\Facade\Release\net10.0-macos\System.Drawing.Common.dll" target="lib\net10.0-macos14.0\System.Drawing.Common.dll" />
+    <file src="bin\Facade\Release\net10.0-android\System.Drawing.Common.dll" target="lib\net10.0-android34.0\System.Drawing.Common.dll" />
+    <file src="bin\Facade\Release\net10.0-ios\System.Drawing.Common.dll" target="lib\net10.0-ios17.0\System.Drawing.Common.dll" />
+    <file src="bin\Facade\Release\net10.0-maccatalyst\System.Drawing.Common.dll" target="lib\net10.0-maccatalyst17.0\System.Drawing.Common.dll" />
+    <file src="bin\Facade\Release\net10.0-tvos\System.Drawing.Common.dll" target="lib\net10.0-tvos17.0\System.Drawing.Common.dll" />
+    <file src="bin\Facade\Release\net10.0-browser\System.Drawing.Common.dll" target="lib\net10.0-browser1.0\System.Drawing.Common.dll" />
+
+    <!-- .NET 11.0 -->
+    <file src="bin\Facade\Release\net11.0\System.Drawing.Common.dll" target="lib\net11.0\System.Drawing.Common.dll" />
+    <file src="bin\Facade\Release\net11.0-windows\System.Drawing.Common.dll" target="lib\net11.0-windows7.0\System.Drawing.Common.dll" />
+    <file src="bin\Facade\Release\net11.0-macos\System.Drawing.Common.dll" target="lib\net11.0-macos14.0\System.Drawing.Common.dll" />
+    <file src="bin\Facade\Release\net11.0-android\System.Drawing.Common.dll" target="lib\net11.0-android34.0\System.Drawing.Common.dll" />
+    <file src="bin\Facade\Release\net11.0-ios\System.Drawing.Common.dll" target="lib\net11.0-ios17.0\System.Drawing.Common.dll" />
+    <file src="bin\Facade\Release\net11.0-maccatalyst\System.Drawing.Common.dll" target="lib\net11.0-maccatalyst17.0\System.Drawing.Common.dll" />
+    <file src="bin\Facade\Release\net11.0-tvos\System.Drawing.Common.dll" target="lib\net11.0-tvos17.0\System.Drawing.Common.dll" />
+    <file src="bin\Facade\Release\net11.0-browser\System.Drawing.Common.dll" target="lib\net11.0-browser1.0\System.Drawing.Common.dll" />
+  </files>
+</package>

@@ -332,7 +332,7 @@ public sealed class FontTests
         LOGFONT emptyLf = default;
         emptyLf.lfHeight = 0;
         using Font fallbackFont = Font.FromLogFont(in emptyLf);
-        Assert.Equal(DefaultFamily, fallbackFont.Name);
+        Assert.Equal(FontFamily.GenericSansSerif.Name, fallbackFont.Name);
         Assert.Equal(1f, fallbackFont.Size);
     }
 

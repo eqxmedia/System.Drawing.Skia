@@ -392,17 +392,22 @@ internal static class MultiFrameImageCodec
     {
         int w = bmp.Width;
         int h = bmp.Height;
-        var outBytes = new byte[w * h * 4];
+        int count = w * h;
+        byte[] outBytes = new byte[count * 4];
         SKColor[] pixels = bmp.Pixels;
-        int dst = 0;
-        for (int i = 0; i < pixels.Length; i++)
+
+        ParallelScanlineHelper.ForRangeChunks(count, (start, end) =>
         {
-            SKColor c = pixels[i];
-            outBytes[dst++] = c.Red;
-            outBytes[dst++] = c.Green;
-            outBytes[dst++] = c.Blue;
-            outBytes[dst++] = c.Alpha;
-        }
+            int dst = start * 4;
+            for (int i = start; i < end; i++)
+            {
+                SKColor c = pixels[i];
+                outBytes[dst++] = c.Red;
+                outBytes[dst++] = c.Green;
+                outBytes[dst++] = c.Blue;
+                outBytes[dst++] = c.Alpha;
+            }
+        });
 
         return outBytes;
     }

@@ -49,12 +49,27 @@ internal static class RedirectSuiteRunner
         (MethodInfo nativeMethod, MethodInfo skiaMethod) = LoadPluginPair(
             pluginPath, facadePath, "SvgPlugin.SvgSceneRenderer", "RenderScenePng");
 
-        var results = new List<SceneParityResult>(sceneNames.Length);
+        var results = new List<SceneParityResult>(sceneNames.Length + 19);
         for (int i = 0; i < sceneNames.Length; i++)
         {
             Func<object?[]> makeArgs = () => [i, 680, 425, 0.5, 1.0, 42, null, null, 0.0];
             results.Add(RunPluginScene(
                 "SvgRedirectSample", sceneNames[i], nativeMethod, skiaMethod, makeArgs, 7, 8, toleranceRgb, iterations));
+        }
+
+        string svgCorpusDir = Path.Combine(baseDir, "plugins", "SvgPlugin", "svg");
+        if (Directory.Exists(svgCorpusDir))
+        {
+            string[] svgFiles = [.. Directory.GetFiles(svgCorpusDir, "*.svg").OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)];
+            for (int i = 0; i < svgFiles.Length; i++)
+            {
+                string svgPath = svgFiles[i];
+                string markup = File.ReadAllText(svgPath);
+                string sceneId = $"svg-{Path.GetFileNameWithoutExtension(svgPath)}";
+                Func<object?[]> makeCustomArgs = () => [4, 680, 425, 0.0, 1.0, 0, markup, null, 0.0];
+                results.Add(RunPluginScene(
+                    "SvgRedirectSample", sceneId, nativeMethod, skiaMethod, makeCustomArgs, 7, 8, toleranceRgb, iterations));
+            }
         }
 
         return results;

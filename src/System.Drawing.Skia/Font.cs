@@ -361,7 +361,7 @@ public sealed class Font : MarshalByRefObject, ICloneable, IDisposable, ISeriali
         string name = (zero >= 0 ? span[..zero] : span).ToString();
         if (string.IsNullOrWhiteSpace(name))
         {
-            name = "DejaVu Sans";
+            name = SkiaFontFallbackRegistry.GenericSansSerifFamilyName;
         }
 
         float size = MathF.Max(1f, MathF.Abs(logFont.lfHeight));

@@ -80,6 +80,10 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     private SKPath? _containerClipPath;
     private SKPath? _ownDeviceClipPath;
     private SKRect? _knownOwnDeviceClipRect;
+    private SKBitmap? _cachedClipAlphaMask;
+    private SKRectI _cachedClipMaskBounds;
+    private bool _clipMaskValid;
+    private bool _clipMaskAntialias;
     private List<SavedGraphicsFrame>? _stateStack;
     private int _nextStateId;
     private readonly GraphicsPaintCache _paintCache = new();
@@ -1108,6 +1112,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
     private void SyncCanvasClipAndMatrix(SKMatrix targetTotalMatrix)
     {
         _halfPixelShiftActive = false;
+        _clipMaskValid = false;
         if (_canvas.SaveCount > _baseSaveCount)
         {
             _canvas.RestoreToCount(_baseSaveCount);
@@ -1415,10 +1420,20 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             return;
         }
 
+        var dest = rect.ToSKRect();
+        if (CompositingMode == CompositingMode.SourceOver
+            && IsGammaCompositingEnabled()
+            && image.NativeBitmap is { } fastBmp
+            && !image.IsBitmapGuaranteedOpaque()
+            && TryFastGammaBlitRect(fastBmp, new SKRect(0f, 0f, fastBmp.Width, fastBmp.Height), dest, opacityByte: 255))
+        {
+            return;
+        }
+
         if (image.GetCachedSKImage() is { } skImg)
         {
-            var dest = rect.ToSKRect();
             SKPaint? blitPaint = GetSimpleBlitPaint(image, skImg);
+
             EnsureMatrixMetrics();
             if (_isPureTranslation
                 && MathF.Abs(dest.Width - skImg.Width) < 0.01f
@@ -1527,7 +1542,6 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
 
         bool preFilterTexels = imageAttr is not null && imageAttr.RequiresPreSamplingFilter();
         bool preFilteredAllOpaque = false;
-        SKColorFilter? colorFilter = preFilterTexels ? null : imageAttr?.GetCachedBitmapColorFilter();
         using SKBitmap? preFilteredBmp = preFilterTexels ? imageAttr!.PreFilterBitmapCpu(bmp, out preFilteredAllOpaque) : null;
 
         SKBitmap sourceBmp = preFilteredBmp ?? bmp;
@@ -1543,6 +1557,12 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             preFilteredAllOpaque);
         bool isSourceCopy = CompositingMode == CompositingMode.SourceCopy;
         SKBlender? gammaBlender = ResolveBlitGammaBlender(isSourceCopy, isGuaranteedOpaque, imageAttr, sourceBmp);
+        if (!isTiled && gammaBlender is not null && !isSourceCopy && TryFastGammaBlit(sourceBmp, imageAttr, srcRect, dstRect))
+        {
+            return;
+        }
+
+        SKColorFilter? colorFilter = preFilterTexels ? null : imageAttr?.GetCachedBitmapColorFilter();
         var options = new ImageBlitOptions
         {
             SrcRect = srcRect,
@@ -1576,13 +1596,17 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
             return false;
         }
 
+        if (imageAttr is not null && imageAttr.CanReduceAlpha())
+        {
+            return false;
+        }
+
         if (sourceBmp.AlphaType == SKAlphaType.Opaque || preFilteredAllOpaque)
         {
             return true;
         }
 
-        bool cachedSourceOpaque = useCachedImage && image.GetCachedSKImage() is not null && image.IsCachedImageOpaque;
-        return cachedSourceOpaque && (imageAttr is null || !imageAttr.CanReduceAlpha());
+        return useCachedImage && image.IsBitmapGuaranteedOpaque();
     }
 
     private SKBlender? ResolveBlitGammaBlender(bool isSourceCopy, bool isGuaranteedOpaque, ImageAttributes? imageAttr, SKBitmap sourceBmp)
@@ -1684,6 +1708,173 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
                 paint?.Dispose();
             }
         }
+    }
+
+    private bool TryFastGammaBlit(SKBitmap sourceBmp, ImageAttributes? imageAttr, SKRect srcRect, SKRect dstRect)
+    {
+        float opacity = 1f;
+        if (imageAttr is not null && !imageAttr.TryGetPureOpacity(out opacity))
+        {
+            return false;
+        }
+
+        byte opacityByte = (byte)Math.Clamp((int)MathF.Round(opacity * 255f), 0, 255);
+        return TryFastGammaBlitRect(sourceBmp, srcRect, dstRect, opacityByte);
+    }
+
+    private bool TryFastGammaBlitRect(SKBitmap sourceBmp, SKRect srcRect, SKRect dstRect, byte opacityByte)
+    {
+        if (_rawCanvasExposed
+            || _cachedTargetBitmap is not { ColorType: SKColorType.Bgra8888, AlphaType: SKAlphaType.Premul } targetBmp
+            || ReferenceEquals(sourceBmp, targetBmp)
+            || srcRect.Width <= 0f || srcRect.Height <= 0f
+            || dstRect.Width <= 0f || dstRect.Height <= 0f)
+        {
+            return false;
+        }
+
+        SKMatrix m = _canvas.TotalMatrix;
+        if (m.ScaleX <= 0f || m.ScaleY <= 0f || !TryMapAxisAlignedRect(dstRect, m, out SKRect devDst))
+        {
+            return false;
+        }
+
+        if (!TryClampSrcAndDevDstToBitmap(sourceBmp.Width, sourceBmp.Height, ref srcRect, ref devDst))
+        {
+            return true;
+        }
+
+        bool is1To1 = MathF.Abs(srcRect.Width - devDst.Width) < 0.01f && MathF.Abs(srcRect.Height - devDst.Height) < 0.01f;
+        if (!is1To1 && InterpolationMode is InterpolationMode.Bicubic or InterpolationMode.HighQualityBicubic or InterpolationMode.High)
+        {
+            return false;
+        }
+
+        if (!TryResolveGammaBlitClip(out SKRectI clipBounds, out SKBitmap? clipMask))
+        {
+            return false;
+        }
+
+        var req = new GammaBlitRequest
+        {
+            Source = sourceBmp,
+            Target = targetBmp,
+            SrcRect = srcRect,
+            DevDstRect = devDst,
+            ClipBounds = clipBounds,
+            ClipAlphaMask = clipMask,
+            OpacityByte = opacityByte,
+            NearestNeighbor = InterpolationMode == InterpolationMode.NearestNeighbor,
+        };
+
+        if (!GammaBitmapBlitter.TryBlit(in req))
+        {
+            return false;
+        }
+
+        _targetImage?.InvalidateCachedImage();
+        targetBmp.NotifyPixelsChanged();
+        return true;
+    }
+
+    private static bool TryClampSrcAndDevDstToBitmap(int bmpWidth, int bmpHeight, ref SKRect srcRect, ref SKRect devDst)
+    {
+        float scaleX = devDst.Width / srcRect.Width;
+        float scaleY = devDst.Height / srcRect.Height;
+        if (srcRect.Left < 0f)
+        {
+            devDst.Left -= srcRect.Left * scaleX;
+            srcRect.Left = 0f;
+        }
+
+        if (srcRect.Top < 0f)
+        {
+            devDst.Top -= srcRect.Top * scaleY;
+            srcRect.Top = 0f;
+        }
+
+        if (srcRect.Right > bmpWidth)
+        {
+            devDst.Right -= (srcRect.Right - bmpWidth) * scaleX;
+            srcRect.Right = bmpWidth;
+        }
+
+        if (srcRect.Bottom > bmpHeight)
+        {
+            devDst.Bottom -= (srcRect.Bottom - bmpHeight) * scaleY;
+            srcRect.Bottom = bmpHeight;
+        }
+
+        return srcRect.Width > 0f && srcRect.Height > 0f && devDst.Width > 0f && devDst.Height > 0f;
+    }
+
+    private bool TryResolveGammaBlitClip(out SKRectI clipBounds, out SKBitmap? clipMask)
+    {
+        var targetRect = new SKRectI(0, 0, _cachedTargetWidth, _cachedTargetHeight);
+        clipMask = null;
+
+        if (_containerClipPath is null && _ownDeviceClipPath is null)
+        {
+            clipBounds = targetRect;
+            return true;
+        }
+
+        if (_containerClipPath is null && _knownOwnDeviceClipRect is { } fastRect)
+        {
+            var ri = new SKRectI(
+                (int)MathF.Round(fastRect.Left),
+                (int)MathF.Round(fastRect.Top),
+                (int)MathF.Round(fastRect.Right),
+                (int)MathF.Round(fastRect.Bottom));
+            clipBounds = SKRectI.Intersect(targetRect, ri);
+            return true;
+        }
+
+        if ((_ownDeviceClipPath is not null && _ownDeviceClipPath.IsEmpty)
+            || (_containerClipPath is not null && _containerClipPath.IsEmpty))
+        {
+            clipBounds = SKRectI.Empty;
+            return true;
+        }
+
+        clipMask = EnsureClipAlphaMask();
+        clipBounds = _cachedClipMaskBounds;
+        return clipMask is not null;
+    }
+
+    private SKBitmap? EnsureClipAlphaMask()
+    {
+        bool antialias = IsAntialiasEnabled();
+        if (_clipMaskValid && _cachedClipAlphaMask is not null && _clipMaskAntialias == antialias)
+        {
+            return _cachedClipAlphaMask;
+        }
+
+        using SKPath? effective = CloneEffectiveDeviceClipPath();
+        if (effective is null)
+        {
+            return null;
+        }
+
+        _cachedClipAlphaMask ??= new SKBitmap(_cachedTargetWidth, _cachedTargetHeight, SKColorType.Alpha8, SKAlphaType.Premul);
+        _cachedClipAlphaMask.Erase(SKColors.Transparent);
+
+        using (var maskCanvas = new SKCanvas(_cachedClipAlphaMask))
+        using (var maskPaint = new SKPaint { Color = SKColors.White, Style = SKPaintStyle.Fill, IsAntialias = antialias })
+        {
+            maskCanvas.DrawPath(effective, maskPaint);
+        }
+
+        SKRect pathBounds = effective.Bounds;
+        var pathRectI = new SKRectI(
+            (int)MathF.Floor(pathBounds.Left),
+            (int)MathF.Floor(pathBounds.Top),
+            (int)MathF.Ceiling(pathBounds.Right),
+            (int)MathF.Ceiling(pathBounds.Bottom));
+        _cachedClipMaskBounds = SKRectI.Intersect(new SKRectI(0, 0, _cachedTargetWidth, _cachedTargetHeight), pathRectI);
+        _clipMaskAntialias = antialias;
+        _clipMaskValid = true;
+        return _cachedClipAlphaMask;
     }
 
     private static SKPaint? AcquireImageBlitPaint(in ImageBlitOptions options, out bool ownsPaint)
@@ -3856,14 +4047,16 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         => AcquireFillPaint(brush, isAntialias, compensateHalfPixel: false, out ownsPaint, allowGammaCompositing: true);
 
     private SKPaint AcquireFillPaint(Brush brush, bool isAntialias, bool compensateHalfPixel, out bool ownsPaint, bool allowGammaCompositing = true)
-        => _paintCache.AcquireFillPaint(
-            brush,
+    {
+        var context = new FillPaintContext(
             isAntialias,
             compensateHalfPixel,
+            GetSamplingOptions(),
             CompositingMode,
             IsGammaCompositingEnabled(),
-            allowGammaCompositing,
-            out ownsPaint);
+            allowGammaCompositing);
+        return _paintCache.AcquireFillPaint(brush, in context, out ownsPaint);
+    }
 
     private SKPaint AcquireStrokePaint(Pen pen, out bool ownsPaint)
     {
@@ -3963,6 +4156,9 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext
         _ownDeviceClipPath?.Dispose();
         _ownDeviceClipPath = null;
         _knownOwnDeviceClipRect = null;
+        _cachedClipAlphaMask?.Dispose();
+        _cachedClipAlphaMask = null;
+        _clipMaskValid = false;
         _containerClipPath?.Dispose();
         _containerClipPath = null;
         if (_stateStack is not null)
