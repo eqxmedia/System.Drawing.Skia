@@ -56,11 +56,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="Avalonia.Forms, PublicKey=cc7b13ffcd2ddd51" />
-    <InternalsVisibleTo Include="Avalonia.Forms.Tests, PublicKey=cc7b13ffcd2ddd51" />
-  </ItemGroup>
-
-  <ItemGroup>
     <PackageReference Include="SkiaSharp" Version="3.116.1" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="3.116.1" Condition="'$(TargetFramework)' == '$(DotNetTargetFramework)'" />
     <PackageReference Include="SkiaSharp.NativeAssets.WebAssembly" Version="3.116.1" Condition="'$(TargetFramework)' == '$(DotNetBrowserTargetFramework)'" />
