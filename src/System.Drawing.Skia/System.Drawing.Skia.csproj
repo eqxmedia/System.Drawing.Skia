@@ -22,6 +22,9 @@
     <TargetFrameworks Condition="'$(IncludeMacCatalystTarget)' == 'true'">$(TargetFrameworks);$(DotNetMacCatalystTargetFramework)</TargetFrameworks>
     <TargetFrameworks Condition="'$(IncludeMacosTarget)' == 'true'">$(TargetFrameworks);$(DotNetMacosTargetFramework)</TargetFrameworks>
     <TargetFrameworks Condition="'$(IncludeTvosTarget)' == 'true'">$(TargetFrameworks);$(DotNetTvosTargetFramework)</TargetFrameworks>
+    <SignAssembly>true</SignAssembly>
+    <PublicSign>true</PublicSign>
+    <AssemblyOriginatorKeyFile>Open.snk</AssemblyOriginatorKeyFile>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
@@ -53,8 +56,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="Avalonia.Forms" />
-    <InternalsVisibleTo Include="Avalonia.Forms.Tests" />
+    <InternalsVisibleTo Include="Avalonia.Forms, PublicKey=cc7b13ffcd2ddd51" />
+    <InternalsVisibleTo Include="Avalonia.Forms.Tests, PublicKey=cc7b13ffcd2ddd51" />
   </ItemGroup>
 
   <ItemGroup>
@@ -64,6 +67,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="System.Drawing.Skia.Tests" />
+    <InternalsVisibleTo Include="System.Drawing.Skia.Tests, PublicKey=cc7b13ffcd2ddd51" />
   </ItemGroup>
 </Project>
