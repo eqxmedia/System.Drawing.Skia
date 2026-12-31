@@ -125,10 +125,13 @@ jobs:
           function prepare_nuspec($sourcePath, $tempPath) {
             $content = Get-Content -Path $sourcePath -Raw
             $content = $content -replace '<version>[^<]+</version>', "<version>$($env:PACKAGE_VERSION)</version>"
-            $content = $content -replace '(<dependency\s+id="EQXMedia\.System\.Drawing\.Skia"\s+version=")[^"]+(")', "`${1}$($env:PACKAGE_VERSION)`${2}"
+            $content = [regex]::Replace($content, '(<dependency\s+id="EQXMedia\.System\.Drawing\.Skia"\s+version=")[^"]+(")', {
+              param($m)
+              $m.Groups[1].Value + $env:PACKAGE_VERSION + $m.Groups[2].Value
+            })
             $content = [regex]::Replace($content, '(src|target)="([^"]+)"', {
               param($m)
-              "$($m.Groups[1].Value)=`"$($m.Groups[2].Value.Replace('\', '/'))`""
+              $m.Groups[1].Value + '="' + $m.Groups[2].Value.Replace('\', '/') + '"'
             })
             Set-Content -Path $tempPath -Value $content -Encoding UTF8
           }

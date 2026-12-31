@@ -509,12 +509,16 @@ public sealed class ImageAttributes : ICloneable, IDisposable
         return true;
     }
 
+    private static bool IsNearlyEqual(float a, float b) => MathF.Abs(a - b) <= 1e-6f;
+
+    private static bool IsNearlyZero(float value) => MathF.Abs(value) <= 1e-6f;
+
     private static bool IsPureOpacityColorMatrix(ColorMatrix cm)
-        => cm.Matrix00 == 1f && cm.Matrix01 == 0f && cm.Matrix02 == 0f && cm.Matrix03 == 0f
-            && cm.Matrix10 == 0f && cm.Matrix11 == 1f && cm.Matrix12 == 0f && cm.Matrix13 == 0f
-            && cm.Matrix20 == 0f && cm.Matrix21 == 0f && cm.Matrix22 == 1f && cm.Matrix23 == 0f
-            && cm.Matrix30 == 0f && cm.Matrix31 == 0f && cm.Matrix32 == 0f && cm.Matrix33 >= 0f
-            && cm.Matrix40 == 0f && cm.Matrix41 == 0f && cm.Matrix42 == 0f && cm.Matrix43 == 0f;
+        => IsNearlyEqual(cm.Matrix00, 1f) && IsNearlyZero(cm.Matrix01) && IsNearlyZero(cm.Matrix02) && IsNearlyZero(cm.Matrix03)
+            && IsNearlyZero(cm.Matrix10) && IsNearlyEqual(cm.Matrix11, 1f) && IsNearlyZero(cm.Matrix12) && IsNearlyZero(cm.Matrix13)
+            && IsNearlyZero(cm.Matrix20) && IsNearlyZero(cm.Matrix21) && IsNearlyEqual(cm.Matrix22, 1f) && IsNearlyZero(cm.Matrix23)
+            && IsNearlyZero(cm.Matrix30) && IsNearlyZero(cm.Matrix31) && IsNearlyZero(cm.Matrix32) && cm.Matrix33 >= 0f
+            && IsNearlyZero(cm.Matrix40) && IsNearlyZero(cm.Matrix41) && IsNearlyZero(cm.Matrix42) && IsNearlyZero(cm.Matrix43);
 
     internal bool CanReduceAlpha(ColorAdjustType type = ColorAdjustType.Bitmap)
     {
@@ -541,9 +545,9 @@ public sealed class ImageAttributes : ICloneable, IDisposable
 
         if (TryResolve(_colorMatrices, type, out ColorMatrix? cm) && cm is not null)
         {
-            return cm.Matrix03 != 0f
-                || cm.Matrix13 != 0f
-                || cm.Matrix23 != 0f
+            return !IsNearlyZero(cm.Matrix03)
+                || !IsNearlyZero(cm.Matrix13)
+                || !IsNearlyZero(cm.Matrix23)
                 || cm.Matrix33 < 1f
                 || cm.Matrix43 < 0f;
         }

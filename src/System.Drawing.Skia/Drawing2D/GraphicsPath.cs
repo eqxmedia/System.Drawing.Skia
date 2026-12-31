@@ -911,7 +911,7 @@ public sealed class GraphicsPath : MarshalByRefObject, ICloneable, IDisposable
             return new RectangleF(minX, minY, maxX - minX, maxY - minY);
         }
 
-        SKMatrix skMatrix = matrix.ToSKMatrix();
+        var skMatrix = matrix.ToSKMatrix();
         SKPoint first = skMatrix.MapPoint(points[0].X, points[0].Y);
         float tMinX = first.X;
         float tMinY = first.Y;

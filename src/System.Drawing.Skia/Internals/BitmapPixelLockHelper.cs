@@ -32,7 +32,7 @@ internal static class BitmapPixelLockHelper
             return SetDirectPointer(bmp, rect, bitmapData);
         }
 
-        if ((flags & ImageLockMode.UserInputBuffer) != 0)
+        if (HasModeFlag(flags, ImageLockMode.UserInputBuffer))
         {
             return LockUserInputBuffer(bmp, rect, flags, format, bitmapData, out activeLock);
         }
@@ -53,12 +53,12 @@ internal static class BitmapPixelLockHelper
 
     public static void Unlock(SKBitmap bmp, in ActiveBitmapLock activeLock)
     {
-        if ((activeLock.Flags & ImageLockMode.WriteOnly) == 0)
+        if (!HasModeFlag(activeLock.Flags, ImageLockMode.WriteOnly))
         {
             return;
         }
 
-        if ((activeLock.Flags & ImageLockMode.UserInputBuffer) != 0)
+        if (HasModeFlag(activeLock.Flags, ImageLockMode.UserInputBuffer))
         {
             CopyFromUserInputBuffer(bmp, in activeLock);
             return;
@@ -96,7 +96,7 @@ internal static class BitmapPixelLockHelper
         int width = dst.Width;
         if (BitConverter.IsLittleEndian && format == PixelFormat.Format32bppArgb && Math.Abs(srcStride) >= width * 4)
         {
-            var rowBytes = new byte[width * 4];
+            byte[] rowBytes = new byte[width * 4];
             Span<byte> dstSpan = dst.GetPixelSpan();
             int dstRowUints = dst.RowBytes >> 2;
             Span<uint> dstUints = MemoryMarshal.Cast<byte, uint>(dstSpan);
@@ -116,13 +116,17 @@ internal static class BitmapPixelLockHelper
 
         int copyStride = Math.Min(Math.Abs(srcStride), dst.RowBytes);
         IntPtr dstPtr = dst.GetPixels();
-        var buffer = new byte[copyStride];
+        byte[] buffer = new byte[copyStride];
         for (int y = 0; y < height; y++)
         {
             Marshal.Copy(scan0 + (y * srcStride), buffer, 0, copyStride);
             Marshal.Copy(buffer, 0, dstPtr + (y * dst.RowBytes), copyStride);
         }
     }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool HasModeFlag(ImageLockMode flags, ImageLockMode flag)
+        => ((int)flags & (int)flag) != 0;
 
     private static BitmapData SetDirectPointer(SKBitmap bmp, Rectangle rect, BitmapData bitmapData)
     {
@@ -138,8 +142,8 @@ internal static class BitmapPixelLockHelper
         BitmapData bitmapData,
         out ActiveBitmapLock? activeLock)
     {
-        bool canRead = (flags & ImageLockMode.ReadOnly) != 0;
-        bool canWrite = (flags & ImageLockMode.WriteOnly) != 0;
+        bool canRead = HasModeFlag(flags, ImageLockMode.ReadOnly);
+        bool canWrite = HasModeFlag(flags, ImageLockMode.WriteOnly);
 
         if (canRead && !canWrite)
         {
@@ -175,8 +179,8 @@ internal static class BitmapPixelLockHelper
         BitmapData bitmapData,
         out ActiveBitmapLock? activeLock)
     {
-        bool canRead = (flags & ImageLockMode.ReadOnly) != 0;
-        bool canWrite = (flags & ImageLockMode.WriteOnly) != 0;
+        bool canRead = HasModeFlag(flags, ImageLockMode.ReadOnly);
+        bool canWrite = HasModeFlag(flags, ImageLockMode.WriteOnly);
 
         if (canRead && !canWrite)
         {
@@ -214,7 +218,7 @@ internal static class BitmapPixelLockHelper
     {
         int stride = ((rect.Width * 3) + 3) & ~3;
         byte[] staging = GC.AllocateUninitializedArray<byte>(stride * rect.Height, pinned: true);
-        if ((flags & ImageLockMode.ReadOnly) != 0)
+        if (HasModeFlag(flags, ImageLockMode.ReadOnly))
         {
             PackPremulToRgb24(bmp, rect, staging, stride);
         }
@@ -233,12 +237,12 @@ internal static class BitmapPixelLockHelper
         BitmapData bitmapData,
         out ActiveBitmapLock? activeLock)
     {
-        if ((flags & ImageLockMode.ReadOnly) != 0 && bitmapData.Scan0 != IntPtr.Zero)
+        if (HasModeFlag(flags, ImageLockMode.ReadOnly) && bitmapData.Scan0 != IntPtr.Zero)
         {
             CopyToUserInputBuffer(bmp, rect, format, bitmapData.Scan0, bitmapData.Stride);
         }
 
-        activeLock = (flags & ImageLockMode.WriteOnly) != 0
+        activeLock = HasModeFlag(flags, ImageLockMode.WriteOnly)
             ? new ActiveBitmapLock(bitmapData, rect, flags, format, StagingBuffer: null)
             : null;
         return bitmapData;
@@ -249,13 +253,13 @@ internal static class BitmapPixelLockHelper
         if (format == PixelFormat.Format24bppRgb)
         {
             int rowBytesLen = rect.Width * 3;
-            var temp = new byte[rowBytesLen];
+            byte[] temp = new byte[rowBytesLen];
             PackPremulToRgb24(bmp, rect, temp, rowBytesLen, singleRowScratch: dstScan0, dstStride: dstStride);
             return;
         }
 
         int byteWidth = rect.Width * 4;
-        var rowBuffer = new byte[byteWidth];
+        byte[] rowBuffer = new byte[byteWidth];
         Span<uint> rowUints = MemoryMarshal.Cast<byte, uint>(rowBuffer.AsSpan());
         ReadOnlySpan<uint> srcAll = MemoryMarshal.Cast<byte, uint>(bmp.GetPixelSpan());
         int srcRowUints = bmp.RowBytes >> 2;
@@ -288,7 +292,7 @@ internal static class BitmapPixelLockHelper
         if (activeLock.Format == PixelFormat.Format24bppRgb)
         {
             int rowLen = rect.Width * 3;
-            var rowBuf = new byte[rowLen];
+            byte[] rowBuf = new byte[rowLen];
             Span<uint> dstAll = MemoryMarshal.Cast<byte, uint>(bmp.GetPixelSpan());
             int dstRowUints = bmp.RowBytes >> 2;
             for (int y = 0; y < rect.Height; y++)
@@ -302,7 +306,7 @@ internal static class BitmapPixelLockHelper
         }
 
         int byteWidth = rect.Width * 4;
-        var rowBytes = new byte[byteWidth];
+        byte[] rowBytes = new byte[byteWidth];
         ReadOnlySpan<uint> srcRowUints = MemoryMarshal.Cast<byte, uint>(rowBytes.AsSpan());
         Span<uint> dstPixels = MemoryMarshal.Cast<byte, uint>(bmp.GetPixelSpan());
         int strideUints = bmp.RowBytes >> 2;
@@ -315,10 +319,20 @@ internal static class BitmapPixelLockHelper
             Span<uint> dstRow = dstPixels.Slice(((rect.Y + y) * strideUints) + rect.X, rect.Width);
             for (int x = 0; x < rect.Width; x++)
             {
-                uint px = srcRowUints[x];
-                dstRow[x] = forceOpaque ? (px | 0xFF000000u) : (premul ? PremultiplyPixel(px) : px);
+                dstRow[x] = ConvertInputBufferPixel(srcRowUints[x], forceOpaque, premul);
             }
         }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint ConvertInputBufferPixel(uint px, bool forceOpaque, bool premul)
+    {
+        if (forceOpaque)
+        {
+            return px | 0xFF000000u;
+        }
+
+        return premul ? PremultiplyPixel(px) : px;
     }
 
     private static bool HasTranslucentPixels(SKBitmap bmp, Rectangle rect)
@@ -452,34 +466,31 @@ internal static class BitmapPixelLockHelper
                 for (int y = bandStart; y < bandEnd; y++)
                 {
                     ReadOnlySpan<uint> srcRow = srcAll.Slice(((rect.Y + y) * srcStrideUints) + rect.X, rect.Width);
-                    int rowOffset = y * dstBufferStride;
-                    for (int x = 0; x < rect.Width; x++)
-                    {
-                        uint px = unpremul ? UnpremultiplyPixel(srcRow[x]) : srcRow[x];
-                        int idx = rowOffset + (x * 3);
-                        dstBuffer[idx] = (byte)px;
-                        dstBuffer[idx + 1] = (byte)(px >> 8);
-                        dstBuffer[idx + 2] = (byte)(px >> 16);
-                    }
+                    PackPremulRowToRgb24(srcRow, dstBuffer.AsSpan(y * dstBufferStride, rect.Width * 3), unpremul);
                 }
             });
             return;
         }
 
+        int rowBytesLen = rect.Width * 3;
         ReadOnlySpan<uint> srcSpan = MemoryMarshal.Cast<byte, uint>(bmp.GetPixelSpan());
         for (int y = 0; y < rect.Height; y++)
         {
             ReadOnlySpan<uint> srcRow = srcSpan.Slice(((rect.Y + y) * srcStrideUints) + rect.X, rect.Width);
-            for (int x = 0; x < rect.Width; x++)
-            {
-                uint px = unpremul ? UnpremultiplyPixel(srcRow[x]) : srcRow[x];
-                int idx = x * 3;
-                dstBuffer[idx] = (byte)px;
-                dstBuffer[idx + 1] = (byte)(px >> 8);
-                dstBuffer[idx + 2] = (byte)(px >> 16);
-            }
+            PackPremulRowToRgb24(srcRow, dstBuffer.AsSpan(0, rowBytesLen), unpremul);
+            Marshal.Copy(dstBuffer, 0, singleRowScratch + (y * dstStride), rowBytesLen);
+        }
+    }
 
-            Marshal.Copy(dstBuffer, 0, singleRowScratch + (y * dstStride), rect.Width * 3);
+    private static void PackPremulRowToRgb24(ReadOnlySpan<uint> srcRow, Span<byte> dstRow, bool unpremul)
+    {
+        for (int x = 0; x < srcRow.Length; x++)
+        {
+            uint px = unpremul ? UnpremultiplyPixel(srcRow[x]) : srcRow[x];
+            int idx = x * 3;
+            dstRow[idx] = (byte)px;
+            dstRow[idx + 1] = (byte)(px >> 8);
+            dstRow[idx + 2] = (byte)(px >> 16);
         }
     }
 

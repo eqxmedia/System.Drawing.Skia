@@ -228,47 +228,64 @@ public sealed class Bitmap : Image
             && bmp.ColorType == SKColorType.Bgra8888
             && bmp.AlphaType == SKAlphaType.Premul)
         {
-            uint targetRgb = ((uint)target.Red << 16) | ((uint)target.Green << 8) | target.Blue;
-            int width = bmp.Width;
-            int height = bmp.Height;
-            int strideUints = bmp.RowBytes >> 2;
-
-            ParallelScanlineHelper.ForRowBands(0, height, width, (bandStart, bandEnd) =>
-            {
-                Span<uint> pixels = MemoryMarshal.Cast<byte, uint>(bmp.GetPixelSpan());
-                for (int y = bandStart; y < bandEnd; y++)
-                {
-                    Span<uint> row = pixels.Slice(y * strideUints, width);
-                    for (int x = 0; x < width; x++)
-                    {
-                        uint px = row[x];
-                        uint a = px >> 24;
-                        if (a == 255u)
-                        {
-                            if ((px & 0x00FF_FFFFu) == targetRgb)
-                            {
-                                row[x] = 0u;
-                            }
-                        }
-                        else if (a != 0u)
-                        {
-                            int ai = (int)a;
-                            int half = ai >> 1;
-                            byte r = (byte)Math.Min(255, (((int)((px >> 16) & 0xFFu) * 255) + half) / ai);
-                            byte g = (byte)Math.Min(255, (((int)((px >> 8) & 0xFFu) * 255) + half) / ai);
-                            byte b = (byte)Math.Min(255, (((int)(px & 0xFFu) * 255) + half) / ai);
-                            if (r == target.Red && g == target.Green && b == target.Blue)
-                            {
-                                row[x] = 0u;
-                            }
-                        }
-                    }
-                }
-            });
-
+            MakeTransparentPremulBgra(bmp, target);
             return;
         }
 
+        MakeTransparentFallback(bmp, target);
+    }
+
+    private static void MakeTransparentPremulBgra(SKBitmap bmp, SKColor target)
+    {
+        uint targetRgb = ((uint)target.Red << 16) | ((uint)target.Green << 8) | target.Blue;
+        int width = bmp.Width;
+        int height = bmp.Height;
+        int strideUints = bmp.RowBytes >> 2;
+
+        ParallelScanlineHelper.ForRowBands(0, height, width, (bandStart, bandEnd) =>
+        {
+            Span<uint> pixels = MemoryMarshal.Cast<byte, uint>(bmp.GetPixelSpan());
+            for (int y = bandStart; y < bandEnd; y++)
+            {
+                MakeTransparentPremulRow(pixels.Slice(y * strideUints, width), targetRgb, target);
+            }
+        });
+    }
+
+    private static void MakeTransparentPremulRow(Span<uint> row, uint targetRgb, SKColor target)
+    {
+        for (int x = 0; x < row.Length; x++)
+        {
+            if (MatchesPremulColorKey(row[x], targetRgb, target))
+            {
+                row[x] = 0u;
+            }
+        }
+    }
+
+    private static bool MatchesPremulColorKey(uint px, uint targetRgb, SKColor target)
+    {
+        uint a = px >> 24;
+        if (a == 255u)
+        {
+            return (px & 0x00FF_FFFFu) == targetRgb;
+        }
+
+        if (a == 0u)
+        {
+            return false;
+        }
+
+        int ai = (int)a;
+        int half = ai >> 1;
+        byte r = (byte)Math.Min(255, (((int)((px >> 16) & 0xFFu) * 255) + half) / ai);
+        byte g = (byte)Math.Min(255, (((int)((px >> 8) & 0xFFu) * 255) + half) / ai);
+        byte b = (byte)Math.Min(255, (((int)(px & 0xFFu) * 255) + half) / ai);
+        return r == target.Red && g == target.Green && b == target.Blue;
+    }
+
+    private static void MakeTransparentFallback(SKBitmap bmp, SKColor target)
+    {
         for (int y = 0; y < bmp.Height; y++)
         {
             for (int x = 0; x < bmp.Width; x++)
@@ -318,7 +335,7 @@ public sealed class Bitmap : Image
         BitmapData locked = BitmapPixelLockHelper.Lock(bmp, rect, flags, format, bitmapData, out ActiveBitmapLock? activeLock);
         if (activeLock.HasValue)
         {
-            (_activeLocks ??= new List<ActiveBitmapLock>(1)).Add(activeLock.Value);
+            (_activeLocks ??= []).Add(activeLock.Value);
         }
 
         return locked;
@@ -405,61 +422,73 @@ public sealed class Bitmap : Image
     private static void QuantizeToPalette(SKBitmap bmp, Color[] entries, float alphaThresholdPercent)
     {
         byte alphaThreshold = (byte)Math.Clamp((int)MathF.Round(alphaThresholdPercent * 2.55f), 0, 255);
-        int width = bmp.Width;
-        int height = bmp.Height;
 
         if (BitConverter.IsLittleEndian && bmp.ColorType == SKColorType.Bgra8888)
         {
-            int strideUints = bmp.RowBytes >> 2;
-            bool isPremul = bmp.AlphaType == SKAlphaType.Premul;
-            ParallelScanlineHelper.ForRowBands(0, height, width, (bandStart, bandEnd) =>
-            {
-                Span<uint> pixels = MemoryMarshal.Cast<byte, uint>(bmp.GetPixelSpan());
-                for (int y = bandStart; y < bandEnd; y++)
-                {
-                    Span<uint> row = pixels.Slice(y * strideUints, width);
-                    for (int x = 0; x < width; x++)
-                    {
-                        uint px = row[x];
-                        byte a = (byte)(px >> 24);
-                        if (a < alphaThreshold)
-                        {
-                            row[x] = 0u;
-                            continue;
-                        }
-
-                        byte r = (byte)(px >> 16);
-                        byte g = (byte)(px >> 8);
-                        byte b = (byte)px;
-                        if (isPremul && a is > 0 and < 255)
-                        {
-                            int half = a >> 1;
-                            r = (byte)Math.Min(255, ((r * 255) + half) / a);
-                            g = (byte)Math.Min(255, ((g * 255) + half) / a);
-                            b = (byte)Math.Min(255, ((b * 255) + half) / a);
-                        }
-
-                        Color best = FindNearestPaletteColor(entries, r, g, b);
-                        row[x] = PackBgra(best, isPremul);
-                    }
-                }
-            });
-
+            QuantizeBgraToPalette(bmp, entries, alphaThreshold);
             return;
         }
 
+        QuantizeFallbackToPalette(bmp, entries, alphaThreshold);
+    }
+
+    private static void QuantizeBgraToPalette(SKBitmap bmp, Color[] entries, byte alphaThreshold)
+    {
+        int width = bmp.Width;
+        int height = bmp.Height;
+        int strideUints = bmp.RowBytes >> 2;
+        bool isPremul = bmp.AlphaType == SKAlphaType.Premul;
+
+        ParallelScanlineHelper.ForRowBands(0, height, width, (bandStart, bandEnd) =>
+        {
+            Span<uint> pixels = MemoryMarshal.Cast<byte, uint>(bmp.GetPixelSpan());
+            for (int y = bandStart; y < bandEnd; y++)
+            {
+                Span<uint> row = pixels.Slice(y * strideUints, width);
+                for (int x = 0; x < width; x++)
+                {
+                    row[x] = QuantizeBgraPixel(row[x], entries, alphaThreshold, isPremul);
+                }
+            }
+        });
+    }
+
+    private static uint QuantizeBgraPixel(uint px, Color[] entries, byte alphaThreshold, bool isPremul)
+    {
+        byte a = (byte)(px >> 24);
+        if (a < alphaThreshold)
+        {
+            return 0u;
+        }
+
+        byte r = (byte)(px >> 16);
+        byte g = (byte)(px >> 8);
+        byte b = (byte)px;
+        if (isPremul && a is > 0 and < 255)
+        {
+            int half = a >> 1;
+            r = (byte)Math.Min(255, ((r * 255) + half) / a);
+            g = (byte)Math.Min(255, ((g * 255) + half) / a);
+            b = (byte)Math.Min(255, ((b * 255) + half) / a);
+        }
+
+        Color best = FindNearestPaletteColor(entries, r, g, b);
+        return PackBgra(best, isPremul);
+    }
+
+    private static void QuantizeFallbackToPalette(SKBitmap bmp, Color[] entries, byte alphaThreshold)
+    {
+        int width = bmp.Width;
+        int height = bmp.Height;
         for (int y = 0; y < height; y++)
         {
             for (int x = 0; x < width; x++)
             {
                 SKColor src = bmp.GetPixel(x, y);
-                if (src.Alpha < alphaThreshold)
-                {
-                    bmp.SetPixel(x, y, SKColors.Transparent);
-                    continue;
-                }
-
-                bmp.SetPixel(x, y, FindNearestPaletteColor(entries, src.Red, src.Green, src.Blue).ToSKColor());
+                SKColor quantized = src.Alpha < alphaThreshold
+                    ? SKColors.Transparent
+                    : FindNearestPaletteColor(entries, src.Red, src.Green, src.Blue).ToSKColor();
+                bmp.SetPixel(x, y, quantized);
             }
         }
     }

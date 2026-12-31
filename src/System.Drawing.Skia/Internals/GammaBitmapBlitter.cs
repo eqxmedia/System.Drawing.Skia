@@ -119,7 +119,6 @@ internal static class GammaBitmapBlitter
         }
 
         int last = srcRow.LastIndexOfAnyExcept(0u);
-        bool hasMask = !maskRow.IsEmpty;
         for (int i = first; i <= last; i++)
         {
             uint src = srcRow[i];
@@ -128,24 +127,17 @@ internal static class GammaBitmapBlitter
                 continue;
             }
 
-            byte cov = hasMask ? maskRow[i] : (byte)255;
-            if (cov == 0)
+            byte cov = ResolveCoverage(maskRow, i);
+            if (cov != 0)
             {
-                continue;
+                dstRow[i] = BlendPremulPixelGamma(src, dstRow[i], CombineAlphaScale(opacity, cov));
             }
-
-            byte scale = opacity == 255 ? cov : (cov == 255 ? opacity : (byte)Div255((opacity * cov) + 127));
-            dstRow[i] = BlendPremulPixelGamma(src, dstRow[i], scale);
         }
     }
 
     private static void BlitNearest(in GammaBlitRequest req)
     {
-        int x0 = Math.Max(req.ClipBounds.Left, (int)MathF.Floor(req.DevDstRect.Left));
-        int y0 = Math.Max(req.ClipBounds.Top, (int)MathF.Floor(req.DevDstRect.Top));
-        int x1 = Math.Min(req.ClipBounds.Right, (int)MathF.Ceiling(req.DevDstRect.Right));
-        int y1 = Math.Min(req.ClipBounds.Bottom, (int)MathF.Ceiling(req.DevDstRect.Bottom));
-        if (x1 <= x0 || y1 <= y0)
+        if (!TryComputeDestinationBounds(in req, out int x0, out int y0, out int x1, out int y1))
         {
             return;
         }
@@ -154,9 +146,7 @@ internal static class GammaBitmapBlitter
         int srcStride = localReq.Source.RowBytes >> 2;
         int dstStride = localReq.Target.RowBytes >> 2;
         int maskStride = localReq.ClipAlphaMask?.RowBytes ?? 0;
-        int srcMaxX = localReq.Source.Width - 1;
         int srcMaxY = localReq.Source.Height - 1;
-        float invScaleX = localReq.SrcRect.Width / localReq.DevDstRect.Width;
         float invScaleY = localReq.SrcRect.Height / localReq.DevDstRect.Height;
 
         ParallelScanlineHelper.ForRowBands(y0, y1, x1 - x0, (bandStart, bandEnd) =>
@@ -177,7 +167,7 @@ internal static class GammaBitmapBlitter
                 ReadOnlySpan<uint> srcRow = srcAll.Slice(sy * srcStride, localReq.Source.Width);
                 Span<uint> dstRow = dstAll.Slice(dy * dstStride, localReq.Target.Width);
                 ReadOnlySpan<byte> maskRow = maskStride > 0 ? maskAll.Slice(dy * maskStride, localReq.Target.Width) : default;
-                BlitNearestRow(in localReq, srcRow, dstRow, maskRow, x0, x1, invScaleX, srcMaxX);
+                BlitNearestRow(in localReq, srcRow, dstRow, maskRow, x0, x1);
             }
         });
     }
@@ -188,73 +178,40 @@ internal static class GammaBitmapBlitter
         Span<uint> dstRow,
         ReadOnlySpan<byte> maskRow,
         int x0,
-        int x1,
-        float invScaleX,
-        int srcMaxX)
+        int x1)
     {
-        bool hasMask = !maskRow.IsEmpty;
-        for (int dx = x0; dx < x1; dx++)
-        {
-            float centerX = dx + 0.5f;
-            if (centerX < req.DevDstRect.Left || centerX >= req.DevDstRect.Right)
-            {
-                continue;
-            }
+        float invScaleX = req.SrcRect.Width / req.DevDstRect.Width;
+        int srcMaxX = srcRow.Length - 1;
+        int clampedStart = Math.Max(x0, (int)MathF.Ceiling(req.DevDstRect.Left - 0.5f));
+        int clampedEnd = Math.Min(x1, (int)MathF.Ceiling(req.DevDstRect.Right - 0.5f));
 
-            byte cov = hasMask ? maskRow[dx] : (byte)255;
+        for (int dx = clampedStart; dx < clampedEnd; dx++)
+        {
+            byte cov = ResolveCoverage(maskRow, dx);
             if (cov == 0)
             {
                 continue;
             }
 
-            int sx = Math.Clamp((int)MathF.Floor(req.SrcRect.Left + ((centerX - req.DevDstRect.Left) * invScaleX)), 0, srcMaxX);
+            int sx = Math.Clamp((int)MathF.Floor(req.SrcRect.Left + (((dx + 0.5f) - req.DevDstRect.Left) * invScaleX)), 0, srcMaxX);
             uint src = srcRow[sx];
             if (src != 0u)
             {
-                byte scale = req.OpacityByte == 255 ? cov : (cov == 255 ? req.OpacityByte : (byte)Div255((req.OpacityByte * cov) + 127));
-                dstRow[dx] = BlendPremulPixelGamma(src, dstRow[dx], scale);
+                dstRow[dx] = BlendPremulPixelGamma(src, dstRow[dx], CombineAlphaScale(req.OpacityByte, cov));
             }
         }
     }
 
     private static void BlitBilinear(in GammaBlitRequest req)
     {
-        int x0 = Math.Max(req.ClipBounds.Left, (int)MathF.Floor(req.DevDstRect.Left));
-        int y0 = Math.Max(req.ClipBounds.Top, (int)MathF.Floor(req.DevDstRect.Top));
-        int x1 = Math.Min(req.ClipBounds.Right, (int)MathF.Ceiling(req.DevDstRect.Right));
-        int y1 = Math.Min(req.ClipBounds.Bottom, (int)MathF.Ceiling(req.DevDstRect.Bottom));
-        if (x1 <= x0 || y1 <= y0)
+        if (!TryComputeDestinationBounds(in req, out int x0, out int y0, out int x1, out int y1))
         {
             return;
         }
 
         GammaBlitRequest localReq = req;
-        int srcStride = localReq.Source.RowBytes >> 2;
-        int dstStride = localReq.Target.RowBytes >> 2;
-        int maskStride = localReq.ClipAlphaMask?.RowBytes ?? 0;
-        int srcMinX = Math.Clamp((int)MathF.Floor(localReq.SrcRect.Left), 0, localReq.Source.Width - 1);
-        int srcMaxX = Math.Clamp((int)MathF.Ceiling(localReq.SrcRect.Right) - 1, srcMinX, localReq.Source.Width - 1);
-        int srcMinY = Math.Clamp((int)MathF.Floor(localReq.SrcRect.Top), 0, localReq.Source.Height - 1);
-        int srcMaxY = Math.Clamp((int)MathF.Ceiling(localReq.SrcRect.Bottom) - 1, srcMinY, localReq.Source.Height - 1);
-        float invScaleX = localReq.SrcRect.Width / localReq.DevDstRect.Width;
-        float invScaleY = localReq.SrcRect.Height / localReq.DevDstRect.Height;
-
-        // Precompute X sample indices and 8-bit weights once across all rows.
         int spanW = x1 - x0;
-        var xIdx0 = new int[spanW];
-        var xIdx1 = new int[spanW];
-        var xFrac = new int[spanW];
-        for (int i = 0; i < spanW; i++)
-        {
-            float sx = localReq.SrcRect.Left + (((x0 + i + 0.5f) - localReq.DevDstRect.Left) * invScaleX) - 0.5f;
-            int ix0 = (int)MathF.Floor(sx);
-            xFrac[i] = (int)MathF.Round((sx - ix0) * 256f);
-            xIdx0[i] = Math.Clamp(ix0, srcMinX, srcMaxX);
-            xIdx1[i] = Math.Clamp(ix0 + 1, srcMinX, srcMaxX);
-        }
-
-        var xGrid = new BilinearXGrid(x0, spanW, xIdx0, xIdx1, xFrac);
-        int activeWidth = (srcMaxX - srcMinX) + 1;
+        BilinearXGrid xGrid = BilinearXGrid.Create(in localReq, x0, spanW);
 
         ParallelScanlineHelper.ForRowBands(y0, y1, spanW, (bandStart, bandEnd) =>
         {
@@ -264,78 +221,121 @@ internal static class GammaBitmapBlitter
 
             for (int dy = bandStart; dy < bandEnd; dy++)
             {
-                float centerY = dy + 0.5f;
-                if (centerY < localReq.DevDstRect.Top || centerY >= localReq.DevDstRect.Bottom)
-                {
-                    continue;
-                }
-
-                float sy = localReq.SrcRect.Top + ((centerY - localReq.DevDstRect.Top) * invScaleY) - 0.5f;
-                int iy0 = (int)MathF.Floor(sy);
-                int fy = (int)MathF.Round((sy - iy0) * 256f);
-                int cy0 = Math.Clamp(iy0, srcMinY, srcMaxY);
-                int cy1 = Math.Clamp(iy0 + 1, srcMinY, srcMaxY);
-                ReadOnlySpan<uint> srcRow0 = srcAll.Slice(cy0 * srcStride, localReq.Source.Width);
-                ReadOnlySpan<uint> srcRow1 = srcAll.Slice(cy1 * srcStride, localReq.Source.Width);
-                if (srcRow0.Slice(srcMinX, activeWidth).IndexOfAnyExcept(0u) < 0
-                    && srcRow1.Slice(srcMinX, activeWidth).IndexOfAnyExcept(0u) < 0)
-                {
-                    continue;
-                }
-
-                Span<uint> dstRow = dstAll.Slice(dy * dstStride, localReq.Target.Width);
-                ReadOnlySpan<byte> maskRow = maskStride > 0 ? maskAll.Slice(dy * maskStride, localReq.Target.Width) : default;
-
-                BlitBilinearRow(in localReq, in xGrid, srcRow0, srcRow1, dstRow, maskRow, fy);
+                BlitBilinearScanline(in localReq, xGrid, srcAll, dstAll, maskAll, dy);
             }
         });
     }
 
-    private readonly record struct BilinearXGrid(int StartX, int Count, int[] Idx0, int[] Idx1, int[] Frac);
+    private static bool TryComputeDestinationBounds(
+        in GammaBlitRequest req,
+        out int x0,
+        out int y0,
+        out int x1,
+        out int y1)
+    {
+        x0 = Math.Max(req.ClipBounds.Left, (int)MathF.Floor(req.DevDstRect.Left));
+        y0 = Math.Max(req.ClipBounds.Top, (int)MathF.Floor(req.DevDstRect.Top));
+        x1 = Math.Min(req.ClipBounds.Right, (int)MathF.Ceiling(req.DevDstRect.Right));
+        y1 = Math.Min(req.ClipBounds.Bottom, (int)MathF.Ceiling(req.DevDstRect.Bottom));
+        return x1 > x0 && y1 > y0;
+    }
+
+    private static void BlitBilinearScanline(
+        in GammaBlitRequest req,
+        BilinearXGrid xGrid,
+        ReadOnlySpan<uint> srcAll,
+        Span<uint> dstAll,
+        ReadOnlySpan<byte> maskAll,
+        int dy)
+    {
+        float centerY = dy + 0.5f;
+        if (centerY < req.DevDstRect.Top || centerY >= req.DevDstRect.Bottom)
+        {
+            return;
+        }
+
+        float sy = req.SrcRect.Top + ((centerY - req.DevDstRect.Top) * xGrid.InvScaleY) - 0.5f;
+        int iy0 = (int)MathF.Floor(sy);
+        int fy = (int)MathF.Round((sy - iy0) * 256f);
+        int cy0 = Math.Clamp(iy0, xGrid.SrcMinY, xGrid.SrcMaxY);
+        int cy1 = Math.Clamp(iy0 + 1, xGrid.SrcMinY, xGrid.SrcMaxY);
+        ReadOnlySpan<uint> srcRow0 = srcAll.Slice(cy0 * xGrid.SrcStride, req.Source.Width);
+        ReadOnlySpan<uint> srcRow1 = srcAll.Slice(cy1 * xGrid.SrcStride, req.Source.Width);
+        if (srcRow0.Slice(xGrid.SrcMinX, xGrid.ActiveWidth).IndexOfAnyExcept(0u) < 0
+            && srcRow1.Slice(xGrid.SrcMinX, xGrid.ActiveWidth).IndexOfAnyExcept(0u) < 0)
+        {
+            return;
+        }
+
+        Span<uint> dstRow = dstAll.Slice(dy * xGrid.DstStride, req.Target.Width);
+        ReadOnlySpan<byte> maskRow = xGrid.MaskStride > 0 ? maskAll.Slice(dy * xGrid.MaskStride, req.Target.Width) : default;
+        BlitBilinearRow(in req, xGrid, srcRow0, srcRow1, dstRow, maskRow, fy);
+    }
 
     private static void BlitBilinearRow(
         in GammaBlitRequest req,
-        in BilinearXGrid xGrid,
+        BilinearXGrid xGrid,
         ReadOnlySpan<uint> srcRow0,
         ReadOnlySpan<uint> srcRow1,
         Span<uint> dstRow,
         ReadOnlySpan<byte> maskRow,
         int fy)
     {
-        bool hasMask = !maskRow.IsEmpty;
-        for (int i = 0; i < xGrid.Count; i++)
+        int minIndex = Math.Max(0, (int)MathF.Ceiling(req.DevDstRect.Left - 0.5f) - xGrid.StartX);
+        int maxIndex = Math.Min(xGrid.Count, (int)MathF.Ceiling(req.DevDstRect.Right - 0.5f) - xGrid.StartX);
+
+        for (int i = minIndex; i < maxIndex; i++)
         {
             int dx = xGrid.StartX + i;
-            float centerX = dx + 0.5f;
-            if (centerX < req.DevDstRect.Left || centerX >= req.DevDstRect.Right)
-            {
-                continue;
-            }
-
-            byte cov = hasMask ? maskRow[dx] : (byte)255;
+            byte cov = ResolveCoverage(maskRow, dx);
             if (cov == 0)
             {
                 continue;
             }
 
-            int ix0 = xGrid.Idx0[i];
-            int ix1 = xGrid.Idx1[i];
-            uint p00 = srcRow0[ix0];
-            uint p10 = srcRow0[ix1];
-            uint p01 = srcRow1[ix0];
-            uint p11 = srcRow1[ix1];
-            if ((p00 | p10 | p01 | p11) == 0u)
-            {
-                continue;
-            }
-
-            uint sampled = LerpBilinearPremul(p00, p10, p01, p11, xGrid.Frac[i], fy);
+            uint sampled = SampleBilinearGridAt(xGrid, i, srcRow0, srcRow1, fy);
             if (sampled != 0u)
             {
-                byte scale = req.OpacityByte == 255 ? cov : (cov == 255 ? req.OpacityByte : (byte)Div255((req.OpacityByte * cov) + 127));
-                dstRow[dx] = BlendPremulPixelGamma(sampled, dstRow[dx], scale);
+                dstRow[dx] = BlendPremulPixelGamma(sampled, dstRow[dx], CombineAlphaScale(req.OpacityByte, cov));
             }
         }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint SampleBilinearGridAt(
+        BilinearXGrid xGrid,
+        int index,
+        ReadOnlySpan<uint> srcRow0,
+        ReadOnlySpan<uint> srcRow1,
+        int fy)
+    {
+        int ix0 = xGrid.Idx0[index];
+        int ix1 = xGrid.Idx1[index];
+        uint p00 = srcRow0[ix0];
+        uint p10 = srcRow0[ix1];
+        uint p01 = srcRow1[ix0];
+        uint p11 = srcRow1[ix1];
+        return (p00 | p10 | p01 | p11) == 0u ? 0u : LerpBilinearPremul(p00, p10, p01, p11, xGrid.Frac[index], fy);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static byte ResolveCoverage(ReadOnlySpan<byte> maskRow, int index)
+        => maskRow.IsEmpty ? (byte)255 : maskRow[index];
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static byte CombineAlphaScale(byte opacity, byte coverage)
+    {
+        if (opacity == 255)
+        {
+            return coverage;
+        }
+
+        if (coverage == 255)
+        {
+            return opacity;
+        }
+
+        return (byte)Div255((opacity * coverage) + 127);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -440,7 +440,7 @@ internal static class GammaBitmapBlitter
 
     private static ushort[] BuildToLinearTable()
     {
-        var table = new ushort[256];
+        ushort[] table = new ushort[256];
         for (int i = 1; i < 255; i++)
         {
             table[i] = (ushort)Math.Clamp((int)MathF.Round(MathF.Pow(i / 255f, 2.2f) * LinearScale), 0, LinearScale);
@@ -452,7 +452,7 @@ internal static class GammaBitmapBlitter
 
     private static byte[] BuildToGammaTable()
     {
-        var table = new byte[LinearScale + 1];
+        byte[] table = new byte[LinearScale + 1];
         const float InvGamma = 1f / 2.2f;
         for (int i = 1; i < LinearScale; i++)
         {
@@ -465,7 +465,7 @@ internal static class GammaBitmapBlitter
 
     private static byte[] BuildUnpremulTable()
     {
-        var table = new byte[256 * 256];
+        byte[] table = new byte[256 * 256];
         for (int a = 1; a < 255; a++)
         {
             int row = a << 8;
