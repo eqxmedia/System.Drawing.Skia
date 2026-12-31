@@ -236,17 +236,25 @@ jobs:
               $snupkgPath = Join-Path $nupkgDir ([System.IO.Path]::ChangeExtension($symPkg.Name, ".snupkg"))
               Move-Item -Force $symPkg.FullName $snupkgPath
 
-              # Hard verification: fail the build if any entry inside the .snupkg is not a .pdb
+              # Hard verification: allow NuGet package metadata (.nuspec, OPC parts) and PDB payloads only
               Add-Type -AssemblyName System.IO.Compression.FileSystem
               $zip = [System.IO.Compression.ZipFile]::OpenRead($snupkgPath)
               try {
                 $nonPdbs = @($zip.Entries | Where-Object {
-                  $_.FullName -notmatch '/$' -and
-                  $_.FullName -notlike '_rels/*' -and
-                  $_.FullName -notlike 'package/services/metadata/*' -and
-                  $_.Name -ne '[Content_Types].xml' -and
-                  $_.Name -ne '*.nuspec' -and
-                  $_.Extension -ne '.pdb'
+                  $full = $_.FullName.Replace('\', '/')
+                  $ext = [System.IO.Path]::GetExtension($full).ToLowerInvariant()
+
+                  $isDir = $full.EndsWith('/')
+                  $isMetadata = (
+                    $full -like '_rels/*' -or
+                    $full -like 'package/services/metadata/*' -or
+                    $_.Name -eq '[Content_Types].xml' -or
+                    $ext -eq '.nuspec' -or
+                    $ext -eq '.psmdcp'
+                  )
+                  $isPdbPayload = ($full -like 'lib/*.pdb' -or $full -like 'lib/*/*.pdb') -and ($ext -eq '.pdb')
+
+                  -not ($isDir -or $isMetadata -or $isPdbPayload)
                 })
                 Write-Host "=== Contents of $($symPkg.Name) -> $(Split-Path $snupkgPath -Leaf) ==="
                 foreach ($e in $zip.Entries) { Write-Host "  $($e.FullName)" }
@@ -306,6 +314,13 @@ jobs:
           foreach ($pkg in $packages) {
             Write-Host "Publishing $($pkg.Name)..."
             dotnet nuget push $pkg.FullName --api-key $env:NUGET_API_KEY --source https://api.nuget.org/v3/index.json --skip-duplicate
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+          $symbols = Get-ChildItem -Path "nupkg" -Filter "*.snupkg" | Sort-Object { $_.Name -like "*.Facade.*" }, Name
+          foreach ($sym in $symbols) {
+            Write-Host "Publishing symbols $($sym.Name)..."
+            dotnet nuget push $sym.FullName --api-key $env:NUGET_API_KEY --source https://api.nuget.org/v3/index.json --skip-duplicate
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 
