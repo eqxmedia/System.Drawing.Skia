@@ -112,7 +112,7 @@ jobs:
             Remove-Item -Force -ErrorAction SilentlyContinue "global.json"
           }
 
-      - name: Pack NuGet & Symbols packages
+      - name: Pack NuGet & PDB-only Symbols packages
         shell: pwsh
         env:
           PACKAGE_VERSION: ${{ steps.version.outputs.value }}
@@ -120,7 +120,15 @@ jobs:
           $repoRoot = (Get-Location).Path
           $project = "src/System.Drawing.Skia/System.Drawing.Skia.csproj"
           $facadeProject = "src/System.Drawing.Skia.Facade/System.Drawing.Skia.Facade.csproj"
-          New-Item -ItemType Directory -Force -Path nupkg, nupkg_sym | Out-Null
+
+          $packRoot = Join-Path $repoRoot "_pack_work"
+          $nupkgDir = Join-Path $repoRoot "nupkg"
+          $symStaging = Join-Path $packRoot "sym_staging"
+          $symNuspecWork = Join-Path $packRoot "sym_nuspecs"
+
+          foreach ($dir in @($packRoot, $nupkgDir, $symStaging, $symNuspecWork)) {
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          }
 
           function prepare_nuspec($sourcePath, $tempPath) {
             $content = Get-Content -Path $sourcePath -Raw
@@ -136,63 +144,136 @@ jobs:
             Set-Content -Path $tempPath -Value $content -Encoding UTF8
           }
 
-          $releaseNuspec = Join-Path $repoRoot "System.Drawing.Skia.release.nuspec"
-          $symbolsNuspec = Join-Path $repoRoot "System.Drawing.Skia.symbols.release.nuspec"
-          $facadeReleaseNuspec = Join-Path $repoRoot "System.Drawing.Skia.Facade.release.nuspec"
-          $facadeSymbolsNuspec = Join-Path $repoRoot "System.Drawing.Skia.Facade.symbols.release.nuspec"
+          function new_pdb_only_symbols_nuspec($sourceNuspecPath, $outNuspecPath) {
+            [xml]$xml = Get-Content -Path $sourceNuspecPath -Raw
+            $nsUri = $xml.DocumentElement.NamespaceURI
+            $ns = New-Object System.Xml.XmlNamespaceManager($xml.NameTable)
+            if ($nsUri) { $ns.AddNamespace("n", $nsUri) }
 
-          prepare_nuspec "System.Drawing.Skia.nuspec" $releaseNuspec
-          prepare_nuspec "System.Drawing.Skia.symbols.nuspec" $symbolsNuspec
-          prepare_nuspec "System.Drawing.Skia.Facade.nuspec" $facadeReleaseNuspec
-          prepare_nuspec "System.Drawing.Skia.Facade.symbols.nuspec" $facadeSymbolsNuspec
+            $metadata = if ($nsUri) { $xml.SelectSingleNode("/n:package/n:metadata", $ns) } else { $xml.SelectSingleNode("/package/metadata") }
+            if (-not $metadata) { throw "Missing <metadata> in $sourceNuspecPath" }
 
-          function pack_with_nuspecs($projPath, $pkgNuspec, $symNuspec) {
-            $packArgs = @(
+            # NuGet symbol packages require packageTypes to include SymbolsPackage
+            $pkgTypes = if ($nsUri) { $metadata.SelectSingleNode("n:packageTypes", $ns) } else { $metadata.SelectSingleNode("packageTypes") }
+            if (-not $pkgTypes) {
+              $pkgTypes = $xml.CreateElement("packageTypes", $nsUri)
+              $metadata.AppendChild($pkgTypes) | Out-Null
+            } else {
+              $pkgTypes.RemoveAll()
+            }
+            $symType = $xml.CreateElement("packageType", $nsUri)
+            $symType.SetAttribute("name", "SymbolsPackage")
+            $pkgTypes.AppendChild($symType) | Out-Null
+
+            # Strip dependencies from symbol nuspec so symbol package metadata stays focused on PDBs
+            $deps = if ($nsUri) { $metadata.SelectSingleNode("n:dependencies", $ns) } else { $metadata.SelectSingleNode("dependencies") }
+            if ($deps) { $metadata.RemoveChild($deps) | Out-Null }
+
+            # Replace <files> with only PDB entries from the source symbols nuspec
+            $existingFiles = if ($nsUri) { $xml.SelectSingleNode("/n:package/n:files", $ns) } else { $xml.SelectSingleNode("/package/files") }
+            $pdbEntries = @()
+            if ($existingFiles) {
+              foreach ($f in $existingFiles.ChildNodes) {
+                if ($f.NodeType -ne [System.Xml.XmlNodeType]::Element -or $f.LocalName -ne "file") { continue }
+                $src = $f.GetAttribute("src")
+                $target = $f.GetAttribute("target")
+                if ($src -match '\.pdb$' -or $target -match '\.pdb$') {
+                  $pdbEntries += [PSCustomObject]@{ Src = $src; Target = $target }
+                }
+              }
+              $xml.DocumentElement.RemoveChild($existingFiles) | Out-Null
+            }
+
+            if ($pdbEntries.Count -eq 0) {
+              throw "No .pdb entries found in $sourceNuspecPath; refusing to emit an empty or non-PDB symbol package."
+            }
+
+            $filesEl = $xml.CreateElement("files", $nsUri)
+            foreach ($entry in $pdbEntries) {
+              $fileEl = $xml.CreateElement("file", $nsUri)
+              $fileEl.SetAttribute("src", $entry.Src)
+              if ($entry.Target) { $fileEl.SetAttribute("target", $entry.Target) }
+              $filesEl.AppendChild($fileEl) | Out-Null
+            }
+            $xml.DocumentElement.AppendChild($filesEl) | Out-Null
+
+            $xml.Save($outNuspecPath)
+          }
+
+          function pack_main_and_symbols($projPath, $mainSrcNuspec, $symSrcNuspec, $tag) {
+            $mainNuspec = Join-Path $packRoot "$tag.release.nuspec"
+            $symPrepared = Join-Path $packRoot "$tag.symbols.prepared.nuspec"
+            $symNuspec = Join-Path $symNuspecWork "$tag.symbols.release.nuspec"
+            $symOutDir = Join-Path $symStaging $tag
+            New-Item -ItemType Directory -Force -Path $symOutDir | Out-Null
+
+            prepare_nuspec $mainSrcNuspec $mainNuspec
+            prepare_nuspec $symSrcNuspec $symPrepared
+            new_pdb_only_symbols_nuspec $symPrepared $symNuspec
+
+            $commonPackArgs = @(
               $projPath
               "--no-build"
               "--no-restore"
               "-c", "Release"
               "-p:DotNetTargetFramework=net11.0"
               "-p:TargetFrameworks=net11.0"
-              "-p:NuspecFile=$pkgNuspec"
               "-p:NuspecBasePath=$repoRoot"
-              "-o", "nupkg"
             )
-            dotnet pack @packArgs
+
+            dotnet pack @commonPackArgs "-p:NuspecFile=$mainNuspec" "-o" $nupkgDir
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-            $symArgs = @(
-              $projPath
-              "--no-build"
-              "--no-restore"
-              "-c", "Release"
-              "-p:DotNetTargetFramework=net11.0"
-              "-p:TargetFrameworks=net11.0"
-              "-p:NuspecFile=$symNuspec"
-              "-p:NuspecBasePath=$repoRoot"
-              "-o", "nupkg_sym"
-            )
-            dotnet pack @symArgs
+            dotnet pack @commonPackArgs "-p:NuspecFile=$symNuspec" "-o" $symOutDir
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            $builtSymPkgs = Get-ChildItem -Path $symOutDir -Filter "*.nupkg"
+            if ($builtSymPkgs.Count -eq 0) {
+              throw "Symbol pack produced no .nupkg for $tag."
+            }
+
+            foreach ($symPkg in $builtSymPkgs) {
+              $snupkgPath = Join-Path $nupkgDir ([System.IO.Path]::ChangeExtension($symPkg.Name, ".snupkg"))
+              Move-Item -Force $symPkg.FullName $snupkgPath
+
+              # Hard verification: fail the build if any entry inside the .snupkg is not a .pdb
+              Add-Type -AssemblyName System.IO.Compression.FileSystem
+              $zip = [System.IO.Compression.ZipFile]::OpenRead($snupkgPath)
+              try {
+                $nonPdbs = @($zip.Entries | Where-Object {
+                  $_.FullName -notmatch '/$' -and
+                  $_.FullName -notlike '_rels/*' -and
+                  $_.FullName -notlike 'package/services/metadata/*' -and
+                  $_.Name -ne '[Content_Types].xml' -and
+                  $_.Name -ne '*.nuspec' -and
+                  $_.Extension -ne '.pdb'
+                })
+                Write-Host "=== Contents of $($symPkg.Name) -> $(Split-Path $snupkgPath -Leaf) ==="
+                foreach ($e in $zip.Entries) { Write-Host "  $($e.FullName)" }
+                if ($nonPdbs.Count -gt 0) {
+                  $badList = ($nonPdbs | ForEach-Object { $_.FullName }) -join ", "
+                  throw "Symbol package $snupkgPath contains non-PDB payload files: $badList"
+                }
+              }
+              finally {
+                $zip.Dispose()
+              }
+            }
           }
 
           try {
-            # Restore a single portable TFM matching the active .NET 11 SDK so obj/**/project.assets.json
-            # satisfies ResolvePackageAssets during --no-build packing without touching bin/**/Release/*.
-            dotnet restore $facadeProject -p:DotNetTargetFramework=net11.0 -p:TargetFrameworks=net11.0
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-            pack_with_nuspecs $project $releaseNuspec $symbolsNuspec
-            pack_with_nuspecs $facadeProject $facadeReleaseNuspec $facadeSymbolsNuspec
-
-            foreach ($sym in Get-ChildItem -Path "nupkg_sym" -Filter "*.nupkg") {
-              $snupkgPath = Join-Path "nupkg" ([System.IO.Path]::ChangeExtension($sym.Name, ".snupkg"))
-              Move-Item -Force $sym.FullName $snupkgPath
+            # Restore only if project.assets.json is missing (avoids mutating build outputs)
+            $facadeAssets = Join-Path $repoRoot "src/System.Drawing.Skia.Facade/obj/project.assets.json"
+            if (-not (Test-Path $facadeAssets)) {
+              dotnet restore $facadeProject -p:DotNetTargetFramework=net11.0 -p:TargetFrameworks=net11.0
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             }
+
+            pack_main_and_symbols $project "System.Drawing.Skia.nuspec" "System.Drawing.Skia.symbols.nuspec" "System.Drawing.Skia"
+            pack_main_and_symbols $facadeProject "System.Drawing.Skia.Facade.nuspec" "System.Drawing.Skia.Facade.symbols.nuspec" "System.Drawing.Skia.Facade"
           }
           finally {
-            Remove-Item -Force -ErrorAction SilentlyContinue $releaseNuspec, $symbolsNuspec, $facadeReleaseNuspec, $facadeSymbolsNuspec
-            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "nupkg_sym"
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $packRoot
           }
 
       - name: Upload NuGet package artifacts
