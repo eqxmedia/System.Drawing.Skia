@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Drawing.Internals;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
@@ -568,5 +569,43 @@ public sealed class MetafileTests
             refG.Dispose();
             refBmp.Dispose();
         }
+    }
+
+    [Fact]
+    public void WmfAndEmfHandleConstructors_HandleSyntheticAndUnrecognizedHandles()
+    {
+        var placeableHeader = new WmfPlaceableFileHeader
+        {
+            BboxLeft = 0,
+            BboxTop = 0,
+            BboxRight = 24,
+            BboxBottom = 18,
+            Inch = 96,
+        };
+
+        // Zero / unrecognized handles initialize safe fallback backing bitmaps.
+        using var zeroWmf = new Metafile(IntPtr.Zero, placeableHeader);
+        Assert.Equal(24, zeroWmf.Width);
+        Assert.Equal(18, zeroWmf.Height);
+
+        using var nullHdrWmf = new Metafile(IntPtr.Zero, null!, deleteWmf: true);
+        Assert.Equal(1, nullHdrWmf.Width);
+        Assert.Equal(1, nullHdrWmf.Height);
+
+        using var zeroEmf = new Metafile(IntPtr.Zero, deleteEmf: false);
+        Assert.Equal(1, zeroEmf.Width);
+        Assert.Equal(1, zeroEmf.Height);
+
+        // Synthetic WMF handle round-trips through TryReadWmfHandleBytes and DeleteNativeWmf.
+        byte[] wmfBytes =
+        [
+            0x01, 0x00, 0x09, 0x00, 0x00, 0x03, 0x0C, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x03, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ];
+        nint syntheticWmf = MetafileRecordEngine.RegisterEnhMetafileBytes(wmfBytes);
+        using var loadedWmf = new Metafile(syntheticWmf, placeableHeader, deleteWmf: true);
+        Assert.Equal(24, loadedWmf.Width);
+        Assert.Equal(18, loadedWmf.Height);
     }
 }

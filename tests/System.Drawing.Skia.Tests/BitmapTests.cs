@@ -417,6 +417,64 @@ public sealed class BitmapTests
     }
 
     [Fact]
+    public void MakeTransparent_TranslucentPremulAndRgb565Fallback_ClearsMatchingPixels()
+    {
+        using var premulBmp = new Bitmap(4, 1, PixelFormat.Format32bppPArgb);
+        premulBmp.SetPixel(0, 0, Color.Transparent);
+        premulBmp.SetPixel(1, 0, Color.FromArgb(128, 255, 0, 255));
+        premulBmp.SetPixel(2, 0, Color.FromArgb(128, 0, 255, 0));
+        premulBmp.SetPixel(3, 0, Color.FromArgb(255, 255, 0, 255));
+
+        premulBmp.MakeTransparent(Color.FromArgb(255, 255, 0, 255));
+
+        Assert.Equal(0, premulBmp.GetPixel(0, 0).A);
+        Assert.Equal(0, premulBmp.GetPixel(1, 0).A);
+        Assert.Equal(128, premulBmp.GetPixel(2, 0).A);
+        Assert.Equal(0, premulBmp.GetPixel(3, 0).A);
+
+        using var rgb565Bmp = new Bitmap(3, 2);
+        rgb565Bmp.ConvertFormat(PixelFormat.Format16bppRgb565);
+        rgb565Bmp.SetPixel(0, 0, Color.Black);
+        rgb565Bmp.SetPixel(1, 0, Color.White);
+        Color target565 = rgb565Bmp.GetPixel(0, 0);
+
+        rgb565Bmp.MakeTransparent(target565);
+        Assert.NotEqual(0, rgb565Bmp.GetPixel(1, 0).R);
+    }
+
+    [Fact]
+    public void ConvertFormat_PremulTranslucentAndRgb565WithPalette_ExercisesAllQuantizationPaths()
+    {
+        using var premul = new Bitmap(4, 1, PixelFormat.Format32bppPArgb);
+        premul.SetPixel(0, 0, Color.FromArgb(128, 240, 20, 20));
+        premul.SetPixel(1, 0, Color.FromArgb(128, 20, 20, 240));
+        premul.SetPixel(2, 0, Color.FromArgb(10, 20, 240, 20));
+        premul.SetPixel(3, 0, Color.FromArgb(200, 0, 0, 0));
+
+        var premulPalette = new ColorPalette(
+        [
+            Color.FromArgb(180, 255, 0, 0),
+            Color.FromArgb(255, 0, 0, 255),
+            Color.FromArgb(0, 0, 0, 0),
+        ]);
+        premul.ConvertFormat(PixelFormat.Format32bppPArgb, DitherType.None, PaletteType.Custom, premulPalette, 20f);
+
+        Assert.Equal(180, premul.GetPixel(0, 0).A);
+        Assert.Equal(255, premul.GetPixel(1, 0).B);
+        Assert.Equal(0, premul.GetPixel(2, 0).A);
+        Assert.Equal(0, premul.GetPixel(3, 0).A);
+
+        using var rgb565 = new Bitmap(3, 1);
+        rgb565.SetPixel(0, 0, Color.FromArgb(255, 250, 10, 10));
+        rgb565.SetPixel(1, 0, Color.FromArgb(255, 10, 250, 10));
+        var palette565 = new ColorPalette([Color.Red, Color.Lime]);
+        rgb565.ConvertFormat(PixelFormat.Format16bppRgb565, DitherType.None, PaletteType.Custom, palette565, 10f);
+
+        Assert.True(rgb565.GetPixel(0, 0).R > 200);
+        Assert.True(rgb565.GetPixel(1, 0).G > 200);
+    }
+
+    [Fact]
     public void GetHbitmapAndFromHbitmap_RoundTrips()
     {
         using var original = new Bitmap(8, 8);

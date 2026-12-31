@@ -1,5 +1,7 @@
 using System.Drawing.Imaging;
+using System.Drawing.Internals;
 using System.Runtime.InteropServices;
+using SkiaSharp;
 using Xunit;
 
 namespace System.Drawing.Skia.Tests.Internals;
@@ -248,6 +250,85 @@ public sealed class BitmapPixelLockHelperTests
         finally
         {
             initHandle.Free();
+        }
+    }
+
+    [Fact]
+    public void DirectHelperFallbacks_CoverNonPremulOutOfBoundsAndRgb32UserInput()
+    {
+        using var bmp = new SKBitmap(new SKImageInfo(4, 2, SKColorType.Bgra8888, SKAlphaType.Premul));
+        bmp.Erase(new SKColor(10, 20, 30, 255));
+
+        // Out-of-bounds rectangle falls back to SetDirectPointer.
+        BitmapData oob = BitmapPixelLockHelper.Lock(
+            bmp,
+            new Rectangle(-1, 0, 5, 2),
+            ImageLockMode.ReadOnly,
+            PixelFormat.Format32bppArgb,
+            new BitmapData(),
+            out ActiveBitmapLock? oobLock);
+        Assert.Null(oobLock);
+        Assert.NotEqual(IntPtr.Zero, oob.Scan0);
+
+        // Unhandled indexed format falls back to SetDirectPointer.
+        BitmapData indexed = BitmapPixelLockHelper.Lock(
+            bmp,
+            new Rectangle(0, 0, 2, 2),
+            ImageLockMode.ReadOnly,
+            PixelFormat.Format8bppIndexed,
+            new BitmapData(),
+            out ActiveBitmapLock? indexedLock);
+        Assert.Null(indexedLock);
+        Assert.NotEqual(IntPtr.Zero, indexed.Scan0);
+
+        // CopyScan0ToPremulBitmap non-Format32bppArgb fallback row copy.
+        byte[] rawRows = [50, 100, 150, 255, 60, 110, 160, 255];
+        GCHandle rawHandle = GCHandle.Alloc(rawRows, GCHandleType.Pinned);
+        try
+        {
+            using var dst = new SKBitmap(new SKImageInfo(2, 1, SKColorType.Bgra8888, SKAlphaType.Premul));
+            BitmapPixelLockHelper.CopyScan0ToPremulBitmap(rawHandle.AddrOfPinnedObject(), 8, PixelFormat.Format32bppRgb, dst);
+            Assert.Equal(new SKColor(150, 100, 50, 255), dst.GetPixel(0, 0));
+
+            // UserInputBuffer ReadOnly returns null activeLock; WriteOnly with Format32bppRgb forces opaque alpha.
+            var readOnlyBd = new BitmapData { Scan0 = rawHandle.AddrOfPinnedObject(), Stride = 8 };
+            BitmapPixelLockHelper.Lock(
+                dst,
+                new Rectangle(0, 0, 2, 1),
+                ImageLockMode.ReadOnly | ImageLockMode.UserInputBuffer,
+                PixelFormat.Format32bppRgb,
+                readOnlyBd,
+                out ActiveBitmapLock? roUserLock);
+            Assert.Null(roUserLock);
+
+            rawRows[3] = 0;
+            var writeRgbBd = new BitmapData { Scan0 = rawHandle.AddrOfPinnedObject(), Stride = 8 };
+            BitmapPixelLockHelper.Lock(
+                dst,
+                new Rectangle(0, 0, 2, 1),
+                ImageLockMode.WriteOnly | ImageLockMode.UserInputBuffer,
+                PixelFormat.Format32bppRgb,
+                writeRgbBd,
+                out ActiveBitmapLock? woRgbLock);
+            Assert.NotNull(woRgbLock);
+            BitmapPixelLockHelper.Unlock(dst, woRgbLock.Value);
+            Assert.Equal(255, dst.GetPixel(0, 0).Alpha);
+
+            // UserInputBuffer WriteOnly with Scan0 == IntPtr.Zero is a safe no-op on Unlock.
+            var zeroBd = new BitmapData { Scan0 = IntPtr.Zero, Stride = 8 };
+            BitmapPixelLockHelper.Lock(
+                dst,
+                new Rectangle(0, 0, 2, 1),
+                ImageLockMode.WriteOnly | ImageLockMode.UserInputBuffer,
+                PixelFormat.Format32bppArgb,
+                zeroBd,
+                out ActiveBitmapLock? zeroLock);
+            Assert.NotNull(zeroLock);
+            BitmapPixelLockHelper.Unlock(dst, zeroLock.Value);
+        }
+        finally
+        {
+            rawHandle.Free();
         }
     }
 }

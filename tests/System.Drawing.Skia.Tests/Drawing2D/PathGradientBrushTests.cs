@@ -239,4 +239,46 @@ public sealed class PathGradientBrushTests
         Color nearCenter = bmp.GetPixel(21, 20);
         Assert.True(nearCenter.R > 180, $"Expected light silver near center, got R={nearCenter.R}.");
     }
+
+    [Fact]
+    public void PolygonalMesh_WithBlendInterpolationColorsFocusScalesAndIdempotentSetters_CreatesValidShaders()
+    {
+        PointF[] pentagon =
+        [
+            new PointF(20f, 0f),
+            new PointF(40f, 14f),
+            new PointF(32f, 38f),
+            new PointF(8f, 38f),
+            new PointF(0f, 14f),
+        ];
+
+        using var brush = new PathGradientBrush(pentagon)
+        {
+            CenterColor = Color.Gold,
+            SurroundColors = [Color.Red, Color.Green, Color.Blue],
+            CenterPoint = new PointF(18f, 19f),
+            FocusScales = new PointF(0.25f, 0.35f),
+            WrapMode = WrapMode.TileFlipXY,
+        };
+
+        // Re-assigning identical values exercises equality guard branches without invalidating cached shader.
+        Assert.True(brush.TryGetCachedShader(compensateHalfPixel: false, out SKShader? cached1));
+        brush.CenterColor = Color.Gold;
+        brush.CenterPoint = new PointF(18f, 19f);
+        brush.FocusScales = new PointF(0.25f, 0.35f);
+        Assert.True(brush.TryGetCachedShader(compensateHalfPixel: false, out SKShader? cached2));
+        Assert.Same(cached1, cached2);
+
+        brush.SetBlendTriangularShape(0.5f, 0.9f);
+        using SKPaint blendPaint = brush.CreateSKPaint();
+        Assert.NotNull(blendPaint.Shader);
+
+        brush.InterpolationColors = new ColorBlend
+        {
+            Positions = [0f, 0.4f, 1f],
+            Colors = [Color.Navy, Color.Cyan, Color.White],
+        };
+        using SKPaint cbPaint = brush.CreateSKPaint();
+        Assert.NotNull(cbPaint.Shader);
+    }
 }

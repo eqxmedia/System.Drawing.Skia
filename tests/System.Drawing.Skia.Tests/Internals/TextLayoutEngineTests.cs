@@ -513,6 +513,72 @@ public sealed class TextLayoutEngineTests
         }
     }
 
+    [Fact]
+    public void DrawMeasureAndPath_NonAsciiHybridGridFitModesAndTabbedFallbackRuns_ExecuteAllHybridPaths()
+    {
+        using var bmp = new Bitmap(360, 140);
+        using Graphics g = Graphics.FromImage(bmp);
+        g.Clear(Color.White);
+
+        const string nonAsciiSimpleLatin = "Caf\u00E9 na\u00EFve r\u00E9sum\u00E9 \u03A9\u03BC\u03AD\u03B3\u03B1 \u041F\u0440\u0438\u0432\u0435\u0442 \u20AC100";
+        const string tabbedFallback = "Head\t\u4E2D\u6587\u6D4B\u8BD5\t\u03A9\u03BC\u03AD\u03B3\u03B1\tTail";
+
+        using var propSmall = new Font(DefaultFamily, 8f, FontStyle.Regular);
+        using var propMedium = new Font(DefaultFamily, 11f, FontStyle.Regular);
+        using var propLarge = new Font(DefaultFamily, 16f, FontStyle.Regular);
+        using var monoFont = new Font(FontFamily.GenericMonospace, 11f, FontStyle.Regular);
+        using var tabSf = new StringFormat();
+        tabSf.SetTabStops(0f, [70f, 90f]);
+
+        TextRenderingHint[] hints =
+        [
+            TextRenderingHint.ClearTypeGridFit,
+            TextRenderingHint.SingleBitPerPixelGridFit,
+            TextRenderingHint.AntiAliasGridFit,
+        ];
+
+        foreach (TextRenderingHint hint in hints)
+        {
+            g.TextRenderingHint = hint;
+
+            SizeF sSmall = g.MeasureString(nonAsciiSimpleLatin, propSmall);
+            SizeF sMed = g.MeasureString(nonAsciiSimpleLatin, propMedium);
+            SizeF sLarge = g.MeasureString(nonAsciiSimpleLatin, propLarge);
+            SizeF sMono = g.MeasureString(nonAsciiSimpleLatin, monoFont);
+            SizeF sTab = g.MeasureString(tabbedFallback, propMedium, new PointF(0f, 0f), tabSf);
+
+            Assert.True(sSmall.Width > 0f);
+            Assert.True(sMed.Width > sSmall.Width);
+            Assert.True(sLarge.Width > sMed.Width);
+            Assert.True(sMono.Width > 0f);
+            Assert.True(sTab.Width > 0f);
+
+            g.DrawString(nonAsciiSimpleLatin, propSmall, Brushes.Black, 4f, 4f);
+            g.DrawString(nonAsciiSimpleLatin, propMedium, Brushes.Black, 4f, 22f);
+            g.DrawString(nonAsciiSimpleLatin, propLarge, Brushes.Black, 4f, 44f);
+            g.DrawString(nonAsciiSimpleLatin, monoFont, Brushes.Navy, 4f, 72f);
+            g.DrawString(tabbedFallback, propMedium, Brushes.DarkGreen, new RectangleF(4f, 96f, 350f, 32f), tabSf);
+        }
+
+        Assert.True(CountNonColorPixels(bmp, Color.White) > 0);
+
+        // AddStringToPath with non-ASCII CJK + Latin fallback runs.
+        using FontFamily sans = FontFamily.GenericSansSerif;
+        var pts = new List<PointF>();
+        var types = new List<byte>();
+        TextLayoutEngine.AddStringToPath(
+            "Hello \u4E2D\u6587 \u03A9\u03BC World",
+            sans,
+            FontStyle.Regular,
+            15f,
+            new RectangleF(0f, 0f, 300f, 50f),
+            tabSf,
+            pts,
+            types);
+        Assert.NotEmpty(pts);
+        Assert.Equal(pts.Count, types.Count);
+    }
+
     private static int CountNonColorPixels(Bitmap bmp, Color baseline)
     {
         int targetArgb = baseline.ToArgb();

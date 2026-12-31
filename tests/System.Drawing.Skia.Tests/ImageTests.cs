@@ -374,6 +374,80 @@ public sealed class ImageTests
         Assert.Throws<ArgumentNullException>(() => bmp.Save(ms, (ImageCodecInfo)null!, null));
     }
 
+    [Fact]
+    public void Save_AllRegisteredEncodersAndEmfFormat_WritesNonEmptyStreams()
+    {
+        using var source = CreatePatternBitmap(8, 8);
+        foreach (ImageCodecInfo codec in ImageCodecInfo.GetImageEncoders())
+        {
+            using var ms = new MemoryStream();
+            source.Save(ms, codec, encoderParams: null);
+            Assert.True(ms.Length > 0);
+        }
+
+        using var emfStream = new MemoryStream();
+        source.Save(emfStream, ImageFormat.Emf);
+        Assert.True(emfStream.Length > 40);
+
+        using var memBmpStream = new MemoryStream();
+        source.Save(memBmpStream, ImageFormat.MemoryBmp);
+        Assert.True(memBmpStream.Length > 20);
+    }
+
+    [Fact]
+    public void SaveAdd_SelfFrameDimensionFlagsAndSingleFileCodecSave_WorkCleanly()
+    {
+        ImageCodecInfo tiffCodec = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Tiff.Guid);
+        ImageCodecInfo pngCodec = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Png.Guid);
+
+        using var page = CreateSolidBitmap(4, 4, Color.Purple);
+        using var tiffStream = new MemoryStream();
+        using (var startParams = new EncoderParameters(1))
+        {
+            startParams.Param[0] = new EncoderParameter(Encoder.SaveFlag, (long)EncoderValue.MultiFrame);
+            page.Save(tiffStream, tiffCodec, startParams);
+        }
+
+        using (var pageFlag = new EncoderParameters(1))
+        {
+            pageFlag.Param[0] = new EncoderParameter(Encoder.SaveFlag, (long)EncoderValue.FrameDimensionPage);
+            page.SaveAdd(pageFlag);
+        }
+
+        using (var timeFlag = new EncoderParameters(1))
+        {
+            timeFlag.Param[0] = new EncoderParameter(Encoder.SaveFlag, (long)EncoderValue.FrameDimensionTime);
+            page.SaveAdd(timeFlag);
+        }
+
+        using (var resFlag = new EncoderParameters(1))
+        {
+            resFlag.Param[0] = new EncoderParameter(Encoder.SaveFlag, (long)EncoderValue.FrameDimensionResolution);
+            page.SaveAdd(resFlag);
+        }
+
+        using (var lastFlag = new EncoderParameters(1))
+        {
+            lastFlag.Param[0] = new EncoderParameter(Encoder.SaveFlag, (long)EncoderValue.LastFrame);
+            page.SaveAdd(lastFlag);
+        }
+
+        tiffStream.Position = 0;
+        using Image loaded = Image.FromStream(tiffStream);
+        Assert.Equal(4, loaded.GetFrameCount(FrameDimension.Page));
+
+        string singleFile = Path.Combine(Path.GetTempPath(), $"codec_single_{Guid.NewGuid():N}.png");
+        try
+        {
+            page.Save(singleFile, pngCodec, null);
+            Assert.True(File.Exists(singleFile));
+        }
+        finally
+        {
+            DeleteIfExists(singleFile);
+        }
+    }
+
     private static Bitmap CreatePatternBitmap(int width, int height)
     {
         var bmp = new Bitmap(width, height);

@@ -1,5 +1,6 @@
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using SkiaSharp;
 using Xunit;
 
 namespace System.Drawing.Skia.Tests.Imaging;
@@ -344,6 +345,165 @@ public sealed class ImageAttributesTests
         attrs.SetColorKey(Color.Black, Color.Black);
         Assert.False(attrs.TryGetPureOpacity(out _));
         attrs.ClearColorKey();
+    }
+
+    [Fact]
+    public void PreFilterBitmapCpu_FastPremulPath_AppliesRemapColorKeyMatricesChannelsGammaAndThreshold()
+    {
+        using var source = new SKBitmap(new SKImageInfo(6, 1, SKColorType.Bgra8888, SKAlphaType.Premul));
+        source.SetPixel(0, 0, SKColors.Empty);
+        source.SetPixel(1, 0, new SKColor(255, 0, 0, 255));
+        source.SetPixel(2, 0, new SKColor(64, 128, 32, 128));
+        source.SetPixel(3, 0, new SKColor(10, 250, 10, 255));
+        source.SetPixel(4, 0, new SKColor(128, 128, 128, 255));
+        source.SetPixel(5, 0, new SKColor(0, 0, 0, 255));
+
+        using var attrs = new ImageAttributes();
+        attrs.SetRemapTable(
+        [
+            new ColorMap { OldColor = Color.FromArgb(255, 255, 0, 0), NewColor = Color.FromArgb(200, 0, 180, 240) },
+            new ColorMap { OldColor = Color.FromArgb(128, 128, 255, 64), NewColor = Color.FromArgb(128, 220, 100, 40) },
+        ]);
+        attrs.SetColorKey(Color.FromArgb(255, 20, 255, 20), Color.FromArgb(255, 0, 240, 0));
+
+        var mainMatrix = new ColorMatrix();
+        var grayMatrix = new ColorMatrix { Matrix00 = 0.5f, Matrix11 = 0.5f, Matrix22 = 0.5f };
+        attrs.SetColorMatrices(mainMatrix, grayMatrix, ColorMatrixFlag.AltGrays);
+        attrs.SetGamma(1.2f);
+
+        using SKBitmap filtered = attrs.PreFilterBitmapCpu(source, out bool allOpaque);
+        Assert.False(allOpaque);
+        Assert.Equal(0, filtered.GetPixel(0, 0).Alpha);
+        Assert.Equal(200, filtered.GetPixel(1, 0).Alpha);
+        Assert.Equal(128, filtered.GetPixel(2, 0).Alpha);
+        Assert.Equal(0, filtered.GetPixel(3, 0).Alpha);
+        Assert.InRange(filtered.GetPixel(4, 0).Red, (byte)40, (byte)80);
+
+        // Exercise overload without out allOpaque, SkipGrays, ColorChannelFlag plates (including black maxC == 0), and threshold LUT.
+        using var channelAttrs = new ImageAttributes();
+        channelAttrs.SetColorMatrix(mainMatrix, ColorMatrixFlag.SkipGrays);
+        channelAttrs.SetThreshold(0.35f);
+        foreach (ColorChannelFlag channel in new[]
+        {
+            ColorChannelFlag.ColorChannelC,
+            ColorChannelFlag.ColorChannelM,
+            ColorChannelFlag.ColorChannelY,
+            ColorChannelFlag.ColorChannelK,
+        })
+        {
+            channelAttrs.SetOutputChannel(channel);
+            using SKBitmap plate = channelAttrs.PreFilterBitmapCpu(source);
+            Assert.Equal(6, plate.Width);
+            Assert.Equal(255, plate.GetPixel(4, 0).Alpha);
+        }
+
+        // All-opaque source without alpha reduction reports allOpaque == true.
+        using var opaqueSrc = new SKBitmap(new SKImageInfo(2, 2, SKColorType.Bgra8888, SKAlphaType.Premul));
+        opaqueSrc.Erase(new SKColor(180, 90, 45, 255));
+        using var gammaOnly = new ImageAttributes();
+        gammaOnly.SetGamma(1.1f);
+        using SKBitmap opaqueOut = gammaOnly.PreFilterBitmapCpu(opaqueSrc, out bool stillOpaque);
+        Assert.True(stillOpaque);
+        Assert.Equal(255, opaqueOut.GetPixel(0, 0).Alpha);
+    }
+
+    [Fact]
+    public void PreFilterBitmapCpu_NonPremulAndRgb565FallbackPath_ClonesAndProcessesByteSpan()
+    {
+        using var unpremul = new SKBitmap(new SKImageInfo(4, 1, SKColorType.Bgra8888, SKAlphaType.Unpremul));
+        unpremul.SetPixel(0, 0, SKColors.Empty);
+        unpremul.SetPixel(1, 0, new SKColor(200, 100, 50, 255));
+        unpremul.SetPixel(2, 0, new SKColor(200, 100, 50, 128));
+        unpremul.SetPixel(3, 0, new SKColor(10, 250, 10, 255));
+
+        using var attrs = new ImageAttributes();
+        attrs.SetRemapTable([new ColorMap { OldColor = Color.FromArgb(255, 200, 100, 50), NewColor = Color.FromArgb(180, 40, 200, 120) }]);
+        attrs.SetColorKey(Color.FromArgb(255, 0, 240, 0), Color.FromArgb(255, 20, 255, 20));
+        attrs.SetOutputChannel(ColorChannelFlag.ColorChannelC);
+        attrs.SetGamma(1.15f);
+
+        using SKBitmap filteredUnpremul = attrs.PreFilterBitmapCpu(unpremul, out bool unpremulOpaque);
+        Assert.False(unpremulOpaque);
+        Assert.Equal(0, filteredUnpremul.GetPixel(0, 0).Alpha);
+        Assert.Equal(180, filteredUnpremul.GetPixel(1, 0).Alpha);
+        Assert.Equal(128, filteredUnpremul.GetPixel(2, 0).Alpha);
+        Assert.Equal(0, filteredUnpremul.GetPixel(3, 0).Alpha);
+
+        using var rgb565 = new SKBitmap(new SKImageInfo(2, 2, SKColorType.Rgb565, SKAlphaType.Opaque));
+        rgb565.Erase(new SKColor(180, 120, 60, 255));
+        using var gammaAttrs = new ImageAttributes();
+        gammaAttrs.SetGamma(1.3f);
+        using SKBitmap filtered565 = gammaAttrs.PreFilterBitmapCpu(rgb565, out bool rgb565Opaque);
+        Assert.True(rgb565Opaque);
+        Assert.Equal(255, filtered565.GetPixel(0, 0).Alpha);
+    }
+
+    [Fact]
+    public void CanReduceAlpha_EvaluatesNoOpColorKeyRemapAndColorMatrixBranches()
+    {
+        using var attrs = new ImageAttributes();
+        Assert.False(attrs.CanReduceAlpha());
+
+        attrs.SetColorKey(Color.Black, Color.Black);
+        Assert.True(attrs.CanReduceAlpha());
+        attrs.SetNoOp();
+        Assert.False(attrs.CanReduceAlpha());
+        attrs.ClearNoOp();
+        attrs.ClearColorKey();
+
+        attrs.SetRemapTable([new ColorMap { OldColor = Color.Red, NewColor = Color.Blue }]);
+        Assert.False(attrs.CanReduceAlpha());
+        attrs.SetRemapTable([new ColorMap { OldColor = Color.Red, NewColor = Color.FromArgb(128, 0, 0, 255) }]);
+        Assert.True(attrs.CanReduceAlpha());
+        attrs.ClearRemapTable();
+
+        attrs.SetColorMatrix(new ColorMatrix());
+        Assert.False(attrs.CanReduceAlpha());
+
+        attrs.SetColorMatrix(new ColorMatrix { Matrix03 = 0.1f });
+        Assert.True(attrs.CanReduceAlpha());
+
+        attrs.SetColorMatrix(new ColorMatrix { Matrix13 = 0.1f });
+        Assert.True(attrs.CanReduceAlpha());
+
+        attrs.SetColorMatrix(new ColorMatrix { Matrix23 = 0.1f });
+        Assert.True(attrs.CanReduceAlpha());
+
+        attrs.SetColorMatrix(new ColorMatrix { Matrix33 = 0.9f });
+        Assert.True(attrs.CanReduceAlpha());
+
+        attrs.SetColorMatrix(new ColorMatrix { Matrix43 = -0.1f });
+        Assert.True(attrs.CanReduceAlpha());
+    }
+
+    [Fact]
+    public void DisposedImageAttributes_RemainingMutators_ThrowObjectDisposedException()
+    {
+        var attrs = new ImageAttributes();
+        attrs.Dispose();
+
+        var cm = new ColorMatrix();
+        ColorMap[] map = [new ColorMap { OldColor = Color.Black, NewColor = Color.White }];
+        var palette = new ColorPalette([Color.Black]);
+
+        Assert.Throws<ObjectDisposedException>(() => attrs.ClearColorMatrix());
+        Assert.Throws<ObjectDisposedException>(() => attrs.SetColorMatrices(cm, cm));
+        Assert.Throws<ObjectDisposedException>(() => attrs.ClearThreshold());
+        Assert.Throws<ObjectDisposedException>(() => attrs.ClearGamma());
+        Assert.Throws<ObjectDisposedException>(() => attrs.SetNoOp());
+        Assert.Throws<ObjectDisposedException>(() => attrs.ClearNoOp());
+        Assert.Throws<ObjectDisposedException>(() => attrs.SetColorKey(Color.Black, Color.White));
+        Assert.Throws<ObjectDisposedException>(() => attrs.ClearColorKey());
+        Assert.Throws<ObjectDisposedException>(() => attrs.SetOutputChannel(ColorChannelFlag.ColorChannelC));
+        Assert.Throws<ObjectDisposedException>(() => attrs.ClearOutputChannel());
+        Assert.Throws<ObjectDisposedException>(() => attrs.SetOutputChannelColorProfile("test.icc"));
+        Assert.Throws<ObjectDisposedException>(() => attrs.ClearOutputChannelColorProfile());
+        Assert.Throws<ObjectDisposedException>(() => attrs.SetRemapTable(map));
+        Assert.Throws<ObjectDisposedException>(() => attrs.ClearRemapTable());
+        Assert.Throws<ObjectDisposedException>(() => attrs.SetBrushRemapTable(map));
+        Assert.Throws<ObjectDisposedException>(() => attrs.ClearBrushRemapTable());
+        Assert.Throws<ObjectDisposedException>(() => attrs.GetAdjustedPalette(palette, ColorAdjustType.Bitmap));
+        Assert.Throws<ObjectDisposedException>(() => attrs.SetWrapMode(WrapMode.Tile));
     }
 
     private static Bitmap CreateSolidBitmap(int width, int height, Color color)
