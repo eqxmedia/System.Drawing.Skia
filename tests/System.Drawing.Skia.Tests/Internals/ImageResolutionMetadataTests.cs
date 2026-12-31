@@ -152,6 +152,47 @@ public sealed class ImageResolutionMetadataTests
         Assert.False(ImageResolutionMetadata.TryReadResolution(truncatedPng, out _, out _));
     }
 
+    [Fact]
+    public void Jpeg_WithoutExistingJfifSegment_InsertsJfifApp0AndReadsBack()
+    {
+        // Minimal JPEG stream with SOI + DQT + EOI (no APP0 JFIF segment).
+        byte[] rawNoJfif = [0xFF, 0xD8, 0xFF, 0xDB, 0x00, 0x04, 0x00, 0x10, 0xFF, 0xD9];
+
+        byte[] embedded = ImageResolutionMetadata.EmbedResolution(rawNoJfif, SKEncodedImageFormat.Jpeg, 240f, 180f);
+        Assert.Equal(rawNoJfif.Length + 18, embedded.Length);
+        Assert.True(ImageResolutionMetadata.TryReadResolution(embedded, out float dx, out float dy));
+        Assert.Equal(240f, dx);
+        Assert.Equal(180f, dy);
+
+        // Non-JPEG, non-PNG, and non-BMP byte buffers passed to specific format embedders return unchanged copies.
+        byte[] notImage = [1, 2, 3, 4, 5, 6];
+        Assert.Equal(notImage, ImageResolutionMetadata.EmbedResolution(notImage, SKEncodedImageFormat.Jpeg, 96f, 96f));
+        Assert.Equal(notImage, ImageResolutionMetadata.EmbedResolution(notImage, SKEncodedImageFormat.Png, 96f, 96f));
+        Assert.Equal(notImage, ImageResolutionMetadata.EmbedResolution(notImage, SKEncodedImageFormat.Bmp, 96f, 96f));
+    }
+
+    [Fact]
+    public void Tiff_ShortAndLongResolutionTagsAndZeroDenominator_HandledCorrectly()
+    {
+        byte[] shortAndLongTiff = new byte[50];
+        Span<byte> s = shortAndLongTiff;
+        s[0] = (byte)'I';
+        s[1] = (byte)'I';
+        BinaryPrimitives.WriteUInt16LittleEndian(s.Slice(2, 2), 42);
+        BinaryPrimitives.WriteUInt32LittleEndian(s.Slice(4, 4), 8u);
+        BinaryPrimitives.WriteUInt16LittleEndian(s.Slice(8, 2), 3);
+        WriteEntry(s, 10, 282, 3, 1, 150u, le: true); // XResolution as SHORT (type 3)
+        WriteEntry(s, 22, 283, 4, 1, 300u, le: true); // YResolution as LONG (type 4)
+        WriteEntry(s, 34, 296, 3, 1, 2u, le: true);   // Inch
+
+        Assert.True(ImageResolutionMetadata.TryReadTiffResolution(shortAndLongTiff, out float sx, out float sy));
+        Assert.Equal(150f, sx);
+        Assert.Equal(300f, sy);
+
+        byte[] zeroDenTiff = BuildMinimalTiffWithResolution(littleEndian: true, xNum: 300, xDen: 0, yNum: 300, yDen: 1, unit: 2);
+        Assert.False(ImageResolutionMetadata.TryReadTiffResolution(zeroDenTiff, out _, out _));
+    }
+
     private static byte[] EncodeSample(SKEncodedImageFormat format)
     {
         using var bmp = new SKBitmap(new SKImageInfo(4, 4, SKColorType.Bgra8888, SKAlphaType.Premul));

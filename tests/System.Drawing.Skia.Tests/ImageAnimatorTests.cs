@@ -93,7 +93,48 @@ public sealed class ImageAnimatorTests
         Assert.False(ImageAnimator.CanAnimate(single));
     }
 
-    private static byte[] CreateTwoFrameGifBytes()
+    [Fact]
+    public void Animate_ChainedHandlersThrowingCallbackAndDisposedImages_HandledResiliently()
+    {
+        using var stream1 = new MemoryStream(CreateTwoFrameGifBytes(delayCentiseconds: 2));
+        using var stream2 = new MemoryStream(CreateTwoFrameGifBytes(delayCentiseconds: 250));
+        var gif1 = (Bitmap)Image.FromStream(stream1);
+        using var gif2 = (Bitmap)Image.FromStream(stream2);
+        using var secondHandlerCalled = new ManualResetEventSlim(false);
+
+        EventHandler throwingHandler = (_, _) => throw new InvalidOperationException("Simulated callback failure.");
+        EventHandler signalingHandler = (_, _) => secondHandlerCalled.Set();
+        EventHandler idleHandler = (_, _) => { };
+
+        ImageAnimator.Animate(gif1, signalingHandler);
+        ImageAnimator.Animate(gif1, throwingHandler);
+        ImageAnimator.Animate(gif2, idleHandler);
+        try
+        {
+            Assert.True(secondHandlerCalled.Wait(TimeSpan.FromSeconds(3)));
+
+            // Partial handler removal keeps gif1 registered for signalingHandler.
+            ImageAnimator.StopAnimate(gif1, throwingHandler);
+
+            // Update single image while gif2 remains clean (exercising RefreshDirtyFlagUnsafe).
+            ImageAnimator.UpdateFrames(gif1);
+
+            // Wait for one more dirty tick, then dispose gif1 so UpdateFrames() and timer prune disposed images.
+            secondHandlerCalled.Reset();
+            Assert.True(secondHandlerCalled.Wait(TimeSpan.FromSeconds(3)));
+            gif1.Dispose();
+
+            ImageAnimator.UpdateFrames();
+        }
+        finally
+        {
+            ImageAnimator.StopAnimate(gif1, signalingHandler);
+            ImageAnimator.StopAnimate(gif2, idleHandler);
+            gif1.Dispose();
+        }
+    }
+
+    private static byte[] CreateTwoFrameGifBytes(byte delayCentiseconds = 3)
     {
         return
         [
@@ -105,12 +146,12 @@ public sealed class ImageAnimatorTests
             0x21, 0xFF, 0x0B,
             0x4E, 0x45, 0x54, 0x53, 0x43, 0x41, 0x50, 0x45, 0x32, 0x2E, 0x30,
             0x03, 0x01, 0x00, 0x00, 0x00,
-            // Frame 0 GCE (delay = 3 centiseconds = 30ms)
-            0x21, 0xF9, 0x04, 0x04, 0x03, 0x00, 0x00, 0x00,
+            // Frame 0 GCE
+            0x21, 0xF9, 0x04, 0x04, delayCentiseconds, 0x00, 0x00, 0x00,
             0x2C, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x02, 0x00, 0x00,
             0x02, 0x02, 0x84, 0x51, 0x00,
-            // Frame 1 GCE (delay = 3 centiseconds = 30ms)
-            0x21, 0xF9, 0x04, 0x04, 0x03, 0x00, 0x00, 0x00,
+            // Frame 1 GCE
+            0x21, 0xF9, 0x04, 0x04, delayCentiseconds, 0x00, 0x00, 0x00,
             0x2C, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x02, 0x00, 0x00,
             0x02, 0x02, 0x8C, 0x53, 0x00,
             0x3B,

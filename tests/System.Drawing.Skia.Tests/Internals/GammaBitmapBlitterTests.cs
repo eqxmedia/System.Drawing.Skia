@@ -1,5 +1,7 @@
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Drawing.Internals;
+using SkiaSharp;
 using Xunit;
 
 namespace System.Drawing.Skia.Tests.Internals;
@@ -96,5 +98,92 @@ public sealed class GammaBitmapBlitterTests
         Color center = dst.GetPixel(8, 8);
         Assert.True(center.B > 150);
         Assert.True(center.G > 100);
+    }
+
+    [Fact]
+    public void TryBlit_DirectEdgeCasesAndMixedBilinearMaskOpacity_CoverAllBranches()
+    {
+        using var rgb565 = new SKBitmap(new SKImageInfo(4, 4, SKColorType.Rgb565, SKAlphaType.Opaque));
+        using var src = new SKBitmap(new SKImageInfo(4, 4, SKColorType.Bgra8888, SKAlphaType.Premul));
+        using var dst = new SKBitmap(new SKImageInfo(8, 8, SKColorType.Bgra8888, SKAlphaType.Premul));
+        using var mask = new SKBitmap(new SKImageInfo(8, 8, SKColorType.Alpha8, SKAlphaType.Premul));
+
+        src.Erase(SKColors.Empty);
+        src.SetPixel(1, 1, new SKColor(220, 40, 20, 255));
+        src.SetPixel(2, 1, new SKColor(20, 200, 60, 180));
+        src.SetPixel(1, 2, new SKColor(40, 60, 240, 200));
+        src.SetPixel(2, 2, new SKColor(240, 220, 20, 255));
+        dst.Erase(new SKColor(30, 40, 50, 255));
+        mask.Erase(new SKColor(0, 0, 0, 128));
+
+        // Non-Bgra8888 returns false.
+        var badFormatReq = new GammaBlitRequest
+        {
+            Source = rgb565,
+            Target = dst,
+            SrcRect = new SKRect(0, 0, 4, 4),
+            DevDstRect = new SKRect(0, 0, 4, 4),
+            ClipBounds = new SKRectI(0, 0, 4, 4),
+            ClipAlphaMask = null,
+            OpacityByte = 255,
+            NearestNeighbor = false,
+        };
+        Assert.False(GammaBitmapBlitter.TryBlit(in badFormatReq));
+
+        // Empty clip returns true immediately.
+        var emptyClipReq = new GammaBlitRequest
+        {
+            Source = src,
+            Target = dst,
+            SrcRect = new SKRect(0, 0, 4, 4),
+            DevDstRect = new SKRect(0, 0, 4, 4),
+            ClipBounds = SKRectI.Empty,
+            ClipAlphaMask = null,
+            OpacityByte = 255,
+            NearestNeighbor = false,
+        };
+        Assert.True(GammaBitmapBlitter.TryBlit(in emptyClipReq));
+
+        // Subpixel-shifted 1:1 size (not integer-aligned) + fractional mask + fractional opacity (< 255) exercises LerpBilinearPremul & CombineAlphaScale.
+        var subpixelBilinearReq = new GammaBlitRequest
+        {
+            Source = src,
+            Target = dst,
+            SrcRect = new SKRect(0, 0, 4, 4),
+            DevDstRect = new SKRect(0.35f, 0.35f, 6.85f, 6.85f),
+            ClipBounds = new SKRectI(0, 0, 8, 8),
+            ClipAlphaMask = mask,
+            OpacityByte = 180,
+            NearestNeighbor = false,
+        };
+        Assert.True(GammaBitmapBlitter.TryBlit(in subpixelBilinearReq));
+        Assert.NotEqual(new SKColor(30, 40, 50, 255), dst.GetPixel(3, 3));
+
+        // Out-of-clip 1:1, Nearest, and Bilinear requests return cleanly without mutating pixels.
+        var outOfClip1To1 = new GammaBlitRequest
+        {
+            Source = src,
+            Target = dst,
+            SrcRect = new SKRect(0, 0, 4, 4),
+            DevDstRect = new SKRect(20, 20, 24, 24),
+            ClipBounds = new SKRectI(0, 0, 8, 8),
+            ClipAlphaMask = null,
+            OpacityByte = 255,
+            NearestNeighbor = false,
+        };
+        Assert.True(GammaBitmapBlitter.TryBlit(in outOfClip1To1));
+
+        var outOfClipNearest = new GammaBlitRequest
+        {
+            Source = src,
+            Target = dst,
+            SrcRect = new SKRect(0, 0, 4, 4),
+            DevDstRect = new SKRect(20, 20, 28, 28),
+            ClipBounds = new SKRectI(0, 0, 8, 8),
+            ClipAlphaMask = null,
+            OpacityByte = 255,
+            NearestNeighbor = true,
+        };
+        Assert.True(GammaBitmapBlitter.TryBlit(in outOfClipNearest));
     }
 }

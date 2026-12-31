@@ -792,4 +792,81 @@ public sealed class GraphicsTests
             }
         }
     }
+
+    [Fact]
+    public void GetContextInfo_RoundedRectangles_TiledDrawImage_AndClipCombineTransitions_Work()
+    {
+        using var bmp = new Bitmap(40, 40);
+        using Graphics g = Graphics.FromImage(bmp, 4f, 6f);
+        g.Clear(Color.White);
+
+        g.GetContextInfo(out PointF offsetOnly);
+        Assert.Equal(4f, offsetOnly.X);
+        Assert.Equal(6f, offsetOnly.Y);
+
+        g.GetContextInfo(out PointF offsetWithClip, out Region? activeClip);
+        Assert.Equal(offsetOnly, offsetWithClip);
+        Assert.NotNull(activeClip);
+        activeClip.Dispose();
+
+#pragma warning disable CS0618 // Exercising obsolete BCL Graphics.GetContextInfo() binary-compatibility contract
+        var legacyInfo = Assert.IsType<object[]>(g.GetContextInfo());
+        Assert.Equal(2, legacyInfo.Length);
+        ((IDisposable)legacyInfo[0]).Dispose();
+        ((IDisposable)legacyInfo[1]).Dispose();
+#pragma warning restore CS0618
+
+        g.ResetTransform();
+
+        // CopyFromScreen with empty block size is a safe no-op on every platform.
+        g.CopyFromScreen(0, 0, 0, 0, Size.Empty, CopyPixelOperation.SourceCopy);
+
+        // Rounded rectangle stroke and fill overloads.
+        using var pen = new Pen(Color.DarkBlue, 2f);
+        g.FillRoundedRectangle(Brushes.LightSkyBlue, new Rectangle(2, 2, 16, 12), new Size(3, 3));
+        g.DrawRoundedRectangle(pen, new Rectangle(2, 2, 16, 12), new Size(3, 3));
+        g.FillRoundedRectangle(Brushes.Coral, new RectangleF(20f, 2f, 16f, 12f), new SizeF(4f, 4f));
+        g.DrawRoundedRectangle(pen, new RectangleF(20f, 2f, 16f, 12f), new SizeF(4f, 4f));
+
+        // Tiled ImageAttributes WrapMode.TileFlipXY + HighQualityBicubic gamma-corrected DrawImage.
+        using var tileSrc = new Bitmap(4, 4);
+        using (Graphics tg = Graphics.FromImage(tileSrc))
+        {
+            tg.Clear(Color.Red);
+            tg.FillRectangle(Brushes.Yellow, 0, 0, 2, 2);
+        }
+
+        using var tileAttrs = new ImageAttributes();
+        tileAttrs.SetWrapMode(WrapMode.TileFlipXY);
+        g.CompositingQuality = CompositingQuality.GammaCorrected;
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.DrawImage(tileSrc, new Rectangle(2, 18, 20, 16), 0, 0, 8, 8, GraphicsUnit.Pixel, tileAttrs);
+
+        // Exercise clip combine transitions across infinite, empty, and finite regions.
+        using var emptyRegion = new Region();
+        emptyRegion.MakeEmpty();
+        using var infRegion = new Region();
+        infRegion.MakeInfinite();
+        using var boxA = new Region(new Rectangle(2, 2, 20, 20));
+        using var boxB = new Region(new Rectangle(10, 10, 20, 20));
+
+        g.SetClip(infRegion, CombineMode.Replace);
+        g.SetClip(infRegion, CombineMode.Intersect);
+        g.SetClip(boxA, CombineMode.Union);
+        g.SetClip(emptyRegion, CombineMode.Replace);
+        g.SetClip(boxA, CombineMode.Intersect);
+        g.SetClip(emptyRegion, CombineMode.Union);
+        g.SetClip(boxA, CombineMode.Union);
+        g.SetClip(infRegion, CombineMode.Union);
+        g.SetClip(boxA, CombineMode.Replace);
+        g.SetClip(emptyRegion, CombineMode.Intersect);
+        g.SetClip(boxA, CombineMode.Complement);
+        g.SetClip(boxA, CombineMode.Replace);
+        g.SetClip(boxB, CombineMode.Xor);
+        g.SetClip(boxB, CombineMode.Exclude);
+        g.SetClip(boxA, CombineMode.Complement);
+        g.Flush();
+
+        Assert.NotEqual(Color.White.ToArgb(), bmp.GetPixel(10, 8).ToArgb());
+    }
 }
