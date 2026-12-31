@@ -1,4 +1,3 @@
-using System.Drawing;
 using System.Drawing.Drawing2D;
 using SkiaSharp;
 using Xunit;
@@ -214,5 +213,30 @@ public sealed class PathGradientBrushTests
         Assert.True(brush.TryGetCachedShader(compensateHalfPixel: false, out SKShader? s3));
         Assert.NotNull(s3);
         Assert.NotSame(s1, s3);
+    }
+
+    [Fact]
+    public void InterpolationColors_DuplicateCenterOffset_PreservesStepTransitionOrder()
+    {
+        using var path = new GraphicsPath();
+        path.AddEllipse(0f, 0f, 40f, 40f);
+        using var brush = new PathGradientBrush(path)
+        {
+            InterpolationColors = new ColorBlend
+            {
+                Positions = [0f, 0.5f, 1f, 1f],
+                Colors = [Color.Black, Color.FromArgb(255, 60, 60, 60), Color.FromArgb(255, 220, 220, 220), Color.Black],
+            },
+        };
+
+        using var bmp = new Bitmap(40, 40);
+        using (Graphics g = Graphics.FromImage(bmp))
+        {
+            g.FillEllipse(brush, 0, 0, 40, 40);
+        }
+
+        // Near the center (pos -> 1 from below), the active stop must be light grey (220), not black (0).
+        Color nearCenter = bmp.GetPixel(21, 20);
+        Assert.True(nearCenter.R > 180, $"Expected light silver near center, got R={nearCenter.R}.");
     }
 }

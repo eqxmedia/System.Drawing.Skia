@@ -859,13 +859,9 @@ public sealed class GraphicsPath : MarshalByRefObject, ICloneable, IDisposable
             return RectangleF.Empty;
         }
 
-        if (matrix is null && pen is null &&
-            PathGeometryHelper.TryComputeExactPolygonBounds(
-                CollectionsMarshal.AsSpan(_points),
-                CollectionsMarshal.AsSpan(_types),
-                out RectangleF polyBounds))
+        if (pen is null)
         {
-            return polyBounds;
+            return ComputeControlPointBounds(CollectionsMarshal.AsSpan(_points), matrix);
         }
 
         SKPath? ownedPath = null;
@@ -883,25 +879,54 @@ public sealed class GraphicsPath : MarshalByRefObject, ICloneable, IDisposable
 
         try
         {
-            SKRect bounds;
-            if (pen is not null)
-            {
-                using SKPaint paint = pen.CreateSKPaint();
-                using var fillPath = new SKPath();
-                paint.GetFillPath(skPath, fillPath);
-                bounds = fillPath.TightBounds;
-            }
-            else
-            {
-                bounds = skPath.TightBounds;
-            }
-
+            using SKPaint paint = pen.CreateSKPaint();
+            using var fillPath = new SKPath();
+            paint.GetFillPath(skPath, fillPath);
+            SKRect bounds = fillPath.TightBounds;
             return new RectangleF(bounds.Left, bounds.Top, bounds.Width, bounds.Height);
         }
         finally
         {
             ownedPath?.Dispose();
         }
+    }
+
+    private static RectangleF ComputeControlPointBounds(ReadOnlySpan<PointF> points, Matrix? matrix)
+    {
+        if (matrix is null)
+        {
+            float minX = points[0].X;
+            float minY = points[0].Y;
+            float maxX = minX;
+            float maxY = minY;
+            for (int i = 1; i < points.Length; i++)
+            {
+                PointF p = points[i];
+                minX = MathF.Min(minX, p.X);
+                minY = MathF.Min(minY, p.Y);
+                maxX = MathF.Max(maxX, p.X);
+                maxY = MathF.Max(maxY, p.Y);
+            }
+
+            return new RectangleF(minX, minY, maxX - minX, maxY - minY);
+        }
+
+        SKMatrix skMatrix = matrix.ToSKMatrix();
+        SKPoint first = skMatrix.MapPoint(points[0].X, points[0].Y);
+        float tMinX = first.X;
+        float tMinY = first.Y;
+        float tMaxX = tMinX;
+        float tMaxY = tMinY;
+        for (int i = 1; i < points.Length; i++)
+        {
+            SKPoint mapped = skMatrix.MapPoint(points[i].X, points[i].Y);
+            tMinX = MathF.Min(tMinX, mapped.X);
+            tMinY = MathF.Min(tMinY, mapped.Y);
+            tMaxX = MathF.Max(tMaxX, mapped.X);
+            tMaxY = MathF.Max(tMaxY, mapped.Y);
+        }
+
+        return new RectangleF(tMinX, tMinY, tMaxX - tMinX, tMaxY - tMinY);
     }
 
     /// <summary>Converts each curve in this path into a sequence of connected line segments.</summary>

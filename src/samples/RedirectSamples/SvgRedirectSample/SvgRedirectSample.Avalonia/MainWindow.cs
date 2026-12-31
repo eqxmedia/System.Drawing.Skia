@@ -22,7 +22,9 @@ internal sealed class MainWindow : Window
 
     private readonly SkiaDrawingLoadContext _skiaContext;
     private readonly SvgPluginHost _svgHost;
+    private readonly Dictionary<string, string> _bundledSvgFiles;
     private readonly ComboBox _sceneSelector;
+    private readonly ComboBox _fileSelector;
     private readonly Button _playPauseButton;
     private readonly Button _paletteButton;
     private readonly TextBlock _paramLabel;
@@ -51,15 +53,27 @@ internal sealed class MainWindow : Window
         _skiaContext = new SkiaDrawingLoadContext(pluginPath, facadePath);
         Assembly pluginAssembly = _skiaContext.LoadFromAssemblyPath(pluginPath);
         _svgHost = new SvgPluginHost(pluginAssembly);
+        _bundledSvgFiles = DiscoverBundledSvgFiles();
 
         _sceneSelector = new ComboBox
         {
             ItemsSource = s_sceneNames,
             SelectedIndex = 0,
-            Width = 240,
+            Width = 220,
             VerticalAlignment = VerticalAlignment.Center
         };
         _sceneSelector.SelectionChanged += (_, _) => OnSceneChanged();
+
+        string[] fileItems = ["(Custom / Default SVG)", .. _bundledSvgFiles.Keys];
+        _fileSelector = new ComboBox
+        {
+            ItemsSource = fileItems,
+            SelectedIndex = 0,
+            Width = 220,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsVisible = _bundledSvgFiles.Count > 0
+        };
+        _fileSelector.SelectionChanged += (_, _) => OnSampleFileSelected();
 
         _playPauseButton = new Button
         {
@@ -134,6 +148,7 @@ internal sealed class MainWindow : Window
                         Foreground = new SolidColorBrush(Color.FromRgb(30, 41, 59))
                     },
                     _sceneSelector,
+                    _fileSelector,
                     _playPauseButton,
                     _paletteButton,
                     _paramLabel,
@@ -241,6 +256,62 @@ internal sealed class MainWindow : Window
     {
         _editorPane.IsVisible = _sceneSelector.SelectedIndex == 4;
         RenderCurrentScene();
+    }
+
+    private void OnSampleFileSelected()
+    {
+        if (_fileSelector.SelectedItem is not string selected)
+        {
+            return;
+        }
+
+        if (_bundledSvgFiles.TryGetValue(selected, out string? filePath) && File.Exists(filePath))
+        {
+            string markup = File.ReadAllText(filePath);
+            if (_sceneSelector.SelectedIndex != 4)
+            {
+                _sceneSelector.SelectedIndex = 4;
+            }
+
+            _svgEditor.Text = markup;
+            return;
+        }
+
+        if (_sceneSelector.SelectedIndex == 4)
+        {
+            _svgEditor.Text = _svgHost.GetDefaultCustomSvg();
+        }
+    }
+
+    private static Dictionary<string, string> DiscoverBundledSvgFiles()
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        string[] candidateDirs =
+        [
+            Path.Combine(AppContext.BaseDirectory, "svg"),
+            Path.Combine(Directory.GetCurrentDirectory(), "svg"),
+        ];
+
+        foreach (string dir in candidateDirs)
+        {
+            if (!Directory.Exists(dir))
+            {
+                continue;
+            }
+
+            foreach (string path in Directory.GetFiles(dir, "*.svg").OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase))
+            {
+                string name = Path.GetFileName(path);
+                result.TryAdd(name, path);
+            }
+
+            if (result.Count > 0)
+            {
+                break;
+            }
+        }
+
+        return result;
     }
 
     private void RenderCurrentScene()

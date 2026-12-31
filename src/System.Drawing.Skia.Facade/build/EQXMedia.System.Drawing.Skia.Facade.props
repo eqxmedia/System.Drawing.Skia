@@ -1,0 +1,9 @@
+<Project>
+  <PropertyGroup Condition="'$(SystemDrawingSkiaFacadeEnabled)' == ''">
+    <SystemDrawingSkiaFacadeEnabled>true</SystemDrawingSkiaFacadeEnabled>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(SystemDrawingSkiaFacadeEnabled)' == 'true'">
+    <PackageConflictPreferredPackages>EQXMedia.System.Drawing.Skia.Facade;$(PackageConflictPreferredPackages)</PackageConflictPreferredPackages>
+  </PropertyGroup>
+</Project>

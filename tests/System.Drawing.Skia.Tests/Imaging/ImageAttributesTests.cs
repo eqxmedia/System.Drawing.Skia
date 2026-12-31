@@ -306,6 +306,46 @@ public sealed class ImageAttributesTests
         Assert.Null(attrs.GetCachedBitmapColorFilter());
     }
 
+    [Fact]
+    public void TryGetPureOpacity_DetectsPureAlphaScaleAndRejectsOtherEffects()
+    {
+        using var attrs = new ImageAttributes();
+        Assert.True(attrs.TryGetPureOpacity(out float opDefault));
+        Assert.Equal(1f, opDefault);
+
+        attrs.SetColorMatrix(new ColorMatrix { Matrix33 = 0.35f });
+        Assert.True(attrs.TryGetPureOpacity(out float opScaled));
+        Assert.Equal(0.35f, opScaled, 3);
+
+        // NoOp bypasses matrix and yields opacity 1.
+        attrs.SetNoOp();
+        Assert.True(attrs.TryGetPureOpacity(out float opNoOp));
+        Assert.Equal(1f, opNoOp);
+        attrs.ClearNoOp();
+
+        // SkipGrays mode cannot be reduced to a uniform opacity multiplier.
+        attrs.SetColorMatrix(new ColorMatrix { Matrix33 = 0.5f }, ColorMatrixFlag.SkipGrays);
+        Assert.False(attrs.TryGetPureOpacity(out _));
+
+        // Translation offset in matrix is not pure opacity.
+        attrs.SetColorMatrix(new ColorMatrix { Matrix33 = 0.5f, Matrix40 = 0.2f });
+        Assert.False(attrs.TryGetPureOpacity(out _));
+
+        // Additional pipeline stages (gamma, threshold, color key, remap, output channel) reject pure opacity.
+        attrs.ClearColorMatrix();
+        attrs.SetGamma(1.5f);
+        Assert.False(attrs.TryGetPureOpacity(out _));
+        attrs.ClearGamma();
+
+        attrs.SetThreshold(0.5f);
+        Assert.False(attrs.TryGetPureOpacity(out _));
+        attrs.ClearThreshold();
+
+        attrs.SetColorKey(Color.Black, Color.Black);
+        Assert.False(attrs.TryGetPureOpacity(out _));
+        attrs.ClearColorKey();
+    }
+
     private static Bitmap CreateSolidBitmap(int width, int height, Color color)
     {
         var bmp = new Bitmap(width, height);

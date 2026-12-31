@@ -24,6 +24,15 @@ internal static class SkiaFontFallbackRegistry
     private static SKTypeface? s_boldTypeface;
     private static int s_hasSystemFonts = -1;
 
+    internal static string GenericSansSerifFamilyName { get; } =
+        ResolveFirstInstalledFamily(["Microsoft Sans Serif", "Liberation Sans", "DejaVu Sans", "Arial"], "DejaVu Sans");
+
+    internal static string GenericSerifFamilyName { get; } =
+        ResolveFirstInstalledFamily(["Times New Roman", "Liberation Serif", "DejaVu Serif"], "DejaVu Serif");
+
+    internal static string GenericMonospaceFamilyName { get; } =
+        ResolveFirstInstalledFamily(["Courier New", "Liberation Mono", "DejaVu Sans Mono"], "DejaVu Sans Mono");
+
     internal static void RegisterFallbackFontBytes(byte[] regularFontBytes, byte[]? boldFontBytes = null)
     {
         ArgumentNullException.ThrowIfNull(regularFontBytes);
@@ -95,7 +104,10 @@ internal static class SkiaFontFallbackRegistry
             SKTypeface? resolved = null;
             if (!OperatingSystem.IsBrowser() && (s_regularTypeface is null || HasSystemFonts()))
             {
-                resolved = SKTypeface.FromFamilyName(key.FamilyName, skStyle)
+                SKFontManager fontMgr = SKFontManager.Default;
+                resolved = fontMgr.MatchFamily(key.FamilyName, skStyle)
+                    ?? fontMgr.MatchFamily(defaultSansSerifFamily, skStyle)
+                    ?? SKTypeface.FromFamilyName(key.FamilyName, skStyle)
                     ?? SKTypeface.FromFamilyName(defaultSansSerifFamily, skStyle);
             }
 
@@ -133,6 +145,26 @@ internal static class SkiaFontFallbackRegistry
         bool hasFonts = SKFontManager.Default.FontFamilyCount > 0;
         Volatile.Write(ref s_hasSystemFonts, hasFonts ? 1 : 0);
         return hasFonts;
+    }
+
+    private static string ResolveFirstInstalledFamily(ReadOnlySpan<string> candidates, string fallback)
+    {
+        if (OperatingSystem.IsBrowser() || !HasSystemFonts())
+        {
+            return fallback;
+        }
+
+        SKFontManager fontMgr = SKFontManager.Default;
+        for (int i = 0; i < candidates.Length; i++)
+        {
+            using SKTypeface? matched = fontMgr.MatchFamily(candidates[i]);
+            if (matched is not null)
+            {
+                return candidates[i];
+            }
+        }
+
+        return fallback;
     }
 
     private static SKTypeface? CreateTypefaceFromBytes(byte[] fontBytes)

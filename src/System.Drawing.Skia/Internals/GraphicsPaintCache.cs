@@ -37,25 +37,40 @@ internal sealed class GraphicsPaintCache : IDisposable
         bool allowGammaCompositing,
         out bool ownsPaint)
     {
-        bool isSourceCopy = compositingMode == CompositingMode.SourceCopy;
+        var context = new FillPaintContext(
+            isAntialias,
+            compensateHalfPixel,
+            new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None),
+            compositingMode,
+            gammaCompositingEnabled,
+            allowGammaCompositing);
+        return AcquireFillPaint(brush, in context, out ownsPaint);
+    }
+
+    public SKPaint AcquireFillPaint(
+        Brush brush,
+        in FillPaintContext context,
+        out bool ownsPaint)
+    {
+        bool isSourceCopy = context.CompositingMode == CompositingMode.SourceCopy;
         SKBlendMode blendMode = isSourceCopy ? SKBlendMode.Src : SKBlendMode.SrcOver;
-        SKBlender? gammaBlender = !isSourceCopy && allowGammaCompositing && brush.HasTranslucentColors && gammaCompositingEnabled
+        SKBlender? gammaBlender = !isSourceCopy && context.AllowGammaCompositing && brush.HasTranslucentColors && context.GammaCompositingEnabled
             ? GammaCompositingHelper.SrcOverBlender
             : null;
         if (brush is SolidBrush solidBrush)
         {
             ownsPaint = false;
-            return AcquireReusableSolidFillPaint(solidBrush.Color.ToSKColor(), isAntialias, blendMode, gammaBlender);
+            return AcquireReusableSolidFillPaint(solidBrush.Color.ToSKColor(), context.IsAntialias, blendMode, gammaBlender);
         }
 
-        if (brush.TryGetCachedShader(compensateHalfPixel, out SKShader? cachedShader) && cachedShader is not null)
+        if (brush.TryGetCachedShader(context.CompensateHalfPixel, out SKShader? cachedShader) && cachedShader is not null)
         {
             ownsPaint = false;
-            return AcquireReusableShaderFillPaint(cachedShader, isAntialias, blendMode, gammaBlender);
+            return AcquireReusableShaderFillPaint(cachedShader, context.IsAntialias, blendMode, gammaBlender);
         }
 
         ownsPaint = true;
-        return CreateNonSolidFillPaint(brush, isAntialias, compensateHalfPixel, isSourceCopy, gammaBlender);
+        return CreateNonSolidFillPaint(brush, in context, isSourceCopy, gammaBlender);
     }
 
     public SKPaint AcquireStrokePaint(
@@ -172,18 +187,17 @@ internal sealed class GraphicsPaintCache : IDisposable
 
     private static SKPaint CreateNonSolidFillPaint(
         Brush brush,
-        bool isAntialias,
-        bool compensateHalfPixel,
+        in FillPaintContext context,
         bool isSourceCopy,
         SKBlender? gammaBlender)
     {
         SKPaint created = brush switch
         {
-            HatchBrush hatchBrush => hatchBrush.CreateSKPaint(compensateHalfPixel),
-            TextureBrush textureBrush => textureBrush.CreateSKPaint(compensateHalfPixel),
+            HatchBrush hatchBrush => hatchBrush.CreateSKPaint(context.CompensateHalfPixel),
+            TextureBrush textureBrush => textureBrush.CreateSKPaint(context.CompensateHalfPixel, context.Sampling),
             _ => brush.CreateSKPaint(),
         };
-        created.IsAntialias = isAntialias;
+        created.IsAntialias = context.IsAntialias;
         ApplyCreatedCompositing(created, isSourceCopy, gammaBlender);
         return created;
     }

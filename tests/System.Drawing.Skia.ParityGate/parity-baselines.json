@@ -6,92 +6,92 @@
   "Suites": {
     "DrawingShowcase": {
       "AvgParityPercent": 97.34,
-      "MedianSpeedRatio": 0.32,
+      "MedianSpeedRatio": 0.35,
       "Scenes": {
         "enterprise-dashboard": {
           "ParityPercent": 96.24,
           "MatchLevel": "Excellent Parity",
-          "SpeedRatio": 0.43
+          "SpeedRatio": 0.44
         },
         "enterprise-gauge": {
           "ParityPercent": 98.74,
           "MatchLevel": "Near-Identical",
-          "SpeedRatio": 0.37
+          "SpeedRatio": 0.4
         },
         "enterprise-blueprint": {
           "ParityPercent": 98.52,
           "MatchLevel": "Near-Identical",
-          "SpeedRatio": 0.25
+          "SpeedRatio": 0.3
         },
         "primitives-pens": {
           "ParityPercent": 98.76,
           "MatchLevel": "Near-Identical",
-          "SpeedRatio": 0.24
+          "SpeedRatio": 0.27
         },
         "curves-splines": {
           "ParityPercent": 98.77,
           "MatchLevel": "Near-Identical",
-          "SpeedRatio": 0.23
+          "SpeedRatio": 0.25
         },
         "brushes-gradients": {
           "ParityPercent": 99.69,
           "MatchLevel": "Near-Identical",
-          "SpeedRatio": 0.42
+          "SpeedRatio": 0.38
         },
         "brushes-hatch-texture": {
           "ParityPercent": 98.11,
           "MatchLevel": "Near-Identical",
-          "SpeedRatio": 0.3
+          "SpeedRatio": 0.29
         },
         "paths-studio": {
           "ParityPercent": 97.45,
           "MatchLevel": "Excellent Parity",
-          "SpeedRatio": 0.31
+          "SpeedRatio": 0.35
         },
         "regions-clipping": {
           "ParityPercent": 99.12,
           "MatchLevel": "Near-Identical",
-          "SpeedRatio": 0.27
+          "SpeedRatio": 0.25
         },
         "transforms-matrix": {
           "ParityPercent": 98.26,
           "MatchLevel": "Near-Identical",
-          "SpeedRatio": 0.36
+          "SpeedRatio": 0.31
         },
         "typography-layout": {
           "ParityPercent": 96.08,
           "MatchLevel": "Excellent Parity",
-          "SpeedRatio": 0.32
+          "SpeedRatio": 0.43
         },
         "typography-bidi-vertical": {
           "ParityPercent": 97.24,
           "MatchLevel": "Excellent Parity",
-          "SpeedRatio": 0.32
+          "SpeedRatio": 0.36
         },
         "imaging-bitmap-ops": {
           "ParityPercent": 96.39,
           "MatchLevel": "Excellent Parity",
-          "SpeedRatio": 0.28
+          "SpeedRatio": 0.26
         },
         "imaging-multiframe-tiff": {
           "ParityPercent": 97.43,
           "MatchLevel": "Excellent Parity",
-          "SpeedRatio": 0.38
+          "SpeedRatio": 0.4
         },
         "imaging-metafiles": {
           "ParityPercent": 95.28,
           "MatchLevel": "Excellent Parity",
-          "SpeedRatio": 0.61
+          "SpeedRatio": 0.67
         },
         "imaging-effects": {
           "ParityPercent": 97.89,
           "MatchLevel": "Excellent Parity",
-          "SpeedRatio": 0.32
+          "SpeedRatio": 0.35
         },
         "imaging-attributes": {
           "ParityPercent": 93.54,
           "MatchLevel": "High Parity",
-          "SpeedRatio": 0.35
+          "SpeedRatio": 0.41
         },
         "printing-buffering": {
           "ParityPercent": 93.33,
@@ -107,83 +107,83 @@
     },
     "TypographyStudio": {
       "AvgParityPercent": 96.79,
-      "MedianSpeedRatio": 0.45,
+      "MedianSpeedRatio": 0.47,
       "Scenes": {
         "font-anatomy": {
           "ParityPercent": 95.91,
           "MatchLevel": "Excellent Parity",
-          "SpeedRatio": 0.41
+          "SpeedRatio": 0.44
         },
         "hinting-rasterization": {
           "ParityPercent": 95.37,
           "MatchLevel": "Excellent Parity",
-          "SpeedRatio": 0.48
+          "SpeedRatio": 0.55
         },
         "editorial-multicolumn": {
           "ParityPercent": 99.44,
           "MatchLevel": "Near-Identical",
-          "SpeedRatio": 0.44
+          "SpeedRatio": 0.94
         },
         "alignment-trimming-hotkeys": {
           "ParityPercent": 97.86,
           "MatchLevel": "Excellent Parity",
-          "SpeedRatio": 0.45
+          "SpeedRatio": 0.35
         },
         "character-ranges": {
           "ParityPercent": 96.74,
           "MatchLevel": "Excellent Parity",
-          "SpeedRatio": 0.57
+          "SpeedRatio": 0.47
         },
         "tabular-tabstops": {
           "ParityPercent": 97.46,
           "MatchLevel": "Excellent Parity",
-          "SpeedRatio": 0.33
+          "SpeedRatio": 0.38
         },
         "vector-path-typography": {
           "ParityPercent": 95.82,
           "MatchLevel": "Excellent Parity",
-          "SpeedRatio": 0.61
+          "SpeedRatio": 0.57
         },
         "brush-clipped-text": {
           "ParityPercent": 96.46,
           "MatchLevel": "Excellent Parity",
-          "SpeedRatio": 0.71
+          "SpeedRatio": 0.75
         },
         "transformed-curved-text": {
           "ParityPercent": 96.79,
           "MatchLevel": "Excellent Parity",
-          "SpeedRatio": 0.42
+          "SpeedRatio": 0.47
         },
         "international-bidi-vertical": {
           "ParityPercent": 96,
           "MatchLevel": "Excellent Parity",
-          "SpeedRatio": 0.35
+          "SpeedRatio": 0.46
         }
       }
     },
     "WeatherDashboard": {
-      "AvgParityPercent": 93.87,
-      "MedianSpeedRatio": 0.69,
+      "AvgParityPercent": 93.75,
+      "MedianSpeedRatio": 0.7,
       "Scenes": {
         "amsterdam": {
-          "ParityPercent": 93.95,
+          "ParityPercent": 93.83,
+          "MatchLevel": "High Parity",
+          "SpeedRatio": 0.73
+        },
+        "newyork": {
+          "ParityPercent": 93.76,
+          "MatchLevel": "High Parity",
+          "SpeedRatio": 0.7
+        },
+        "tokyo": {
+          "ParityPercent": 93.82,
           "MatchLevel": "High Parity",
           "SpeedRatio": 0.69
         },
-        "newyork": {
-          "ParityPercent": 93.87,
-          "MatchLevel": "High Parity",
-          "SpeedRatio": 0.66
-        },
-        "tokyo": {
-          "ParityPercent": 93.93,
-          "MatchLevel": "High Parity",
-          "SpeedRatio": 0.68
-        },
         "reykjavik": {
-          "ParityPercent": 93.73,
+          "ParityPercent": 93.61,
           "MatchLevel": "High Parity",
-          "SpeedRatio": 0.71
+          "SpeedRatio": 0.64
         }
       }
     },
@@ -194,115 +194,1010 @@
         "harmonic-signal": {
           "ParityPercent": 95.92,
           "MatchLevel": "Excellent Parity",
-          "SpeedRatio": 0.87
+          "SpeedRatio": 0.78
         },
         "quarterly-bar-chart": {
           "ParityPercent": 97.37,
           "MatchLevel": "Excellent Parity",
-          "SpeedRatio": 0.67
+          "SpeedRatio": 0.66
         },
         "telemetry-scatter": {
           "ParityPercent": 95.43,
           "MatchLevel": "Excellent Parity",
-          "SpeedRatio": 0.71
+          "SpeedRatio": 0.7
         },
         "multi-axis-radar": {
           "ParityPercent": 94.36,
           "MatchLevel": "High Parity",
-          "SpeedRatio": 0.71
+          "SpeedRatio": 0.76
         },
         "platform-donut-pie": {
           "ParityPercent": 98.16,
           "MatchLevel": "Near-Identical",
-          "SpeedRatio": 0.69
+          "SpeedRatio": 0.72
         },
         "interference-heatmap": {
           "ParityPercent": 98.78,
           "MatchLevel": "Near-Identical",
-          "SpeedRatio": 0.77
+          "SpeedRatio": 0.71
         },
         "financial-candlesticks": {
           "ParityPercent": 97.61,
           "MatchLevel": "Excellent Parity",
-          "SpeedRatio": 0.83
+          "SpeedRatio": 0.86
         },
         "radial-kpi-gauges": {
           "ParityPercent": 97.96,
           "MatchLevel": "Excellent Parity",
-          "SpeedRatio": 0.73
+          "SpeedRatio": 0.6
         }
       }
     },
     "SvgRedirectSample": {
-      "AvgParityPercent": 97.6,
-      "MedianSpeedRatio": 0.66,
+      "AvgParityPercent": 98.78,
+      "MedianSpeedRatio": 0.53,
       "Scenes": {
         "isometric-cloud-topology": {
           "ParityPercent": 97.19,
           "MatchLevel": "Excellent Parity",
-          "SpeedRatio": 0.91
+          "SpeedRatio": 0.59
         },
         "precision-telemetry-gauge": {
           "ParityPercent": 98.17,
           "MatchLevel": "Near-Identical",
-          "SpeedRatio": 0.43
+          "SpeedRatio": 0.36
         },
         "parametric-vector-mandala": {
-          "ParityPercent": 97.81,
-          "MatchLevel": "Excellent Parity",
-          "SpeedRatio": 0.53
+          "ParityPercent": 98.43,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.55
         },
         "architectural-cad-schematic": {
           "ParityPercent": 97.22,
           "MatchLevel": "Excellent Parity",
+          "SpeedRatio": 0.57
+        },
+        "svg-410": {
+          "ParityPercent": 99.12,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.33
+        },
+        "svg-aa": {
+          "ParityPercent": 99.24,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.45
+        },
+        "svg-acid": {
+          "ParityPercent": 98.35,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.47
+        },
+        "svg-adobe": {
+          "ParityPercent": 99.33,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.4
+        },
+        "svg-AJ_Digital_Camera": {
+          "ParityPercent": 97.42,
+          "MatchLevel": "Excellent Parity",
+          "SpeedRatio": 0.73
+        },
+        "svg-alphachannel": {
+          "ParityPercent": 99.63,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.63
+        },
+        "svg-android": {
+          "ParityPercent": 99.37,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.54
+        },
+        "svg-atom": {
+          "ParityPercent": 98.08,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.46
+        },
+        "svg-basura": {
+          "ParityPercent": 98.74,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.84
+        },
+        "svg-beacon": {
+          "ParityPercent": 99.57,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.4
+        },
+        "svg-betterplace": {
+          "ParityPercent": 99.61,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.55
+        },
+        "svg-bozo": {
+          "ParityPercent": 98.62,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.55
+        },
+        "svg-bzr": {
+          "ParityPercent": 99.1,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.38
+        },
+        "svg-bzrfeed": {
+          "ParityPercent": 98.68,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.4
+        },
+        "svg-ca": {
+          "ParityPercent": 98.8,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.45
+        },
+        "svg-car": {
+          "ParityPercent": 96.08,
+          "MatchLevel": "Excellent Parity",
+          "SpeedRatio": 0.99
+        },
+        "svg-cartman": {
+          "ParityPercent": 98.47,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.34
+        },
+        "svg-caution": {
+          "ParityPercent": 98.85,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.43
+        },
+        "svg-cc": {
+          "ParityPercent": 99.03,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.37
+        },
+        "svg-ch": {
+          "ParityPercent": 99.65,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.53
+        },
+        "svg-check": {
+          "ParityPercent": 99.58,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.62
+        },
+        "svg-circles1": {
+          "ParityPercent": 98.72,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 1.15
+        },
+        "svg-clippath": {
+          "ParityPercent": 99.94,
+          "MatchLevel": "Bit-Exact",
           "SpeedRatio": 0.79
+        },
+        "svg-compass": {
+          "ParityPercent": 98.91,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.47
+        },
+        "svg-compuserver_msn_Ford_Focus": {
+          "ParityPercent": 95.71,
+          "MatchLevel": "Excellent Parity",
+          "SpeedRatio": 0.85
+        },
+        "svg-copyleft": {
+          "ParityPercent": 99.01,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.56
+        },
+        "svg-copyright": {
+          "ParityPercent": 98.97,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.48
+        },
+        "svg-couch": {
+          "ParityPercent": 98.98,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.32
+        },
+        "svg-couchdb": {
+          "ParityPercent": 99.01,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.21
+        },
+        "svg-cygwin": {
+          "ParityPercent": 99.49,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.56
+        },
+        "svg-debian": {
+          "ParityPercent": 99.17,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.63
+        },
+        "svg-dh": {
+          "ParityPercent": 99.51,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.4
+        },
+        "svg-digg": {
+          "ParityPercent": 99.18,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.37
+        },
+        "svg-displayWebStats": {
+          "ParityPercent": 94.12,
+          "MatchLevel": "High Parity",
+          "SpeedRatio": 0.51
+        },
+        "svg-dojo": {
+          "ParityPercent": 98.45,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.82
+        },
+        "svg-dst": {
+          "ParityPercent": 99.66,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.78
+        },
+        "svg-duck": {
+          "ParityPercent": 98.98,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.61
+        },
+        "svg-duke": {
+          "ParityPercent": 99.1,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.59
+        },
+        "svg-dukechain": {
+          "ParityPercent": 98.73,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.55
+        },
+        "svg-easypeasy": {
+          "ParityPercent": 98.65,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.41
+        },
+        "svg-eee": {
+          "ParityPercent": 97.89,
+          "MatchLevel": "Excellent Parity",
+          "SpeedRatio": 0.37
+        },
+        "svg-eff": {
+          "ParityPercent": 99.14,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.41
+        },
+        "svg-erlang": {
+          "ParityPercent": 99.25,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.4
+        },
+        "svg-evol": {
+          "ParityPercent": 98.81,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.51
+        },
+        "svg-facebook": {
+          "ParityPercent": 99.7,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.36
+        },
+        "svg-faux-art": {
+          "ParityPercent": 99.08,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.65
+        },
+        "svg-fb": {
+          "ParityPercent": 99.21,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.5
+        },
+        "svg-feed": {
+          "ParityPercent": 99.3,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.31
+        },
+        "svg-feedsync": {
+          "ParityPercent": 99.37,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.39
+        },
+        "svg-fsm": {
+          "ParityPercent": 98.27,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.36
+        },
+        "svg-gaussian1": {
+          "ParityPercent": 99.85,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 1.09
+        },
+        "svg-gaussian2": {
+          "ParityPercent": 99.93,
+          "MatchLevel": "Bit-Exact",
+          "SpeedRatio": 0.54
+        },
+        "svg-gaussian3": {
+          "ParityPercent": 99.54,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 1.04
+        },
+        "svg-gcheck": {
+          "ParityPercent": 98.85,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.55
+        },
+        "svg-genshi": {
+          "ParityPercent": 99.55,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.69
+        },
+        "svg-git": {
+          "ParityPercent": 99.54,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.55
+        },
+        "svg-gnome2": {
+          "ParityPercent": 99.24,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.69
+        },
+        "svg-google": {
+          "ParityPercent": 99.16,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.63
+        },
+        "svg-gpg": {
+          "ParityPercent": 98.95,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.65
+        },
+        "svg-gump-bench": {
+          "ParityPercent": 99.11,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.48
+        },
+        "svg-heart": {
+          "ParityPercent": 99.19,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.57
+        },
+        "svg-heliocentric": {
+          "ParityPercent": 94.51,
+          "MatchLevel": "High Parity",
+          "SpeedRatio": 0.44
+        },
+        "svg-hg0": {
+          "ParityPercent": 98.39,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.28
+        },
+        "svg-http": {
+          "ParityPercent": 98.78,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.45
+        },
+        "svg-ibm": {
+          "ParityPercent": 98.4,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.66
+        },
+        "svg-ie-lock": {
+          "ParityPercent": 98.45,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.38
+        },
+        "svg-ielock": {
+          "ParityPercent": 98.84,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.38
+        },
+        "svg-ietf": {
+          "ParityPercent": 98.43,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.48
+        },
+        "svg-image": {
+          "ParityPercent": 99.84,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.96
+        },
+        "svg-instiki": {
+          "ParityPercent": 94.48,
+          "MatchLevel": "High Parity",
+          "SpeedRatio": 0.51
+        },
+        "svg-integral": {
+          "ParityPercent": 99.66,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.86
+        },
+        "svg-intertwingly": {
+          "ParityPercent": 98.48,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.99
+        },
+        "svg-irony": {
+          "ParityPercent": 99.67,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.69
+        },
+        "svg-italian-flag": {
+          "ParityPercent": 98.83,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.13
+        },
+        "svg-iw": {
+          "ParityPercent": 99.56,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.49
+        },
+        "svg-jabber": {
+          "ParityPercent": 99.27,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.5
+        },
+        "svg-jquery": {
+          "ParityPercent": 99.39,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.45
+        },
+        "svg-json": {
+          "ParityPercent": 99.24,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.44
+        },
+        "svg-jsonatom": {
+          "ParityPercent": 98.48,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.37
+        },
+        "svg-juanmontoya_lingerie": {
+          "ParityPercent": 98.04,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 1.04
+        },
+        "svg-legal": {
+          "ParityPercent": 98.89,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.54
+        },
+        "svg-lineargradient1": {
+          "ParityPercent": 99.77,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.56
+        },
+        "svg-lineargradient2": {
+          "ParityPercent": 99.77,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.58
+        },
+        "svg-lineargradient3": {
+          "ParityPercent": 99.96,
+          "MatchLevel": "Bit-Exact",
+          "SpeedRatio": 0.67
+        },
+        "svg-lineargradient4": {
+          "ParityPercent": 99.96,
+          "MatchLevel": "Bit-Exact",
+          "SpeedRatio": 0.68
+        },
+        "svg-m": {
+          "ParityPercent": 99.13,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.41
+        },
+        "svg-mac": {
+          "ParityPercent": 99.51,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.57
+        },
+        "svg-mail": {
+          "ParityPercent": 99.32,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.8
+        },
+        "svg-mars": {
+          "ParityPercent": 99.42,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.57
+        },
+        "svg-masking-path-04-b": {
+          "ParityPercent": 98.14,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 1.13
+        },
+        "svg-mememe": {
+          "ParityPercent": 98.93,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 1.27
+        },
+        "svg-microformat": {
+          "ParityPercent": 99.15,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.35
+        },
+        "svg-mono": {
+          "ParityPercent": 99.82,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.28
+        },
+        "svg-moonlight": {
+          "ParityPercent": 99.12,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.37
+        },
+        "svg-mozilla": {
+          "ParityPercent": 97.86,
+          "MatchLevel": "Excellent Parity",
+          "SpeedRatio": 0.32
+        },
+        "svg-msft": {
+          "ParityPercent": 99.08,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.34
+        },
+        "svg-msie": {
+          "ParityPercent": 99.04,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.45
+        },
+        "svg-mt": {
+          "ParityPercent": 99.53,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.51
+        },
+        "svg-mudflap": {
+          "ParityPercent": 99.55,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.55
+        },
+        "svg-myspace": {
+          "ParityPercent": 99.43,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.56
+        },
+        "svg-mysvg": {
+          "ParityPercent": 99.5,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.82
+        },
+        "svg-no": {
+          "ParityPercent": 99.63,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.42
+        },
+        "svg-ny1": {
+          "ParityPercent": 93.45,
+          "MatchLevel": "High Parity",
+          "SpeedRatio": 0.57
+        },
+        "svg-obama": {
+          "ParityPercent": 98.96,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.54
+        },
+        "svg-odf": {
+          "ParityPercent": 99.29,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.41
+        },
+        "svg-open-clipart": {
+          "ParityPercent": 98.81,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 1.09
+        },
+        "svg-openid": {
+          "ParityPercent": 99.6,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.62
+        },
+        "svg-opensearch": {
+          "ParityPercent": 98.9,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.71
+        },
+        "svg-openweb": {
+          "ParityPercent": 99.44,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.38
+        },
+        "svg-opera": {
+          "ParityPercent": 99.1,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.58
+        },
+        "svg-osa": {
+          "ParityPercent": 98.76,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.54
+        },
+        "svg-osi": {
+          "ParityPercent": 99.15,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.39
+        },
+        "svg-padlock": {
+          "ParityPercent": 99.03,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.42
+        },
+        "svg-patch": {
+          "ParityPercent": 98.79,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 1.35
+        },
+        "svg-paths-data-08-t": {
+          "ParityPercent": 97.3,
+          "MatchLevel": "Excellent Parity",
+          "SpeedRatio": 0.71
+        },
+        "svg-paths-data-09-t": {
+          "ParityPercent": 97.5,
+          "MatchLevel": "Excellent Parity",
+          "SpeedRatio": 0.54
+        },
+        "svg-pdftk": {
+          "ParityPercent": 99.03,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.46
+        },
+        "svg-pencil": {
+          "ParityPercent": 99.87,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 1
+        },
+        "svg-penrose-staircase": {
+          "ParityPercent": 97.81,
+          "MatchLevel": "Excellent Parity",
+          "SpeedRatio": 0.32
+        },
+        "svg-penrose-tiling": {
+          "ParityPercent": 97.93,
+          "MatchLevel": "Excellent Parity",
+          "SpeedRatio": 0.55
+        },
+        "svg-photos": {
+          "ParityPercent": 100,
+          "MatchLevel": "Bit-Exact",
+          "SpeedRatio": 0.51
+        },
+        "svg-php": {
+          "ParityPercent": 98.19,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.29
+        },
+        "svg-poi": {
+          "ParityPercent": 99.26,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.45
+        },
+        "svg-preserveAspectRatio": {
+          "ParityPercent": 95.07,
+          "MatchLevel": "Excellent Parity",
+          "SpeedRatio": 0.48
+        },
+        "svg-pservers-grad-03-b": {
+          "ParityPercent": 95.95,
+          "MatchLevel": "Excellent Parity",
+          "SpeedRatio": 0.55
+        },
+        "svg-pull": {
+          "ParityPercent": 99.26,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.56
+        },
+        "svg-python": {
+          "ParityPercent": 99.54,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.62
+        },
+        "svg-rack": {
+          "ParityPercent": 98.13,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.56
+        },
+        "svg-radialgradient1": {
+          "ParityPercent": 99.51,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.47
+        },
+        "svg-radialgradient2": {
+          "ParityPercent": 99.9,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.53
+        },
+        "svg-rails": {
+          "ParityPercent": 99.29,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.24
+        },
+        "svg-raleigh": {
+          "ParityPercent": 99.56,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.27
+        },
+        "svg-rdf": {
+          "ParityPercent": 99.14,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.51
+        },
+        "svg-rectangles": {
+          "ParityPercent": 99.34,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.34
+        },
+        "svg-rest": {
+          "ParityPercent": 99.81,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.4
+        },
+        "svg-rfeed": {
+          "ParityPercent": 99.37,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.24
+        },
+        "svg-rg1024_eggs": {
+          "ParityPercent": 99.35,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.98
+        },
+        "svg-rg1024_green_grapes": {
+          "ParityPercent": 98.81,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.51
+        },
+        "svg-rg1024_metal_effect": {
+          "ParityPercent": 98.78,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.88
+        },
+        "svg-rg1024_Presentation_with_girl": {
+          "ParityPercent": 98.38,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.83
+        },
+        "svg-rg1024_Ufo_in_metalic_style": {
+          "ParityPercent": 97.93,
+          "MatchLevel": "Excellent Parity",
+          "SpeedRatio": 0.84
+        },
+        "svg-ruby": {
+          "ParityPercent": 99.04,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.3
+        },
+        "svg-rubyforge": {
+          "ParityPercent": 99.12,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.37
+        },
+        "svg-scimitar": {
+          "ParityPercent": 98.29,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.89
+        },
+        "svg-scion": {
+          "ParityPercent": 97.41,
+          "MatchLevel": "Excellent Parity",
+          "SpeedRatio": 0.42
+        },
+        "svg-semweb": {
+          "ParityPercent": 99.48,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.5
+        },
+        "svg-shapes-polygon-01-t": {
+          "ParityPercent": 97.38,
+          "MatchLevel": "Excellent Parity",
+          "SpeedRatio": 0.62
+        },
+        "svg-shapes-polyline-01-t": {
+          "ParityPercent": 97.26,
+          "MatchLevel": "Excellent Parity",
+          "SpeedRatio": 0.6
+        },
+        "svg-smile": {
+          "ParityPercent": 99,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.55
+        },
+        "svg-star": {
+          "ParityPercent": 99.65,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.54
+        },
+        "svg-Steps": {
+          "ParityPercent": 96.5,
+          "MatchLevel": "Excellent Parity",
+          "SpeedRatio": 0.71
+        },
+        "svg-svg": {
+          "ParityPercent": 98.94,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.31
+        },
+        "svg-svg_header-clean": {
+          "ParityPercent": 100,
+          "MatchLevel": "Bit-Exact",
+          "SpeedRatio": 0.49
+        },
+        "svg-sync": {
+          "ParityPercent": 99.06,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.39
+        },
+        "svg-tiger": {
+          "ParityPercent": 94.15,
+          "MatchLevel": "High Parity",
+          "SpeedRatio": 0.61
+        },
+        "svg-tommek_Car": {
+          "ParityPercent": 96.13,
+          "MatchLevel": "Excellent Parity",
+          "SpeedRatio": 1.06
+        },
+        "svg-twitter": {
+          "ParityPercent": 99.71,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.49
+        },
+        "svg-ubuntu": {
+          "ParityPercent": 99.26,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.38
+        },
+        "svg-unicode-han": {
+          "ParityPercent": 99.58,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.59
+        },
+        "svg-unicode": {
+          "ParityPercent": 99.04,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.31
+        },
+        "svg-usaf": {
+          "ParityPercent": 98.36,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.44
+        },
+        "svg-utensils": {
+          "ParityPercent": 98.38,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.54
+        },
+        "svg-venus": {
+          "ParityPercent": 99.44,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.52
+        },
+        "svg-vmware": {
+          "ParityPercent": 99.25,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.5
+        },
+        "svg-vnu": {
+          "ParityPercent": 99.14,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.36
+        },
+        "svg-vote": {
+          "ParityPercent": 99.67,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 1
+        },
+        "svg-w3c": {
+          "ParityPercent": 98.83,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.67
+        },
+        "svg-whatwg": {
+          "ParityPercent": 99.06,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.39
+        },
+        "svg-why": {
+          "ParityPercent": 99.04,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.46
+        },
+        "svg-wii": {
+          "ParityPercent": 99.14,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.45
+        },
+        "svg-wikimedia": {
+          "ParityPercent": 99.16,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.56
+        },
+        "svg-wireless": {
+          "ParityPercent": 99.44,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.63
+        },
+        "svg-wp": {
+          "ParityPercent": 98.44,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.38
+        },
+        "svg-wso2": {
+          "ParityPercent": 98.77,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.49
+        },
+        "svg-x11": {
+          "ParityPercent": 99.61,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.59
+        },
+        "svg-yadis": {
+          "ParityPercent": 99.25,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.6
+        },
+        "svg-yahoo": {
+          "ParityPercent": 99.12,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.54
+        },
+        "svg-yinyang": {
+          "ParityPercent": 99.18,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.33
+        },
+        "svg-zillow": {
+          "ParityPercent": 98.93,
+          "MatchLevel": "Near-Identical",
+          "SpeedRatio": 0.59
         }
       }
     },
     "HtmlRendererRedirectSample": {
       "AvgParityPercent": 92.05,
-      "MedianSpeedRatio": 0.67,
+      "MedianSpeedRatio": 0.93,
       "Scenes": {
         "executive-invoice-ledger": {
           "ParityPercent": 93.51,
           "MatchLevel": "High Parity",
-          "SpeedRatio": 0.71
+          "SpeedRatio": 0.93
         },
         "developer-release-notes": {
           "ParityPercent": 93.16,
           "MatchLevel": "High Parity",
-          "SpeedRatio": 0.67
+          "SpeedRatio": 0.79
         },
         "editorial-article-quote": {
           "ParityPercent": 89.48,
           "MatchLevel": "Good Parity",
-          "SpeedRatio": 0.63
+          "SpeedRatio": 0.93
         }
       }
     },
     "QrCoderRedirectSample": {
       "AvgParityPercent": 98.68,
-      "MedianSpeedRatio": 0.46,
+      "MedianSpeedRatio": 0.35,
       "Scenes": {
         "classic-high-contrast-qr": {
           "ParityPercent": 100,
           "MatchLevel": "Bit-Exact",
-          "SpeedRatio": 0.64
+          "SpeedRatio": 0.4
         },
         "branded-qr-vector-badge": {
           "ParityPercent": 99.75,
           "MatchLevel": "Near-Identical",
-          "SpeedRatio": 0.67
+          "SpeedRatio": 0.58
         },
         "artqrcode-dotted-matrix": {
           "ParityPercent": 98.1,
           "MatchLevel": "Near-Identical",
-          "SpeedRatio": 0.25
+          "SpeedRatio": 0.2
         },
         "artqrcode-rounded-finders": {
           "ParityPercent": 96.87,
           "MatchLevel": "Excellent Parity",
-          "SpeedRatio": 0.27
+          "SpeedRatio": 0.31
         }
       }
     }

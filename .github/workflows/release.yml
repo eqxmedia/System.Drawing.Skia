@@ -24,7 +24,7 @@ jobs:
   pack-and-publish:
     # A single macos-latest runner is the minimum required to build all 8 platform TFMs
     # (portable, Windows via EnableWindowsTargeting, macOS, Mac Catalyst, iOS, tvOS, Android, and Browser).
-    name: Pack & Publish NuGet Package (All TFMs)
+    name: Pack & Publish NuGet Packages (All TFMs)
     runs-on: macos-latest
     environment: production
 
@@ -66,6 +66,7 @@ jobs:
           PACKAGE_VERSION: ${{ steps.version.outputs.value }}
         run: |
           $project = "src/System.Drawing.Skia/System.Drawing.Skia.csproj"
+          $facadeProject = "src/System.Drawing.Skia.Facade/System.Drawing.Skia.Facade.csproj"
           $sdks = @(
             @{ Major = "8";  Tfm = "net8.0";  Sdk = "8.0.100"  },
             @{ Major = "9";  Tfm = "net9.0";  Sdk = "9.0.100"  },
@@ -85,9 +86,7 @@ jobs:
               dotnet build $project -t:InstallAndroidDependencies -f "$tfm-android" -p:DotNetTargetFramework=$tfm -p:IncludeAndroidTarget=true -p:AcceptAndroidSDKLicenses=True
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-              Write-Host "=== Building all 8 TFMs for $tfm ==="
-              $buildArgs = @(
-                $project
+              $commonFlags = @(
                 "-c", "Release"
                 "-p:DotNetTargetFramework=$tfm"
                 "-p:Version=$env:PACKAGE_VERSION"
@@ -99,7 +98,13 @@ jobs:
                 "-p:IncludeTvosTarget=true"
                 "-warnaserror"
               )
-              dotnet build @buildArgs
+
+              Write-Host "=== Building System.Drawing.Skia (all 8 TFMs for $tfm) ==="
+              dotnet build $project @commonFlags
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+              Write-Host "=== Building System.Drawing.Skia.Facade (all 8 TFMs for $tfm) ==="
+              dotnet build $facadeProject @commonFlags
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             }
           }
@@ -114,11 +119,13 @@ jobs:
         run: |
           $repoRoot = (Get-Location).Path
           $project = "src/System.Drawing.Skia/System.Drawing.Skia.csproj"
+          $facadeProject = "src/System.Drawing.Skia.Facade/System.Drawing.Skia.Facade.csproj"
           New-Item -ItemType Directory -Force -Path nupkg, nupkg_sym | Out-Null
 
           function prepare_nuspec($sourcePath, $tempPath) {
             $content = Get-Content -Path $sourcePath -Raw
             $content = $content -replace '<version>[^<]+</version>', "<version>$($env:PACKAGE_VERSION)</version>"
+            $content = $content -replace '(<dependency\s+id="EQXMedia\.System\.Drawing\.Skia"\s+version=")[^"]+(")', "`${1}$($env:PACKAGE_VERSION)`${2}"
             $content = [regex]::Replace($content, '(src|target)="([^"]+)"', {
               param($m)
               "$($m.Groups[1].Value)=`"$($m.Groups[2].Value.Replace('\', '/'))`""
@@ -128,42 +135,52 @@ jobs:
 
           $releaseNuspec = Join-Path $repoRoot "System.Drawing.Skia.release.nuspec"
           $symbolsNuspec = Join-Path $repoRoot "System.Drawing.Skia.symbols.release.nuspec"
+          $facadeReleaseNuspec = Join-Path $repoRoot "System.Drawing.Skia.Facade.release.nuspec"
+          $facadeSymbolsNuspec = Join-Path $repoRoot "System.Drawing.Skia.Facade.symbols.release.nuspec"
+
           prepare_nuspec "System.Drawing.Skia.nuspec" $releaseNuspec
           prepare_nuspec "System.Drawing.Skia.symbols.nuspec" $symbolsNuspec
+          prepare_nuspec "System.Drawing.Skia.Facade.nuspec" $facadeReleaseNuspec
+          prepare_nuspec "System.Drawing.Skia.Facade.symbols.nuspec" $facadeSymbolsNuspec
 
-          try {
-            # Restore a single portable TFM matching the active .NET 11 SDK so obj/project.assets.json
-            # satisfies ResolvePackageAssets during --no-build packing without touching bin/Release/*.
-            dotnet restore $project -p:DotNetTargetFramework=net11.0 -p:TargetFrameworks=net11.0
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-            $releasePackArgs = @(
-              $project
+          function pack_with_nuspecs($projPath, $pkgNuspec, $symNuspec) {
+            $packArgs = @(
+              $projPath
               "--no-build"
               "--no-restore"
               "-c", "Release"
               "-p:DotNetTargetFramework=net11.0"
               "-p:TargetFrameworks=net11.0"
-              "-p:NuspecFile=$releaseNuspec"
+              "-p:NuspecFile=$pkgNuspec"
               "-p:NuspecBasePath=$repoRoot"
               "-o", "nupkg"
             )
-            dotnet pack @releasePackArgs
+            dotnet pack @packArgs
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-            $symbolsPackArgs = @(
-              $project
+            $symArgs = @(
+              $projPath
               "--no-build"
               "--no-restore"
               "-c", "Release"
               "-p:DotNetTargetFramework=net11.0"
               "-p:TargetFrameworks=net11.0"
-              "-p:NuspecFile=$symbolsNuspec"
+              "-p:NuspecFile=$symNuspec"
               "-p:NuspecBasePath=$repoRoot"
               "-o", "nupkg_sym"
             )
-            dotnet pack @symbolsPackArgs
+            dotnet pack @symArgs
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+          try {
+            # Restore a single portable TFM matching the active .NET 11 SDK so obj/**/project.assets.json
+            # satisfies ResolvePackageAssets during --no-build packing without touching bin/**/Release/*.
+            dotnet restore $facadeProject -p:DotNetTargetFramework=net11.0 -p:TargetFrameworks=net11.0
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            pack_with_nuspecs $project $releaseNuspec $symbolsNuspec
+            pack_with_nuspecs $facadeProject $facadeReleaseNuspec $facadeSymbolsNuspec
 
             foreach ($sym in Get-ChildItem -Path "nupkg_sym" -Filter "*.nupkg") {
               $snupkgPath = Join-Path "nupkg" ([System.IO.Path]::ChangeExtension($sym.Name, ".snupkg"))
@@ -171,7 +188,7 @@ jobs:
             }
           }
           finally {
-            Remove-Item -Force -ErrorAction SilentlyContinue $releaseNuspec, $symbolsNuspec
+            Remove-Item -Force -ErrorAction SilentlyContinue $releaseNuspec, $symbolsNuspec, $facadeReleaseNuspec, $facadeSymbolsNuspec
             Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "nupkg_sym"
           }
 
@@ -197,7 +214,7 @@ jobs:
         env:
           NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
         run: |
-          $packages = Get-ChildItem -Path "nupkg" -Filter "*.nupkg"
+          $packages = Get-ChildItem -Path "nupkg" -Filter "*.nupkg" | Sort-Object { $_.Name -like "*.Facade.*" }, Name
           if ($packages.Count -eq 0) {
             Write-Error "No .nupkg files found in nupkg/."
             exit 1

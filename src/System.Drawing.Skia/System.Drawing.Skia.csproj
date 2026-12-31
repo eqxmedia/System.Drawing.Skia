@@ -34,6 +34,8 @@
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <RootNamespace>System.Drawing</RootNamespace>
     <AssemblyName>System.Drawing.Skia</AssemblyName>
+    <PackageId>EQXMedia.System.Drawing.Skia</PackageId>
+    <Version Condition="'$(Version)' == ''">$(SystemDrawingSkiaVersion)</Version>
     <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-windows'))">7.0</SupportedOSPlatformVersion>
     <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-android')) and '$(_TargetMajor)' != '11'">21.0</SupportedOSPlatformVersion>
     <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-android')) and '$(_TargetMajor)' == '11'">24.0</SupportedOSPlatformVersion>

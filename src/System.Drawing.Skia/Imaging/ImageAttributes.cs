@@ -477,6 +477,45 @@ public sealed class ImageAttributes : ICloneable, IDisposable
         return false;
     }
 
+    internal bool TryGetPureOpacity(out float opacity, ColorAdjustType type = ColorAdjustType.Bitmap)
+    {
+        opacity = 1f;
+        if (_noOps.Contains(type) || _noOps.Contains(ColorAdjustType.Default))
+        {
+            return true;
+        }
+
+        if ((TryResolve(_remapTables, type, out ColorMap[]? remap) && remap is { Length: > 0 })
+            || TryResolve(_colorKeys, type, out _)
+            || TryResolve(_outputChannels, type, out _)
+            || TryResolve(_gammas, type, out _)
+            || TryResolve(_thresholds, type, out _))
+        {
+            return false;
+        }
+
+        if (!TryResolveKey(_colorMatrices, type, out ColorAdjustType matrixKey, out ColorMatrix? cm) || cm is null)
+        {
+            return true;
+        }
+
+        if (_colorMatrixFlags.GetValueOrDefault(matrixKey, ColorMatrixFlag.Default) != ColorMatrixFlag.Default
+            || !IsPureOpacityColorMatrix(cm))
+        {
+            return false;
+        }
+
+        opacity = Math.Clamp(cm.Matrix33, 0f, 1f);
+        return true;
+    }
+
+    private static bool IsPureOpacityColorMatrix(ColorMatrix cm)
+        => cm.Matrix00 == 1f && cm.Matrix01 == 0f && cm.Matrix02 == 0f && cm.Matrix03 == 0f
+            && cm.Matrix10 == 0f && cm.Matrix11 == 1f && cm.Matrix12 == 0f && cm.Matrix13 == 0f
+            && cm.Matrix20 == 0f && cm.Matrix21 == 0f && cm.Matrix22 == 1f && cm.Matrix23 == 0f
+            && cm.Matrix30 == 0f && cm.Matrix31 == 0f && cm.Matrix32 == 0f && cm.Matrix33 >= 0f
+            && cm.Matrix40 == 0f && cm.Matrix41 == 0f && cm.Matrix42 == 0f && cm.Matrix43 == 0f;
+
     internal bool CanReduceAlpha(ColorAdjustType type = ColorAdjustType.Bitmap)
     {
         if (_noOps.Contains(type) || _noOps.Contains(ColorAdjustType.Default))
@@ -581,36 +620,56 @@ public sealed class ImageAttributes : ICloneable, IDisposable
             && source.RowBytes == source.Width * 4)
         {
             SKBitmap fastResult = NativeBitmapBufferPool.CreateBitmap(source.Width, source.Height, zeroInitialize: false);
-            ReadOnlySpan<uint> srcPixels = MemoryMarshal.Cast<byte, uint>(source.GetPixelSpan());
-            Span<uint> dstPixels = MemoryMarshal.Cast<byte, uint>(fastResult.GetPixelSpan());
-            int count = Math.Min(source.Width * source.Height, Math.Min(srcPixels.Length, dstPixels.Length));
-            bool opaque = true;
-            for (int i = 0; i < count; i++)
-            {
-                uint outPx = ProcessCpuPixelU32(srcPixels[i], in state);
-                dstPixels[i] = outPx;
-                opaque &= outPx >= 0xFF000000u;
-            }
+            int count = Math.Min(
+                source.Width * source.Height,
+                Math.Min(source.GetPixelSpan().Length >> 2, fastResult.GetPixelSpan().Length >> 2));
+            int opaqueFlag = 1;
 
-            allOpaque = opaque;
+            ParallelScanlineHelper.ForRangeChunks(count, (start, end) =>
+            {
+                ReadOnlySpan<uint> srcPixels = MemoryMarshal.Cast<byte, uint>(source.GetPixelSpan());
+                Span<uint> dstPixels = MemoryMarshal.Cast<byte, uint>(fastResult.GetPixelSpan());
+                bool chunkOpaque = true;
+                for (int i = start; i < end; i++)
+                {
+                    uint outPx = ProcessCpuPixelU32(srcPixels[i], in state);
+                    dstPixels[i] = outPx;
+                    chunkOpaque &= outPx >= 0xFF000000u;
+                }
+
+                if (!chunkOpaque)
+                {
+                    Volatile.Write(ref opaqueFlag, 0);
+                }
+            });
+
+            allOpaque = Volatile.Read(ref opaqueFlag) != 0;
             fastResult.SetImmutable();
             return fastResult;
         }
 
         SKBitmap result = CloneAsPremulBgra8888(source);
-        Span<byte> pixelBytes = result.GetPixelSpan();
-        int totalBytes = source.Width * source.Height * 4;
-        int limit = Math.Min(totalBytes, pixelBytes.Length);
-        bool fallbackOpaque = true;
+        int pixelCount = Math.Min(source.Width * source.Height, result.GetPixelSpan().Length >> 2);
+        int fallbackOpaqueFlag = 1;
 
-        for (int offset = 0; offset + 3 < limit; offset += 4)
+        ParallelScanlineHelper.ForRangeChunks(pixelCount, (start, end) =>
         {
-            Span<byte> px = pixelBytes.Slice(offset, 4);
-            ProcessCpuPixel(px, in state);
-            fallbackOpaque &= px[3] == 255;
-        }
+            Span<byte> pixelBytes = result.GetPixelSpan();
+            bool chunkOpaque = true;
+            for (int i = start; i < end; i++)
+            {
+                Span<byte> px = pixelBytes.Slice(i * 4, 4);
+                ProcessCpuPixel(px, in state);
+                chunkOpaque &= px[3] == 255;
+            }
 
-        allOpaque = fallbackOpaque;
+            if (!chunkOpaque)
+            {
+                Volatile.Write(ref fallbackOpaqueFlag, 0);
+            }
+        });
+
+        allOpaque = Volatile.Read(ref fallbackOpaqueFlag) != 0;
         result.SetImmutable();
         return result;
     }

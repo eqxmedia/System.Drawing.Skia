@@ -1,0 +1,86 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <_DotNetPacksDir Condition="'$(MSBuildSDKsPath)' != ''">$([System.IO.Path]::GetFullPath('$(MSBuildSDKsPath)\..\..\..\packs'))</_DotNetPacksDir>
+    <_TargetMajor>$([System.Text.RegularExpressions.Regex]::Match('$(DotNetTargetFramework)', 'net(\d+)\.').Groups[1].Value)</_TargetMajor>
+    <_ExpectedAndroidRefPack Condition="'$(_TargetMajor)' == '8'">Microsoft.Android.Ref.34*</_ExpectedAndroidRefPack>
+    <_ExpectedAndroidRefPack Condition="'$(_TargetMajor)' == '9'">Microsoft.Android.Ref.35*</_ExpectedAndroidRefPack>
+    <_ExpectedAndroidRefPack Condition="'$(_TargetMajor)' == '10'">Microsoft.Android.Ref.36*</_ExpectedAndroidRefPack>
+    <_ExpectedAndroidRefPack Condition="'$(_TargetMajor)' == '11'">Microsoft.Android.Ref.37*</_ExpectedAndroidRefPack>
+
+    <IncludeBrowserTarget Condition="'$(IncludeBrowserTarget)' == '' and '$(_DotNetPacksDir)' != '' and Exists('$(_DotNetPacksDir)\Microsoft.NET.Runtime.WebAssembly.Sdk') and $([System.IO.Directory]::GetDirectories('$(_DotNetPacksDir)\Microsoft.NET.Runtime.WebAssembly.Sdk', '$(_TargetMajor).*').Length) &gt; 0">true</IncludeBrowserTarget>
+    <IncludeAndroidTarget Condition="'$(IncludeAndroidTarget)' == '' and '$(_DotNetPacksDir)' != '' and '$(_ExpectedAndroidRefPack)' != '' and Exists('$(_DotNetPacksDir)') and $([System.IO.Directory]::GetDirectories('$(_DotNetPacksDir)', '$(_ExpectedAndroidRefPack)').Length) &gt; 0">true</IncludeAndroidTarget>
+    <IncludeIosTarget Condition="'$(IncludeIosTarget)' == '' and '$(_DotNetPacksDir)' != '' and Exists('$(_DotNetPacksDir)') and $([System.IO.Directory]::GetDirectories('$(_DotNetPacksDir)', 'Microsoft.iOS.Ref.$(DotNetTargetFramework)*').Length) &gt; 0">true</IncludeIosTarget>
+    <IncludeMacCatalystTarget Condition="'$(IncludeMacCatalystTarget)' == '' and '$(_DotNetPacksDir)' != '' and Exists('$(_DotNetPacksDir)') and $([System.IO.Directory]::GetDirectories('$(_DotNetPacksDir)', 'Microsoft.MacCatalyst.Ref.$(DotNetTargetFramework)*').Length) &gt; 0">true</IncludeMacCatalystTarget>
+    <IncludeMacosTarget Condition="'$(IncludeMacosTarget)' == '' and '$(_DotNetPacksDir)' != '' and Exists('$(_DotNetPacksDir)') and $([System.IO.Directory]::GetDirectories('$(_DotNetPacksDir)', 'Microsoft.macOS.Ref.$(DotNetTargetFramework)*').Length) &gt; 0">true</IncludeMacosTarget>
+    <IncludeTvosTarget Condition="'$(IncludeTvosTarget)' == '' and '$(_DotNetPacksDir)' != '' and Exists('$(_DotNetPacksDir)') and $([System.IO.Directory]::GetDirectories('$(_DotNetPacksDir)', 'Microsoft.tvOS.Ref.$(DotNetTargetFramework)*').Length) &gt; 0">true</IncludeTvosTarget>
+
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <TargetFrameworks>$(DotNetTargetFramework);$(DotNetWindowsTargetFramework)</TargetFrameworks>
+    <TargetFrameworks Condition="'$(IncludeBrowserTarget)' == 'true'">$(TargetFrameworks);$(DotNetBrowserTargetFramework)</TargetFrameworks>
+    <TargetFrameworks Condition="'$(IncludeAndroidTarget)' == 'true'">$(TargetFrameworks);$(DotNetAndroidTargetFramework)</TargetFrameworks>
+    <TargetFrameworks Condition="'$(IncludeIosTarget)' == 'true'">$(TargetFrameworks);$(DotNetIosTargetFramework)</TargetFrameworks>
+    <TargetFrameworks Condition="'$(IncludeMacCatalystTarget)' == 'true'">$(TargetFrameworks);$(DotNetMacCatalystTargetFramework)</TargetFrameworks>
+    <TargetFrameworks Condition="'$(IncludeMacosTarget)' == 'true'">$(TargetFrameworks);$(DotNetMacosTargetFramework)</TargetFrameworks>
+    <TargetFrameworks Condition="'$(IncludeTvosTarget)' == 'true'">$(TargetFrameworks);$(DotNetTvosTargetFramework)</TargetFrameworks>
+
+    <AssemblyName>System.Drawing.Common</AssemblyName>
+    <RootNamespace>System.Drawing</RootNamespace>
+    <AssemblyVersion>10.0.0.0</AssemblyVersion>
+    <FileVersion>10.0.0.0</FileVersion>
+    <SignAssembly>true</SignAssembly>
+    <PublicSign>true</PublicSign>
+    <AssemblyOriginatorKeyFile>Open.snk</AssemblyOriginatorKeyFile>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <DebugType>portable</DebugType>
+    <EmbedAllSources>true</EmbedAllSources>
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS0618;CS1591</NoWarn>
+
+    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-windows'))">7.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-android')) and '$(_TargetMajor)' != '11'">21.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-android')) and '$(_TargetMajor)' == '11'">24.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-ios'))">15.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-maccatalyst'))">15.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-macos'))">14.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-tvos'))">15.0</SupportedOSPlatformVersion>
+
+    <!-- NuGet Package & Symbols Metadata (for single-SDK local dotnet pack; full .NET 8-11 multi-TFM releases use System.Drawing.Skia.Facade.nuspec) -->
+    <IsPackable>true</IsPackable>
+    <PackageId>EQXMedia.System.Drawing.Skia.Facade</PackageId>
+    <PackageVersion>$(SystemDrawingSkiaVersion)</PackageVersion>
+    <Title>System.Drawing.Skia.Facade</Title>
+    <Authors>Jarno Kamminga</Authors>
+    <Company>EQX Media B.V.</Company>
+    <Copyright>Copyright © 2026 EQX Media B.V.</Copyright>
+    <Description>Binary-compatible System.Drawing.Common type-forwarding facade package that redirects all precompiled System.Drawing.Common type references directly to EQXMedia.System.Drawing.Skia across Windows, Linux, FreeBSD, macOS, Android, iOS, Mac Catalyst, tvOS, and WebAssembly / Browser with zero GDI+ or libgdiplus dependency.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://www.eqxmedia.com/</PackageProjectUrl>
+    <PackageIcon>icon.png</PackageIcon>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryType>git</RepositoryType>
+    <RepositoryUrl>https://github.com/eqxmedia/System.Drawing.Skia.git</RepositoryUrl>
+    <PackageTags>System.Drawing System.Drawing.Common Facade TypeForwarding GDI GDI+ Graphics Bitmap Image Font Typography Skia SkiaSharp Cross-Platform Linux FreeBSD macOS Windows Android iOS MacCatalyst tvOS WebAssembly WASM Avalonia AOT NativeAOT Trimming</PackageTags>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <NoPackageAnalysis>true</NoPackageAnalysis>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\System.Drawing.Skia\System.Drawing.Skia.csproj" PrivateAssets="none" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\icon.png" Pack="true" PackagePath="\" Condition="Exists('..\..\icon.png')" />
+    <None Include="..\..\README-Facade.md" Pack="true" PackagePath="\README.md" Condition="Exists('..\..\README-Facade.md')" />
+    <None Include="..\..\LICENSE" Pack="true" PackagePath="\" Condition="Exists('..\..\LICENSE')" />
+    <None Include="build\EQXMedia.System.Drawing.Skia.Facade.props" Pack="true" PackagePath="build\" />
+    <None Include="build\EQXMedia.System.Drawing.Skia.Facade.targets" Pack="true" PackagePath="build\" />
+    <None Include="build\EQXMedia.System.Drawing.Skia.Facade.props" Pack="true" PackagePath="buildTransitive\" />
+    <None Include="build\EQXMedia.System.Drawing.Skia.Facade.targets" Pack="true" PackagePath="buildTransitive\" />
+  </ItemGroup>
+</Project>

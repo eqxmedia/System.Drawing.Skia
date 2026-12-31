@@ -23,11 +23,16 @@
     <DotNetTvosTargetFramework Condition="'$(DotNetTvosTargetFramework)' == ''">$(DotNetTargetFramework)-tvos</DotNetTvosTargetFramework>
 
     <AvaloniaVersion Condition="'$(AvaloniaVersion)' == ''">12.2.2</AvaloniaVersion>
+    <SystemDrawingSkiaVersion Condition="'$(SystemDrawingSkiaVersion)' == ''">1.1.2</SystemDrawingSkiaVersion>
   </PropertyGroup>
 
   <!-- Place bin\ and obj\ at the repository root instead of inside src\ -->
   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'System.Drawing.Skia'">
     <BaseOutputPath>$(MSBuildThisFileDirectory)bin\</BaseOutputPath>
     <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)obj\</BaseIntermediateOutputPath>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'System.Drawing.Skia.Facade'">
+    <BaseOutputPath>$(MSBuildThisFileDirectory)bin\Facade\</BaseOutputPath>
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)obj\Facade\</BaseIntermediateOutputPath>
   </PropertyGroup>
 </Project>

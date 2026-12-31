@@ -101,9 +101,17 @@ public sealed class TextureBrush : Brush
         return clone;
     }
 
+    internal override bool HasTranslucentColors
+        => WrapMode == WrapMode.Clamp
+            || (_imageAttributes is not null && _imageAttributes.CanReduceAlpha(ColorAdjustType.Brush))
+            || !_image.IsBitmapGuaranteedOpaque();
+
     internal override SKPaint CreateSKPaint() => CreateSKPaint(compensateHalfPixel: false);
 
     internal SKPaint CreateSKPaint(bool compensateHalfPixel)
+        => CreateSKPaint(compensateHalfPixel, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None));
+
+    internal SKPaint CreateSKPaint(bool compensateHalfPixel, SKSamplingOptions sampling)
     {
         // The paint takes its own native references; dispose managed wrappers so they never reach the finalizer.
         using SKColorFilter? colorFilter = _imageAttributes?.CreateSKColorFilter(ColorAdjustType.Brush);
@@ -120,7 +128,7 @@ public sealed class TextureBrush : Brush
             var shaderMatrix = _transform.ToSKMatrix();
             if (compensateHalfPixel)
             {
-                shaderMatrix = SKMatrix.CreateTranslation(-0.5f, -0.5f).PreConcat(shaderMatrix);
+                shaderMatrix = shaderMatrix.PreConcat(SKMatrix.CreateTranslation(-0.5f, -0.5f));
             }
 
             var cropRect = new SKRectI(
@@ -134,14 +142,15 @@ public sealed class TextureBrush : Brush
                 using var subset = new SKBitmap();
                 if (bmp.ExtractSubset(subset, cropRect))
                 {
-                    using var subsetShader = SKShader.CreateBitmap(subset, tileX, tileY, shaderMatrix);
+                    using var subsetImage = SKImage.FromBitmap(subset);
+                    using SKShader subsetShader = subsetImage.ToShader(tileX, tileY, sampling, shaderMatrix);
                     paint.Shader = subsetShader;
                 }
             }
-            else
+            else if (_image.GetCachedSKImage() is { } cachedImg)
             {
-                using var bitmapShader = SKShader.CreateBitmap(bmp, tileX, tileY, shaderMatrix);
-                paint.Shader = bitmapShader;
+                using SKShader imageShader = cachedImg.ToShader(tileX, tileY, sampling, shaderMatrix);
+                paint.Shader = imageShader;
             }
         }
 

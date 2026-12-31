@@ -13,6 +13,8 @@ namespace System.Drawing;
 [Serializable]
 public sealed class Bitmap : Image
 {
+    private List<ActiveBitmapLock>? _activeLocks;
+
     /// <summary>Initializes a new instance of the <see cref="Bitmap"/> class with the specified size.</summary>
     public Bitmap(int width, int height)
         : this(width, height, PixelFormat.Format32bppArgb)
@@ -61,14 +63,7 @@ public sealed class Bitmap : Image
         NativeBitmap = NativeBitmapBufferPool.CreateBitmap(width, height);
         if (scan0 != IntPtr.Zero && NativeBitmap is not null)
         {
-            int copyStride = Math.Min(Math.Abs(stride), NativeBitmap.RowBytes);
-            IntPtr dst = NativeBitmap.GetPixels();
-            var rowBuffer = new byte[copyStride];
-            for (int y = 0; y < height; y++)
-            {
-                Marshal.Copy(scan0 + y * stride, rowBuffer, 0, copyStride);
-                Marshal.Copy(rowBuffer, 0, dst + y * NativeBitmap.RowBytes, copyStride);
-            }
+            BitmapPixelLockHelper.CopyScan0ToPremulBitmap(scan0, stride, format, NativeBitmap);
         }
     }
 
@@ -137,8 +132,18 @@ public sealed class Bitmap : Image
 
         if (original.NativeBitmap is { } src)
         {
-            var info = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
-            NativeBitmap = src.Resize(info, SKSamplingOptions.Default) ?? new SKBitmap(info);
+            if (width == src.Width
+                && height == src.Height
+                && src.ColorType == SKColorType.Bgra8888
+                && src.AlphaType == SKAlphaType.Premul)
+            {
+                NativeBitmap = SkiaBitmapCopy.Copy(src);
+            }
+            else
+            {
+                var info = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
+                NativeBitmap = src.Resize(info, SKSamplingOptions.Default) ?? new SKBitmap(info);
+            }
         }
         else
         {
@@ -215,21 +220,63 @@ public sealed class Bitmap : Image
     /// <summary>Makes the specified color transparent for this <see cref="Bitmap"/>.</summary>
     public void MakeTransparent(Color transparentColor)
     {
-        if (NativeBitmap is null)
-        {
-            throw new ObjectDisposedException(nameof(Bitmap));
-        }
+        SKBitmap bmp = NativeBitmap ?? throw new ObjectDisposedException(nameof(Bitmap));
 
         InvalidateCachedImage();
         var target = transparentColor.ToSKColor();
-        for (int y = 0; y < NativeBitmap.Height; y++)
+        if (BitConverter.IsLittleEndian
+            && bmp.ColorType == SKColorType.Bgra8888
+            && bmp.AlphaType == SKAlphaType.Premul)
         {
-            for (int x = 0; x < NativeBitmap.Width; x++)
+            uint targetRgb = ((uint)target.Red << 16) | ((uint)target.Green << 8) | target.Blue;
+            int width = bmp.Width;
+            int height = bmp.Height;
+            int strideUints = bmp.RowBytes >> 2;
+
+            ParallelScanlineHelper.ForRowBands(0, height, width, (bandStart, bandEnd) =>
             {
-                SKColor px = NativeBitmap.GetPixel(x, y);
+                Span<uint> pixels = MemoryMarshal.Cast<byte, uint>(bmp.GetPixelSpan());
+                for (int y = bandStart; y < bandEnd; y++)
+                {
+                    Span<uint> row = pixels.Slice(y * strideUints, width);
+                    for (int x = 0; x < width; x++)
+                    {
+                        uint px = row[x];
+                        uint a = px >> 24;
+                        if (a == 255u)
+                        {
+                            if ((px & 0x00FF_FFFFu) == targetRgb)
+                            {
+                                row[x] = 0u;
+                            }
+                        }
+                        else if (a != 0u)
+                        {
+                            int ai = (int)a;
+                            int half = ai >> 1;
+                            byte r = (byte)Math.Min(255, (((int)((px >> 16) & 0xFFu) * 255) + half) / ai);
+                            byte g = (byte)Math.Min(255, (((int)((px >> 8) & 0xFFu) * 255) + half) / ai);
+                            byte b = (byte)Math.Min(255, (((int)(px & 0xFFu) * 255) + half) / ai);
+                            if (r == target.Red && g == target.Green && b == target.Blue)
+                            {
+                                row[x] = 0u;
+                            }
+                        }
+                    }
+                }
+            });
+
+            return;
+        }
+
+        for (int y = 0; y < bmp.Height; y++)
+        {
+            for (int x = 0; x < bmp.Width; x++)
+            {
+                SKColor px = bmp.GetPixel(x, y);
                 if (px.Red == target.Red && px.Green == target.Green && px.Blue == target.Blue)
                 {
-                    NativeBitmap.SetPixel(x, y, SKColors.Transparent);
+                    bmp.SetPixel(x, y, SKColors.Transparent);
                 }
             }
         }
@@ -268,18 +315,33 @@ public sealed class Bitmap : Image
     {
         SKBitmap bmp = NativeBitmap ?? throw new ObjectDisposedException(nameof(Bitmap));
         ArgumentNullException.ThrowIfNull(bitmapData);
-        bitmapData.Width = rect.Width;
-        bitmapData.Height = rect.Height;
-        bitmapData.PixelFormat = format;
-        bitmapData.Stride = bmp.RowBytes;
-        bitmapData.Scan0 = bmp.GetPixels() + rect.Y * bmp.RowBytes + rect.X * bmp.BytesPerPixel;
-        return bitmapData;
+        BitmapData locked = BitmapPixelLockHelper.Lock(bmp, rect, flags, format, bitmapData, out ActiveBitmapLock? activeLock);
+        if (activeLock.HasValue)
+        {
+            (_activeLocks ??= new List<ActiveBitmapLock>(1)).Add(activeLock.Value);
+        }
+
+        return locked;
     }
 
     /// <summary>Unlocks this <see cref="Bitmap"/> from system memory.</summary>
     public void UnlockBits(BitmapData bitmapdata)
     {
         ArgumentNullException.ThrowIfNull(bitmapdata);
+        if (_activeLocks is { Count: > 0 } locks && NativeBitmap is { } bmp)
+        {
+            for (int i = locks.Count - 1; i >= 0; i--)
+            {
+                if (ReferenceEquals(locks[i].Data, bitmapdata))
+                {
+                    ActiveBitmapLock entry = locks[i];
+                    locks.RemoveAt(i);
+                    BitmapPixelLockHelper.Unlock(bmp, in entry);
+                    break;
+                }
+            }
+        }
+
         InvalidateCachedImage();
         NativeBitmap?.NotifyPixelsChanged();
     }
@@ -346,6 +408,46 @@ public sealed class Bitmap : Image
         int width = bmp.Width;
         int height = bmp.Height;
 
+        if (BitConverter.IsLittleEndian && bmp.ColorType == SKColorType.Bgra8888)
+        {
+            int strideUints = bmp.RowBytes >> 2;
+            bool isPremul = bmp.AlphaType == SKAlphaType.Premul;
+            ParallelScanlineHelper.ForRowBands(0, height, width, (bandStart, bandEnd) =>
+            {
+                Span<uint> pixels = MemoryMarshal.Cast<byte, uint>(bmp.GetPixelSpan());
+                for (int y = bandStart; y < bandEnd; y++)
+                {
+                    Span<uint> row = pixels.Slice(y * strideUints, width);
+                    for (int x = 0; x < width; x++)
+                    {
+                        uint px = row[x];
+                        byte a = (byte)(px >> 24);
+                        if (a < alphaThreshold)
+                        {
+                            row[x] = 0u;
+                            continue;
+                        }
+
+                        byte r = (byte)(px >> 16);
+                        byte g = (byte)(px >> 8);
+                        byte b = (byte)px;
+                        if (isPremul && a is > 0 and < 255)
+                        {
+                            int half = a >> 1;
+                            r = (byte)Math.Min(255, ((r * 255) + half) / a);
+                            g = (byte)Math.Min(255, ((g * 255) + half) / a);
+                            b = (byte)Math.Min(255, ((b * 255) + half) / a);
+                        }
+
+                        Color best = FindNearestPaletteColor(entries, r, g, b);
+                        row[x] = PackBgra(best, isPremul);
+                    }
+                }
+            });
+
+            return;
+        }
+
         for (int y = 0; y < height; y++)
         {
             for (int x = 0; x < width; x++)
@@ -357,25 +459,48 @@ public sealed class Bitmap : Image
                     continue;
                 }
 
-                Color best = entries[0];
-                int bestDist = int.MaxValue;
-                for (int i = 0; i < entries.Length; i++)
-                {
-                    Color c = entries[i];
-                    int dr = src.Red - c.R;
-                    int dg = src.Green - c.G;
-                    int db = src.Blue - c.B;
-                    int dist = (dr * dr) + (dg * dg) + (db * db);
-                    if (dist < bestDist)
-                    {
-                        bestDist = dist;
-                        best = c;
-                    }
-                }
-
-                bmp.SetPixel(x, y, best.ToSKColor());
+                bmp.SetPixel(x, y, FindNearestPaletteColor(entries, src.Red, src.Green, src.Blue).ToSKColor());
             }
         }
+    }
+
+    private static Color FindNearestPaletteColor(Color[] entries, byte r, byte g, byte b)
+    {
+        Color best = entries[0];
+        int bestDist = int.MaxValue;
+        for (int i = 0; i < entries.Length; i++)
+        {
+            Color c = entries[i];
+            int dr = r - c.R;
+            int dg = g - c.G;
+            int db = b - c.B;
+            int dist = (dr * dr) + (dg * dg) + (db * db);
+            if (dist < bestDist)
+            {
+                bestDist = dist;
+                best = c;
+            }
+        }
+
+        return best;
+    }
+
+    private static uint PackBgra(Color c, bool premul)
+    {
+        if (!premul || c.A == 255)
+        {
+            return ((uint)c.A << 24) | ((uint)c.R << 16) | ((uint)c.G << 8) | c.B;
+        }
+
+        if (c.A == 0)
+        {
+            return 0u;
+        }
+
+        uint pr = (uint)(((c.R * c.A) + 127) / 255);
+        uint pg = (uint)(((c.G * c.A) + 127) / 255);
+        uint pb = (uint)(((c.B * c.A) + 127) / 255);
+        return ((uint)c.A << 24) | (pr << 16) | (pg << 8) | pb;
     }
 
     /// <summary>Creates a copy of the section of this <see cref="Bitmap"/> defined with a specified <see cref="PixelFormat"/> enumeration.</summary>

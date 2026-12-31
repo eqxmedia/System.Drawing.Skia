@@ -1,4 +1,3 @@
-using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using SkiaSharp;
@@ -106,5 +105,52 @@ public sealed class TextureBrushTests
         using var croppedBrush = new TextureBrush(bmp, WrapMode.Tile, new Rectangle(2, 2, 4, 4));
         using SKPaint croppedPaint = croppedBrush.CreateSKPaint(compensateHalfPixel: true);
         Assert.NotNull(croppedPaint.Shader);
+    }
+
+    [Fact]
+    public void FillRectangle_ScaledBilinearSampling_MatchesGdiPlusTexelAlignment()
+    {
+        using var pat = new Bitmap(4, 4);
+        for (int y = 0; y < 4; y++)
+        {
+            for (int x = 0; x < 4; x++)
+            {
+                Color color;
+                if (x < 2)
+                {
+                    color = y < 2 ? Color.Red : Color.Blue;
+                }
+                else
+                {
+                    color = y < 2 ? Color.Lime : Color.Yellow;
+                }
+
+                pat.SetPixel(x, y, color);
+            }
+        }
+
+        using var brush = new TextureBrush(pat, WrapMode.Tile);
+        Assert.False(brush.HasTranslucentColors);
+
+        using var dst = new Bitmap(12, 12);
+        using (Graphics g = Graphics.FromImage(dst))
+        {
+            g.Clear(Color.White);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.Default;
+            g.InterpolationMode = InterpolationMode.Bilinear;
+            g.ScaleTransform(1.5f, 1.5f);
+            g.FillRectangle(brush, 0, 0, 8, 8);
+        }
+
+        Color px1 = dst.GetPixel(1, 1);
+        Color px2 = dst.GetPixel(2, 1);
+        Color px3 = dst.GetPixel(3, 1);
+        Assert.Equal(255, px1.R);
+        Assert.Equal(0, px1.G);
+        Assert.InRange(px2.R, 165, 175);
+        Assert.InRange(px2.G, 80, 90);
+        Assert.Equal(0, px3.R);
+        Assert.Equal(255, px3.G);
     }
 }
