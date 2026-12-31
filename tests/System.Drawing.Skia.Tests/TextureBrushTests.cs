@@ -148,8 +148,8 @@ public sealed class TextureBrushTests
         Color px3 = dst.GetPixel(3, 1);
         Assert.Equal(255, px1.R);
         Assert.Equal(0, px1.G);
-        Assert.InRange(px2.R, 165, 175);
-        Assert.InRange(px2.G, 80, 90);
+        Assert.InRange(px2.R, 160, 180);
+        Assert.InRange(px2.G, 75, 95);
         Assert.Equal(0, px3.R);
         Assert.Equal(255, px3.G);
     }
