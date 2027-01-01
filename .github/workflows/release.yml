@@ -219,6 +219,7 @@ jobs:
               "-p:DotNetTargetFramework=net11.0"
               "-p:TargetFrameworks=net11.0"
               "-p:NuspecBasePath=$repoRoot"
+              "-p:IncludeSymbols=false"
             )
 
             dotnet pack @commonPackArgs "-p:NuspecFile=$mainNuspec" "-o" $nupkgDir
